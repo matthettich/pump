@@ -114,6 +114,7 @@ public:
     static constexpr int kLive = 4;
     static constexpr int kHits = 4;        // hits sounding at once in a drop (they overlap when FIT is off)
     static constexpr int kMaxGen = 32;
+    static constexpr int kPending = 4;     // drops asked for (DROP, notes) between two samples
 
     void prepare(double sampleRate, int /*maxBlock*/)
     {
@@ -135,7 +136,7 @@ public:
         phase = 0;
         fast = 0.0; armed = true; holdoff = 0;
         syncCount = 0.0; syncLocked = false; trNew = false;
-        pending = 0; pendingGain = 1.0f;
+        pending = 0;
         glT.reset(std::log(firstGapSeconds(S.sync, S.note, S.timeMs, tr.bpm)));
         glRho.reset(gapRatio(S.gravity, S.rise)); glDamp.reset(S.dampDb); glSpread.reset(S.spread); glJit.reset(S.jitter);
         dryG.reset(dryTarget()); wetG.reset(wetTarget()); outG.reset(dbToGain(S.outDb));
@@ -157,7 +158,8 @@ public:
     void setTransport(const Transport& t) { tr = t; trNew = true; }
     void setTempo(double bpm) { Transport t = tr; t.bpm = bpm; setTransport(t); }
     // the DROP button: a drop at the next sample (Drop mode, any trigger; in Taps the UI's ball still moves)
-    void fire(float gain = 1.0f) { pending = std::min(pending + 1, 4); pendingGain = gain; }
+    // (up to kPending requests before the next sample, each with its own gain; one more is ignored)
+    void fire(float gain = 1.0f) { if (pending < kPending) pendingGains[pending++] = gain; }
     // a MIDI note-on: a drop when TRIGGER is MIDI
     void noteOn(float velocity) { if (S.trigger == kTrigMidi) fire(clampv(velocity, 0.0f, 1.0f)); }
 
@@ -167,7 +169,7 @@ public:
     float tempo() const { return tempoFeed.load(std::memory_order_relaxed); }
     // seconds since the ball last dropped (Drop: a drop started; Taps: an onset in the input), 1000 when never
     float ballAge() const { return eventAgeFeed.load(std::memory_order_relaxed); }
-    uint32_t events() const { return eventCount.load(std::memory_order_relaxed); }
+    uint32_t events() const { return eventCount.load(std::memory_order_acquire); }
     int liveDrops() const { return liveFeed.load(std::memory_order_relaxed); }
 
     void process(float* L, float* R, int n)
@@ -262,7 +264,11 @@ private:
             g *= dm;
             const double before = t[k] - t[k - 1];
             const double after = k < M ? t[k + 1] - t[k] : before * rhoS;
-            const double off = jitS * 0.01 * 0.4 * std::min(before, after) * hashNoise(k);
+            // the jitter's range: 0.4 of the smaller neighbouring gap (the taps keep their order), and no more than the
+            // room left in the line after this tap: a late tap with wide gaps (T 4 s, GRAVITY 0.98: the last one at 7.92 s
+            // could move 1.5 s) used to be pinned to the line's end instead of landing on its jittered time
+            const double range = std::min(0.4 * std::min(before, after), std::max(0.0, maxD / sr - t[k]));
+            const double off = jitS * 0.01 * range * hashNoise(k);
             const double d = clampv((t[k] + off) * sr, 2.0, maxD);
             double gl, gr;
             panGains(panFor(k, spreadS), gl, gr);
@@ -301,11 +307,11 @@ private:
             if (drop && S.trigger == kTrigSync) startDrop(1.0f, 0.0);
         }
         syncCount -= 1.0;
-        while (pending > 0)
+        for (int q = 0; q < pending; ++q)   // in the order they were asked for, each at its own gain
         {
-            --pending;
-            if (drop) startDrop(pendingGain, 0.0); else markEvent();
+            if (drop) startDrop(pendingGains[q], 0.0); else markEvent();
         }
+        pending = 0;
 
         // ---- the wet signal ----
         double wl = 0.0, wr = 0.0;
@@ -352,8 +358,8 @@ private:
     void markEvent()
     {
         eventSamples = 0.0;
-        eventCount.fetch_add(1, std::memory_order_relaxed);
-        eventAgeFeed.store(0.0f, std::memory_order_relaxed);
+        eventAgeFeed.store(0.0f, std::memory_order_relaxed);     // before the count: a UI that sees the new count reads this age
+        eventCount.fetch_add(1, std::memory_order_release);
     }
 
     // ---- starting a drop ----
@@ -430,6 +436,10 @@ private:
         double src = v.sliceSamples;
         if (v.p.fit) src = std::min(src, 0.92 * gapAfter * sr * r);
         src += v.pre;   // the pre-roll plays first (silence up to a transient's onset), so the content keeps its length
+        // FIT: the whole window (pre-roll included) ends before the next hit STARTS, as schedule() placed the two (after
+        // pitch, pre-roll and jitter: a lower-pitched next hit starts earlier by its longer pre-roll, and jitter moves
+        // both). The 0.92 above only knows the nominal gap; where that already fits, nothing changes.
+        if (v.p.fit && k < v.M) src = std::min(src, (v.tm[k + 1] - v.tm[k]) * r);
         // a faster playback must not run past what has been captured so far
         if (v.capturing && r > 1.0001) src = std::min(src, ((double)v.captured - 4.0) * r / (r - 1.0));
         src = std::max(8.0 * r, std::min(src, (double)v.total - 4.0));
@@ -539,7 +549,7 @@ private:
     double fast = 0.0, fall = 0.999;
     bool armed = true;
     int holdoff = 0, pending = 0;
-    float pendingGain = 1.0f;
+    float pendingGains[kPending] = {};
     double syncCount = 0.0;
 
     // feeds

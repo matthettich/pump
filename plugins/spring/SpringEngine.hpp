@@ -56,7 +56,10 @@
 namespace pump { namespace spring {
 
 // four floats in one SIMD register (GCC / Clang vector extension: SSE on x86, NEON on ARM)
-typedef float f4 __attribute__((vector_size(16)));
+// aligned(16) makes the alignment REQUIRED: under the Microsoft ABI (clang-cl) a vector type's 16 bytes are only its natural
+// alignment, which `#pragma pack(8)` in the MSVC standard library caps inside its containers (std::array<Pad, 8> in BOING
+// then sat at 8 mod 16 and the Voice's aligned stores crashed). Elsewhere the type already had alignment 16: same code.
+typedef float f4 __attribute__((vector_size(16), aligned(16)));
 
 struct Settings {
     int model = kTwoSpring;
