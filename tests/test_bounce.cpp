@@ -369,6 +369,85 @@ int main()
         }
         CHECK(maxLive <= 4 && finite, "polyphony: seven drops in a row, at most %d sounding at once", maxLive);
     }
+    // ---- Drop: every queued drop keeps its own gain (several fire() / noteOn() calls before one process())
+    {
+        Settings s = wet(kModeDrop); s.trigger = kTrigMidi; s.timeMs = 100.0; s.gravity = 0.5; s.bounces = 3; s.dampDb = 0.0; s.sliceMs = 30.0;
+        std::vector<float> src((size_t)(sr * 0.6), 0.0f);
+        for (size_t i = 0; i < src.size(); ++i) src[i] = (float)(0.5 * std::sin(kTwoPi * 330.0 * (double)i / sr));
+        auto render = [&](std::initializer_list<float> velocities) {
+            Engine e; e.setSettings(s); e.prepare(sr, 512);
+            std::vector<float> a = src, b = src;
+            for (float v : velocities) e.noteOn(v);
+            run(e, a, b, 128);
+            return a;
+        };
+        const std::vector<float> soft = render({ 0.25f }), loud = render({ 1.0f }), both = render({ 0.25f, 1.0f }), both2 = render({ 1.0f, 0.25f });
+        double errSum = 0, errSum2 = 0, pkSoft = 0, pkLoud = 0, pkBoth = 0;
+        for (size_t i = 0; i < src.size(); ++i)
+        {
+            errSum = std::max(errSum, (double)std::fabs(both[i] - (soft[i] + loud[i])));
+            errSum2 = std::max(errSum2, (double)std::fabs(both2[i] - (soft[i] + loud[i])));
+            pkSoft = std::max(pkSoft, (double)std::fabs(soft[i])); pkLoud = std::max(pkLoud, (double)std::fabs(loud[i])); pkBoth = std::max(pkBoth, (double)std::fabs(both[i]));
+        }
+        CHECK(pkLoud > 3.0 * pkSoft && errSum < 1e-5 && errSum2 < 1e-5,
+              "queued drops: two note-ons (velocity 0.25 and 1.0) before one block = the two single drops added (max error %.2g, %.2g in the other order; peaks %.3f + %.3f -> %.3f)", errSum, errSum2, pkSoft, pkLoud, pkBoth);
+        CHECK(pkBoth < 1.5 * pkLoud, "queued drops: the soft one is not raised to the loud one's gain (peak %.3f vs %.3f for two loud drops = %.3f)", pkBoth, pkLoud, 2.0 * pkLoud);
+    }
+    // ---- Taps: a late tap's jitter stays inside the delay line (it used to be pinned to the line's end)
+    {
+        bool allMoved = true, ordered = true; double worstLast = 0;
+        for (double g : { 0.98, 0.95, 0.90 })
+        {
+            Settings s = wet(kModeTaps); s.timeMs = 4000.0; s.gravity = g; s.bounces = 64; s.dampDb = 0.0; s.jitter = 100.0;
+            Engine e; e.setSettings(s); e.prepare(sr, 512);
+            std::vector<float> L((size_t)(sr * 10.0), 0.0f), R = L;
+            L[0] = R[0] = 1.0f;
+            run(e, L, R, 512);
+            double t[kMaxBounces + 2];
+            const int m = bounceTimes(4.0, g, 64, 8.0, t);
+            // the strongest sample in the early part and in the late part (the nominal last tap is at 7.6 - 7.92 s)
+            size_t pe = 0, pl = 0; float be = 0, bl = 0;
+            for (size_t i = 1; i < L.size(); ++i)
+            {
+                const double sec = (double)i / sr;
+                if (sec < 6.0 && std::fabs(L[i]) > be) { be = std::fabs(L[i]); pe = i; }
+                if (sec >= 6.0 && std::fabs(L[i]) > bl) { bl = std::fabs(L[i]); pl = i; }
+            }
+            const double early = (double)pe / sr, late = (double)pl / sr;
+            worstLast = std::max(worstLast, late);
+            // a tap pinned to the end of the line sits at maxDelay - 4 samples = 8.6 s here; a tap inside the line moves by less than 0.4 of its gap
+            if (!(late < 8.55 && late > t[m] - 0.4 * (t[m] - t[m - 1]))) allMoved = false;
+            if (!(early < late && early > t[1] - 0.4 * t[1] && early < t[1] + 0.4 * t[1])) ordered = false;
+            printf("    gravity %.2f: taps at %.4f and %.4f s (nominal %.3f, %.3f)\n", g, early, late, t[1], t[m]);
+        }
+        CHECK(allMoved && ordered, "taps jitter 100, TIME 4 s, GRAVITY 0.98 / 0.95 / 0.90: the last tap lands on its jittered time inside the line (latest %.3f s, the line's end is 8.600 s), before it, in order", worstLast);
+    }
+    // ---- Drop: FIT ends every hit before the next one starts (pitch lengthens the pre-roll; jitter moves the hits)
+    {
+        for (double jit : { 0.0, 100.0 })
+        {
+            Settings s = wet(kModeDrop); s.timeMs = 100.0; s.gravity = 0.5; s.bounces = 4; s.pitch = -12.0; s.sliceMs = 200.0; s.fit = true; s.dampDb = 0.0;
+            s.trigger = kTrigTransient; s.thresholdDb = -20.0; s.jitter = jit;
+            Engine e; e.setSettings(s); e.prepare(sr, 512);
+            std::vector<float> L((size_t)(sr * 1.5), 0.0f);
+            for (size_t i = 0; i < (size_t)(0.4 * sr); ++i) L[(size_t)(0.1 * sr) + i] = 0.5f;   // a level step: overlapping hits would add up
+            std::vector<float> R = L;
+            run(e, L, R, 256);
+            // the silence between the first hit's end and the second one's start
+            const float thr = 1e-4f; const size_t run1 = (size_t)(0.001 * sr);
+            size_t i0 = 0; while (i0 < L.size() && std::fabs(L[i0]) <= thr) ++i0;
+            size_t end1 = i0;
+            for (size_t i = i0; i + run1 < L.size(); ++i)
+            {
+                bool quiet = true; for (size_t j = 0; j < run1 && quiet; ++j) quiet = std::fabs(L[i + j]) <= thr;
+                if (quiet) { end1 = i; break; }
+            }
+            size_t s2 = end1; while (s2 < L.size() && std::fabs(L[s2]) <= thr) ++s2;
+            double pk = 0; for (size_t i = i0; i < L.size(); ++i) pk = std::max(pk, (double)std::fabs(L[i]));
+            const double gapMs = 1000.0 * (double)(s2 - end1) / sr;
+            CHECK(gapMs > 6.0 && pk < 0.6, "FIT, T 100 ms, GRAVITY 0.50, PITCH -12, jitter %.0f: the first hit ends %.1f ms before the second starts (want over 6), no hits add up (peak %.2f of a 0.50 step)", jit, gapMs, pk);
+        }
+    }
     // ---- block-size independence: the same output for every block size
     {
         Settings s; s.mode = kModeDrop; s.trigger = kTrigTransient; s.thresholdDb = -18; s.timeMs = 150; s.gravity = 0.8; s.bounces = 30; s.dampDb = 1.0; s.pitch = 1.0; s.tone = 30; s.spread = 80; s.jitter = 40; s.sliceMs = 70; s.feedback = 30; s.mix = 70;
