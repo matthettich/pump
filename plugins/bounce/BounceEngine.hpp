@@ -121,7 +121,7 @@ constexpr double kKillSeconds = 0.005;      // a hit pushed out by a fifth overl
 class Engine {
 public:
     static constexpr int kChunk = 32;
-    static constexpr int kVoices = 8;      // 4 sounding + the ones fading out
+    static constexpr int kVoices = 16;     // 4 sounding + the ones fading out (a 10 ms fade: room for dense triggers)
     static constexpr int kLive = 4;
     static constexpr int kHits = 4;        // hits sounding at once in a drop (they overlap when FIT is off)
     static constexpr int kMaxGen = 32;
@@ -152,7 +152,7 @@ public:
         }
         tapsPrev = tapsCur = tapsHi = oldN = 0;
         xfLeft = 0; jumpWanted = false;
-        lastT = lastRho = lastJit = -1.0; lastTargetM = 0;
+        lastT = lastRho = lastJit = -1.0; lastTargetM = 0; lastBounces = -1;
         phase = 0;
         fast = 0.0; armed = true; holdoff = 0;
         syncCount = 0.0; syncLocked = false; trNew = false;
@@ -303,7 +303,7 @@ private:
         // a jump: the target moved too far in one step (a knob jump, a new NOTE, a preset, stepped automation), or the
         // glide has fallen far behind it (a very fast drag). A steady sweep still glides like a tape head.
         bool snap = false;
-        if (T != lastT || rhoT != lastRho || S.jitter != lastJit)
+        if (T != lastT || rhoT != lastRho || S.jitter != lastJit || S.bounces != lastBounces)
         {
             double dT[kMaxBounces + 2];
             float g0[kMaxBounces + 2], g1[kMaxBounces + 2];
@@ -312,7 +312,7 @@ private:
             for (int k = 1; k <= std::min(MT, lastTargetM); ++k) step = std::max(step, std::fabs(dT[k] - lastTargetDel[k]));
             if (lastTargetM > 0 && step > kJumpSeconds * sr) jumpWanted = true;
             for (int k = 1; k <= MT; ++k) lastTargetDel[k] = dT[k];
-            lastTargetM = MT; lastT = T; lastRho = rhoT; lastJit = S.jitter;
+            lastTargetM = MT; lastT = T; lastRho = rhoT; lastJit = S.jitter; lastBounces = S.bounces;
         }
         if (want && xfLeft == 0 && tapsHi > 0 && !jumpWanted && lastTargetM > 0)
         {
@@ -659,7 +659,7 @@ private:
     float envPrev[kMaxBounces + 2] = {}, envCur[kMaxBounces + 2] = {}, fbwPrev[kMaxBounces + 2] = {}, fbwCur[kMaxBounces + 2] = {};
     float envStep = 0.03f;
     // a jump's crossfade: the taps as they were, fading out
-    int xfLeft = 0, xfLen = 1440, oldN = 0, lastTargetM = 0;
+    int xfLeft = 0, xfLen = 1440, oldN = 0, lastTargetM = 0, lastBounces = -1;
     bool jumpWanted = false;
     double lastT = -1.0, lastRho = -1.0, lastJit = -1.0, lastTargetDel[kMaxBounces + 2] = {};
     double oldDel[kMaxBounces + 2] = {};

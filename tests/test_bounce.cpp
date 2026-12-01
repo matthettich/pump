@@ -567,6 +567,9 @@ int main()
         Settings f = d; f.feedback = 60;
         const double fb = clickDb(f, 3.0, [](Settings& s, double t) { s.bounces = ((int)(t * 2) & 1) ? 4 : 16; });
         CHECK(fb < -55.0, "Taps: BOUNCES 16 <-> 4 with FEEDBACK 60 stays clean (%.1f dBFS)", fb);
+        Settings b = d; b.gravity = 0.98; b.bounces = 2;   // a raised BOUNCES must count in the next TIME jump
+        const double more = clickDb(b, 4.0, [](Settings& s, double t) { s.bounces = t < 0.5 ? 2 : 16; s.timeMs = t < 1.5 ? 200 : (t < 2.5 ? 210 : 200); });
+        CHECK(more < -55.0, "Taps: after BOUNCES 2 -> 16, a small TIME step that moves the late taps far stays clean (%.1f dBFS)", more);
         const double sweep = clickDb(d, 3.0, [](Settings& s, double t) { s.timeMs = 50 + 300 * t; });
         CHECK(sweep < -55.0, "Taps: a steady TIME sweep still glides cleanly (%.1f dBFS)", sweep);
         Settings v = d; v.mode = kModeDrop; v.trigger = kTrigSync; v.every = kNote16; v.gravity = 0.95; v.bounces = 40;
