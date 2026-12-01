@@ -520,6 +520,33 @@ int main()
                 const double db = 20.0 * std::log10(pk + 1e-12);
                 CHECK(db < -50.0 && finite(L) && finite(R), "mode and pitch changes every 0.5 s on a faded-in 1 kHz sine: above 5 kHz peak %.1f dBFS", db);
             }
+            // no aliasing: Infinite at PITCH +24 (x4) fed a 9 kHz sine at 48 kHz. Unfiltered, 36 kHz would fold to 12 kHz;
+            // the pitch layer's input is band-limited first, so the band around 12 kHz stays far below the input's
+            {
+                Settings s = base(kInfinite, 2.0); s.pitch = 24; s.shimmer = 100;
+                Engine e; e.setSettings(s); e.prepare(sr, 512);
+                const int n = (int)(sr * 3.0), N = 8192;
+                std::vector<float> L((size_t)n), R((size_t)n);
+                for (int i = 0; i < n; ++i) L[(size_t)i] = R[(size_t)i] = (float)(0.3 * std::sin(kTwoPi * 9000.0 * i / sr));
+                run(e, L, R);
+                RealFFT fft; fft.setup(N);
+                AlignedBuffer in((size_t)N), out((size_t)N);
+                double pAlias = 0.0, pIn = 0.0;
+                auto band = [&](double f0, double f1) {
+                    double p = 0;
+                    for (int k = (int)(f0 * N / sr); k <= (int)(f1 * N / sr) + 1; ++k) p += out[(size_t)(2 * k)] * out[(size_t)(2 * k)] + out[(size_t)(2 * k + 1)] * out[(size_t)(2 * k + 1)];
+                    return p;
+                };
+                for (int st = (int)(1.0 * sr); st + N <= n; st += N / 2)
+                    for (const auto* X : { &L, &R })
+                    {
+                        for (int i = 0; i < N; ++i) in[(size_t)i] = (*X)[(size_t)(st + i)] * (float)(0.5 - 0.5 * std::cos(kTwoPi * i / N));
+                        fft.forward(in.data(), out.data());
+                        pAlias += band(11000.0, 13000.0); pIn += band(8500.0, 9500.0);
+                    }
+                const double db = 10.0 * std::log10((pAlias + 1e-30) / (pIn + 1e-30));
+                CHECK(db < -40.0 && finite(L) && finite(R), "Infinite +24 on a 9 kHz sine: the folded 12 kHz band is %.1f dB relative to the input's (< -40)", db);
+            }
         }
         // ---- CPU per mode (the test mix, 512-sample blocks)
         {

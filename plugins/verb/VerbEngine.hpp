@@ -316,7 +316,7 @@ public:
         rtS = std::max(0.1, set.decay); bassS = set.bassMult; hdS = set.highDamp;
         xoverS = set.crossover; dampS = set.dampFreq; ageS = set.age * 0.01; depthS = set.modDepth * 0.01;
         rateS = set.modRate; shimS = shimmerAmount(); diffS = set.diffusion * 0.01; lcS = set.lowCut; hcS = set.highCut; fz = freezeOn() ? 1.0 : 0.0; envTS = set.envTimeMs * 0.001;
-        fxEnv = 0.0; auraFc = 400.0; vibNow = 0.0; vibStep = 0.0; vibPh = 0.75; vibPh2 = 0.3; vibInc = 0.0; pitchLvl = set.pitch != 0 ? 1.0 : 0.0;
+        fxEnv = 0.0; auraFc = 400.0; upFc = 0.45 * sr; vibNow = 0.0; vibStep = 0.0; vibPh = 0.75; vibPh2 = 0.3; vibInc = 0.0; pitchLvl = set.pitch != 0 ? 1.0 : 0.0;
         fxAtt = 1.0 - tauCoef(0.004, sr);
         fxRel = 1.0 - tauCoef(0.35, sr);
         duckEnv = 0.0; duckG = duckTarget = 1.0; wetE = 0.0; wetN = 0; ctrlLeft = 0;
@@ -424,10 +424,10 @@ private:
                 burst[ch].clear(); shifter[ch].reset(); shimLp[ch].reset();
                 bwIn[ch][0].reset(); bwIn[ch][1].reset(); bwOut[ch][0].reset(); bwOut[ch][1].reset();
                 crush[ch].reset(); conv[ch][0].reset(); conv[ch][1].reset(); erLp[ch].reset();
-                vib[ch].clear(); auraF[ch].reset();
+                vib[ch].clear(); auraF[ch].reset(); for (auto& f : upLp[ch]) f.reset();
             }
             for (int j = 0; j < kAux; ++j) { aux[j].reset(); auxLp[j].reset(); auxLp2[j].reset(); auxOut[j].reset(); auxOut2[j].reset(); }
-            fxEnv = 0.0; auraFc = 400.0; vibNow = 0.0; vibPh = 0.75; vibPh2 = 0.3; vibSnap = true;
+            fxEnv = 0.0; auraFc = 400.0; upFc = 0.45 * sr; vibNow = 0.0; vibPh = 0.75; vibPh2 = 0.3; vibSnap = true;
             burstShapeT = -1.0;
         }
         pendingMode = pendingJump = false;
@@ -443,7 +443,7 @@ private:
             burst[ch].clear(); erLine[ch].clear(); shifter[ch].reset(); shimLp[ch].reset();
             bwIn[ch][0].reset(); bwIn[ch][1].reset(); bwOut[ch][0].reset(); bwOut[ch][1].reset();
             crush[ch].reset(); conv[ch][0].reset(); conv[ch][1].reset(); erLp[ch].reset(); lc[ch].reset(); hc[ch].reset();
-            vib[ch].clear(); auraF[ch].reset();
+            vib[ch].clear(); auraF[ch].reset(); for (auto& f : upLp[ch]) f.reset();
         }
         for (int j = 0; j < kAux; ++j) { aux[j].reset(); auxLp[j].reset(); auxLp2[j].reset(); auxOut[j].reset(); auxOut2[j].reset(); }
         fxEnv = 0.0;
@@ -586,6 +586,16 @@ private:
         if (vc.fx != kFxNone) controlFx();
     }
 
+    // the upward shifters' anti-alias low-pass (three Butterworth sections: 36 dB/oct), its cutoff following the ratio
+    // (about 0.4 sr / ratio: what the shift would push past sr / 2), smoothed in log frequency. Unity and downward: out of band
+    void setUpLp(double ratio)
+    {
+        const double target = clampv(0.4 * sr / std::max(ratio, 1.0), 2000.0, 0.45 * sr);
+        upFc = std::exp(std::log(upFc) + (std::log(target) - std::log(upFc)) * kc30);
+        for (int ch = 0; ch < 2; ++ch)
+            for (int j = 0; j < 3; ++j) upLp[ch][j].set(upFc, 0.70710678, sr);
+    }
+
     // the pitched voices' extras, at control rate
     void controlFx()
     {
@@ -618,6 +628,7 @@ private:
             outNorm = 1.0 / std::sqrt(1.0 + outG * outG + outDet * outDet);
             aux[2].setRatio(fx::semitonesToRatio(set.pitch));
             aux[3].setRatio(fx::semitonesToRatio(set.pitch));
+            setUpLp(fx::semitonesToRatio(set.pitch));
             vibBase = 0.010 * sr; vibMix = 0.5;
             vibInc = (0.2 + 0.5 * rateS) / sr;
             vibTarget = 0.004 * sr * depthS;
@@ -625,6 +636,7 @@ private:
         else
         {
             aux[0].setRatio(1.5);
+            setUpLp(1.5);
             // the vibrato: 3 .. 10 Hz, up to 3 ms (about 100 cents at its fastest and deepest)
             const double f = 3.0 + 1.5 * rateS;
             vibBase = 2.0; vibMix = 1.0;
@@ -719,7 +731,7 @@ private:
             if (vc.fx == kFxFifths)
             {
                 // a voice a fifth above the input joins it on its way into the tank
-                const float f = (float)shimNow * aux[0].process(0.5f * (pl + pr));
+                const float f = (float)shimNow * aux[0].process((float)upLp[0][2].lowpass(upLp[0][1].lowpass(upLp[0][0].lowpass(0.5f * (pl + pr)))));
                 xl += f; xr += 0.8f * f;
             }
             for (int j = 0; j < 4; ++j)
@@ -812,8 +824,12 @@ private:
         if (vc.fx == kFxInfinite)
         {
             const float dd = (float)outDet, og = (float)outG, ng = (float)outNorm;
-            dl = ng * (wl + dd * aux[0].process(wl) + og * aux[2].process(wl));
-            dr = ng * (wr + dd * aux[1].process(wr) + og * aux[3].process(wr));
+            // (the pitch layer's input is band-limited first: the shifter has no anti-alias filter, so what lands above
+            // sr / 2 after the shift would fold back down)
+            const float ul = (float)upLp[0][2].lowpass(upLp[0][1].lowpass(upLp[0][0].lowpass(wl)));
+            const float ur = (float)upLp[1][2].lowpass(upLp[1][1].lowpass(upLp[1][0].lowpass(wr)));
+            dl = ng * (wl + dd * aux[0].process(wl) + og * aux[2].process(ul));
+            dr = ng * (wr + dd * aux[1].process(wr) + og * aux[3].process(ur));
             wl = dl; wr = dr;
         }
         // modulated delays, left and right in opposite phase. The delay is 2 samples plus the swing, so with no depth
@@ -962,7 +978,8 @@ private:
     static constexpr int kAux = 4;
     AlignedPitchShifter aux[kAux];
     fx::OnePole auxLp[kAux], auxLp2[kAux], auxOut[kAux], auxOut2[kAux];
-    fx::Svf auraF[2];
+    fx::Svf auraF[2], upLp[2][3];
+    double upFc = 20000.0;
     fx::Lfo auraLfo;
     fx::Wander drift[2];
     fx::FracDelay vib[2];
