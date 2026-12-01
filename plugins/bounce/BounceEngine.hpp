@@ -106,11 +106,22 @@ constexpr double kLineSeconds = 8.6;        // the Taps line: the 8 s of the lon
 constexpr double kPrerollSeconds = 0.002;   // a transient drop includes this much of the input before the onset
 constexpr double kMaxSliceSeconds = 0.5;
 constexpr double kTiltHz = 1500.0;
+// Taps: a tap that appears or goes (BOUNCES, the 8 s cap, the 2 ms settle) fades over this, and so does the feedback's
+// move to the new last tap (it used to switch in one sample: a click that then circulated in the line)
+constexpr double kTapFadeSeconds = 0.02;
+// Taps: when the taps would have to slide further than this to reach a new TIME / GRAVITY / JITTER (a jump of the knob,
+// a new NOTE, a preset, stepped automation), the line crossfades to the new taps instead: gliding there would sweep the
+// read heads faster than the signal (pitch running backwards, aliasing: crunchy clicks). Slower moves still glide.
+constexpr double kJumpSeconds = 0.03;
+constexpr double kJumpFadeSeconds = 0.03;
+constexpr double kLagSeconds = 0.25;        // or when the glide trails the target by more than this
+constexpr double kStealSeconds = 0.010;     // a drop pushed out by a fifth one fades over this
+constexpr double kKillSeconds = 0.005;      // a hit pushed out by a fifth overlapping hit (FIT off) fades over this
 
 class Engine {
 public:
     static constexpr int kChunk = 32;
-    static constexpr int kVoices = 8;      // 4 sounding + the ones fading out
+    static constexpr int kVoices = 16;     // 4 sounding + the ones fading out (a 10 ms fade: room for dense triggers)
     static constexpr int kLive = 4;
     static constexpr int kHits = 4;        // hits sounding at once in a drop (they overlap when FIT is off)
     static constexpr int kMaxGen = 32;
@@ -123,22 +134,31 @@ public:
         const int len = (int)std::ceil((kMaxSliceSeconds + kPrerollSeconds) * sr) + 8;
         for (Voice& v : voices) for (int c = 0; c < 2; ++c) v.buf[c].assign((size_t)len, 0.0f);
         fall = std::exp(-1.0 / (0.015 * sr));
-        glT.setTime(0.06, sr / kChunk); glRho.setTime(0.05, sr / kChunk); glDamp.setTime(0.04, sr / kChunk);
-        glSpread.setTime(0.04, sr / kChunk); glJit.setTime(0.06, sr / kChunk);
+        glT.setTime(0.03, sr / kChunk); glRho.setTime(0.025, sr / kChunk); glT2.setTime(0.03, sr / kChunk); glRho2.setTime(0.025, sr / kChunk); glJit2.setTime(0.03, sr / kChunk); glDamp.setTime(0.04, sr / kChunk);
+        glSpread.setTime(0.04, sr / kChunk); glJit.setTime(0.03, sr / kChunk);
+        envStep = (float)std::min(1.0, kChunk / (kTapFadeSeconds * sr));
+        xfLen = std::max(kChunk, (int)(kJumpFadeSeconds * sr));
         reset();
     }
     void reset()
     {
         for (int c = 0; c < 2; ++c) ring[c].clear();
         for (Voice& v : voices) { v.used = false; for (Hit& h : v.hits) h.on = false; }
-        for (int k = 0; k <= kMaxBounces; ++k) { delPrev[k] = delCur[k] = 0.0; gPrev[0][k] = gPrev[1][k] = gCur[0][k] = gCur[1][k] = 0.0f; }
-        tapsPrev = tapsCur = 0;
+        for (int k = 0; k <= kMaxBounces; ++k)
+        {
+            delPrev[k] = delCur[k] = oldDel[k] = 0.0;
+            gPrev[0][k] = gPrev[1][k] = gCur[0][k] = gCur[1][k] = baseG[0][k] = baseG[1][k] = oldG[0][k] = oldG[1][k] = 0.0f;
+            envPrev[k] = envCur[k] = fbwPrev[k] = fbwCur[k] = oldFb[k] = 0.0f;
+        }
+        tapsPrev = tapsCur = tapsHi = oldN = 0;
+        xfLeft = 0; jumpWanted = false;
+        lastT = lastRho = lastJit = -1.0; lastTargetM = 0; lastBounces = -1;
         phase = 0;
         fast = 0.0; armed = true; holdoff = 0;
         syncCount = 0.0; syncLocked = false; trNew = false;
         pending = 0;
-        glT.reset(std::log(firstGapSeconds(S.sync, S.note, S.timeMs, tr.bpm)));
-        glRho.reset(gapRatio(S.gravity, S.rise)); glDamp.reset(S.dampDb); glSpread.reset(S.spread); glJit.reset(S.jitter);
+        glT.reset(std::log(firstGapSeconds(S.sync, S.note, S.timeMs, tr.bpm))); glT2.reset(glT.y);
+        glRho.reset(gapRatio(S.gravity, S.rise)); glRho2.reset(glRho.y); glJit2.reset(S.jitter); glDamp.reset(S.dampDb); glSpread.reset(S.spread); glJit.reset(S.jitter);
         dryG.reset(dryTarget()); wetG.reset(wetTarget()); outG.reset(dbToGain(S.outDb));
         tapsG.reset(S.mode == kModeTaps ? 1.0 : 0.0);
         dryG.setRamp((int)(0.02 * sr)); wetG.setRamp((int)(0.02 * sr)); outG.setRamp((int)(0.02 * sr)); tapsG.setRamp((int)(0.04 * sr));
@@ -233,17 +253,39 @@ private:
         }
     }
 
+    // the Taps table for one set of values: delays (samples) and the unpanned-but-damped, panned gains; returns M
+    int tapTable(double T, double rho, double jit, double damp, double spread, double* d, float* gl, float* gr, int nb) const
+    {
+        double t[kMaxBounces + 2];
+        const int M = bounceTimes(T, rho, nb, kMaxSeconds, t);
+        const double maxD = (double)ring[0].maxDelay() - 4.0;
+        double g = 1.0;
+        const double dm = std::pow(10.0, -damp / 20.0);
+        for (int k = 1; k <= M; ++k)
+        {
+            g *= dm;
+            const double before = t[k] - t[k - 1];
+            const double after = k < M ? t[k + 1] - t[k] : before * rho;
+            // the jitter's range: 0.4 of the smaller neighbouring gap (the taps keep their order), and no more than the
+            // room left in the line after this tap: a late tap with wide gaps (T 4 s, GRAVITY 0.98: the last one at 7.92 s
+            // could move 1.5 s) used to be pinned to the line's end instead of landing on its jittered time
+            const double range = std::min(0.4 * std::min(before, after), std::max(0.0, maxD / sr - t[k]));
+            const double off = jit * 0.01 * range * hashNoise(k);
+            d[k] = clampv((t[k] + off) * sr, 2.0, maxD);
+            double pl, pr;
+            panGains(panFor(k, spread), pl, pr);
+            gl[k] = (float)(g * pl);
+            gr[k] = (float)(g * pr);
+        }
+        return M;
+    }
+
     // once per 32 samples: smoothed values and, in Taps mode, the tap table
     void chunkUpdate()
     {
         const double bpm = tr.bpm;
         const double T = firstGapSeconds(S.sync, S.note, S.timeMs, bpm);
-        Ts = std::exp(glT.next(std::log(T)));
-        rhoS = glRho.next(gapRatio(S.gravity, S.rise));
-        dampS = glDamp.next(S.dampDb);
-        spreadS = glSpread.next(S.spread);
-        jitS = glJit.next(S.jitter);
-        fbTaps = S.feedback * 0.01;
+        const double rhoT = gapRatio(S.gravity, S.rise);
 
         eventSamples += kChunk;
         eventAgeFeed.store((float)std::min(1000.0, eventSamples / sr), std::memory_order_relaxed);
@@ -251,34 +293,92 @@ private:
         const bool want = S.mode == kModeTaps || tapsG.isSmoothing() || tapsG.current() > 0.0;
         tapsOn = want;
         tapsPrev = tapsCur;
-        for (int k = 0; k <= kMaxBounces; ++k) { delPrev[k] = delCur[k]; gPrev[0][k] = gCur[0][k]; gPrev[1][k] = gCur[1][k]; }
-        if (!want) { tapsCur = 0; for (int k = 0; k <= kMaxBounces; ++k) gCur[0][k] = gCur[1][k] = 0.0f; return; }
-
-        double t[kMaxBounces + 2];
-        const int M = bounceTimes(Ts, rhoS, S.bounces, kMaxSeconds, t);
-        const double maxD = (double)ring[0].maxDelay() - 4.0;
-        double g = 1.0;
-        const double dm = std::pow(10.0, -dampS / 20.0);
-        for (int k = 1; k <= M; ++k)
+        for (int k = 0; k <= kMaxBounces; ++k)
         {
-            g *= dm;
-            const double before = t[k] - t[k - 1];
-            const double after = k < M ? t[k + 1] - t[k] : before * rhoS;
-            // the jitter's range: 0.4 of the smaller neighbouring gap (the taps keep their order), and no more than the
-            // room left in the line after this tap: a late tap with wide gaps (T 4 s, GRAVITY 0.98: the last one at 7.92 s
-            // could move 1.5 s) used to be pinned to the line's end instead of landing on its jittered time
-            const double range = std::min(0.4 * std::min(before, after), std::max(0.0, maxD / sr - t[k]));
-            const double off = jitS * 0.01 * range * hashNoise(k);
-            const double d = clampv((t[k] + off) * sr, 2.0, maxD);
-            double gl, gr;
-            panGains(panFor(k, spreadS), gl, gr);
-            delCur[k] = d;
-            gCur[0][k] = (float)(g * gl);
-            gCur[1][k] = (float)(g * gr);
-            if (k > tapsPrev || (gPrev[0][k] == 0.0f && gPrev[1][k] == 0.0f)) delPrev[k] = d;   // a tap that appears does not slide in
+            delPrev[k] = delCur[k]; gPrev[0][k] = gCur[0][k]; gPrev[1][k] = gCur[1][k];
+            envPrev[k] = envCur[k]; fbwPrev[k] = fbwCur[k];
         }
-        for (int k = M + 1; k <= kMaxBounces; ++k) gCur[0][k] = gCur[1][k] = 0.0f;
+        fbTaps = S.feedback * 0.01;
+
+        // a jump: the target moved too far in one step (a knob jump, a new NOTE, a preset, stepped automation), or the
+        // glide has fallen far behind it (a very fast drag). A steady sweep still glides like a tape head.
+        bool snap = false;
+        if (T != lastT || rhoT != lastRho || S.jitter != lastJit || S.bounces != lastBounces)
+        {
+            double dT[kMaxBounces + 2];
+            float g0[kMaxBounces + 2], g1[kMaxBounces + 2];
+            const int MT = tapTable(T, rhoT, S.jitter, S.dampDb, S.spread, dT, g0, g1, S.bounces);
+            double step = 0.0;
+            for (int k = 1; k <= std::min(MT, lastTargetM); ++k) step = std::max(step, std::fabs(dT[k] - lastTargetDel[k]));
+            if (lastTargetM > 0 && step > kJumpSeconds * sr) jumpWanted = true;
+            for (int k = 1; k <= MT; ++k) lastTargetDel[k] = dT[k];
+            lastTargetM = MT; lastT = T; lastRho = rhoT; lastJit = S.jitter; lastBounces = S.bounces;
+        }
+        if (want && xfLeft == 0 && tapsHi > 0 && !jumpWanted && lastTargetM > 0)
+        {
+            double worst = 0.0;
+            for (int k = 1; k <= std::min(lastTargetM, tapsCur); ++k) worst = std::max(worst, std::fabs(lastTargetDel[k] - delCur[k]));
+            if (worst > kLagSeconds * sr) jumpWanted = true;
+        }
+        if (!want || tapsHi == 0) jumpWanted = false;   // nothing sounding: just go there
+        if (jumpWanted && xfLeft == 0)
+        {
+            // the taps as they sound now fade out, frozen; the new ones fade in already at the new times
+            oldN = tapsHi;
+            for (int k = 1; k <= oldN; ++k) { oldDel[k] = delCur[k]; oldG[0][k] = gCur[0][k]; oldG[1][k] = gCur[1][k]; oldFb[k] = fbwCur[k]; }
+            xfLeft = xfLen;
+            glT.reset(std::log(T)); glRho.reset(rhoT); glJit.reset(S.jitter); glT2.reset(glT.y); glRho2.reset(rhoT); glJit2.reset(S.jitter);
+            snap = true;
+            jumpWanted = false;
+        }
+        if (xfLeft == 0 || snap)   // during a crossfade the new taps hold still (a further jump waits for it to finish)
+        {
+            // two smoothers in series: the taps start and stop sliding gently (one alone jumps straight to full speed:
+            // a kink in the pitch, a faint tick on a small TIME step)
+            Ts = std::exp(glT2.next(glT.next(std::log(T))));
+            rhoS = glRho2.next(glRho.next(rhoT));
+            jitS = glJit2.next(glJit.next(S.jitter));
+        }
+        dampS = glDamp.next(S.dampDb);
+        spreadS = glSpread.next(S.spread);
+
+        if (!want)
+        {
+            tapsCur = tapsHi = 0; xfLeft = 0;
+            for (int k = 0; k <= kMaxBounces; ++k) gCur[0][k] = gCur[1][k] = envCur[k] = fbwCur[k] = 0.0f;
+            return;
+        }
+
+        double d[kMaxBounces + 2];
+        float gl[kMaxBounces + 2], gr[kMaxBounces + 2];
+        // the whole series (past BOUNCES too): a tap fading out keeps moving with the others, so one that comes back
+        // before its fade ends is already where it belongs (it used to keep its old time and sweep there in 32 samples)
+        const int Mfull = tapTable(Ts, rhoS, jitS, dampS, spreadS, d, gl, gr, kMaxBounces);
+        const int M = std::min(Mfull, clampv(S.bounces, 0, kMaxBounces));
+        int hi = 0;
+        for (int k = 1; k <= kMaxBounces; ++k)
+        {
+            const float te = k <= M ? 1.0f : 0.0f, tf = k == M ? 1.0f : 0.0f;
+            if (snap) { envCur[k] = te; fbwCur[k] = tf; }
+            else
+            {
+                envCur[k] = envCur[k] < te ? std::min(te, envCur[k] + envStep) : std::max(te, envCur[k] - envStep);
+                fbwCur[k] = fbwCur[k] < tf ? std::min(tf, fbwCur[k] + envStep) : std::max(tf, fbwCur[k] - envStep);
+            }
+            if (k <= Mfull) delCur[k] = d[k];
+            if (k <= M)
+            {
+                baseG[0][k] = gl[k]; baseG[1][k] = gr[k];
+                if (snap || envPrev[k] == 0.0f) { delPrev[k] = d[k]; }   // a tap that appears does not slide in
+            }
+            // (a tap on its way out keeps its last time and level while it fades)
+            gCur[0][k] = baseG[0][k] * envCur[k];
+            gCur[1][k] = baseG[1][k] * envCur[k];
+            if (snap) { gPrev[0][k] = gCur[0][k]; gPrev[1][k] = gCur[1][k]; fbwPrev[k] = fbwCur[k]; envPrev[k] = envCur[k]; }
+            if (envCur[k] > 0.0f || envPrev[k] > 0.0f || fbwCur[k] > 0.0f || fbwPrev[k] > 0.0f) hi = k;
+        }
         tapsCur = M;
+        tapsHi = hi;
     }
 
     void sample(float& l, float& r, int pos)
@@ -319,16 +419,33 @@ private:
         if (tapsOn)
         {
             const float f = (float)(pos + 1) * (1.0f / kChunk);
-            const int nt = std::max(tapsPrev, tapsCur);
             float fbL = 0.0f, fbR = 0.0f;
-            for (int k = 1; k <= nt; ++k)
+            for (int k = 1; k <= tapsHi; ++k)
             {
                 const double d = delPrev[k] + (delCur[k] - delPrev[k]) * f;
                 const float gL = gPrev[0][k] + (gCur[0][k] - gPrev[0][k]) * f, gR = gPrev[1][k] + (gCur[1][k] - gPrev[1][k]) * f;
+                const float fw = fbwPrev[k] + (fbwCur[k] - fbwPrev[k]) * f;
+                if (gL == 0.0f && gR == 0.0f && fw == 0.0f) continue;
                 // the line is written after the read, so a delay of d samples reads d - 1 back
                 const float xl = ring[0].read(d - 1.0), xr = ring[1].read(d - 1.0);
                 wl += xl * gL; wr += xr * gR;
-                if (k == tapsCur) { fbL = xl; fbR = xr; }
+                fbL += xl * fw; fbR += xr * fw;   // the feedback: the last tap (moving to a new last tap, it crossfades)
+            }
+            if (xfLeft > 0)   // a jump: the old taps fade out (equal power), the new ones in; the feedback crossfades linearly
+            {
+                const float x = 1.0f - (float)xfLeft / (float)xfLen;
+                const float gin = std::sin(0.5f * (float)kPi * x), gout = std::cos(0.5f * (float)kPi * x);
+                double ol = 0.0, orr = 0.0;
+                float ofL = 0.0f, ofR = 0.0f;
+                for (int k = 1; k <= oldN; ++k)
+                {
+                    const float xl = ring[0].read(oldDel[k] - 1.0), xr = ring[1].read(oldDel[k] - 1.0);
+                    ol += xl * oldG[0][k]; orr += xr * oldG[1][k];
+                    ofL += xl * oldFb[k]; ofR += xr * oldFb[k];
+                }
+                wl = wl * gin + ol * gout; wr = wr * gin + orr * gout;
+                fbL = fbL * x + ofL * (1.0f - x); fbR = fbR * x + ofR * (1.0f - x);
+                --xfLeft;
             }
             wl *= tg; wr *= tg;
             const float fb = (float)(fbTaps * (S.mode == kModeTaps ? 1.0 : 0.0));
@@ -370,7 +487,7 @@ private:
         Voice* oldest = nullptr;
         for (Voice& v : voices)
             if (v.used && !v.releasing) { ++live; if (!oldest || v.age > oldest->age) oldest = &v; }
-        if (live >= kLive && oldest) { oldest->releasing = true; oldest->relLeft = std::max(16, (int)(0.003 * sr)); }
+        if (live >= kLive && oldest) { oldest->releasing = true; oldest->relLeft = std::max(16, (int)(kStealSeconds * sr)); }
         Voice* v = nullptr;
         for (Voice& c : voices) if (!c.used) { v = &c; break; }
         if (!v)   // every slot is busy fading out: take the one furthest along
@@ -428,8 +545,8 @@ private:
         {
             Hit* o = &v.hits[0];
             for (Hit& c : v.hits) if (c.j > o->j) o = &c;
-            o->killing = true; o->killLeft = std::max(16, (int)(0.002 * sr));
-            return;   // this one is skipped; the oldest is gone in 2 ms
+            if (!o->killing) { o->killing = true; o->killLeft = std::max(16, (int)(kKillSeconds * sr)); }
+            return;   // this one is skipped; the oldest is gone in 5 ms
         }
         const double r = k == 0 ? 1.0 : pitchRatio(v.p.pitch, k);
         const double gapAfter = v.T * std::pow(v.rho, k);
@@ -512,14 +629,14 @@ private:
             if (h.j < h.fin) w = 0.5f - 0.5f * std::cos((float)kPi * (float)h.j / (float)h.fin);
             const int left = h.dur - h.j;
             if (left < h.fout) w *= 0.5f - 0.5f * std::cos((float)kPi * (float)left / (float)h.fout);
-            if (h.killing) { w *= (float)h.killLeft / (float)std::max(16, (int)(0.002 * sr)); if (--h.killLeft <= 0) h.on = false; }
+            if (h.killing) { w *= (float)h.killLeft / (float)std::max(16, (int)(kKillSeconds * sr)); if (--h.killLeft <= 0) h.on = false; }
             ol += sl * w * h.gl; orr += sr_ * w * h.gr;
             h.pos += h.step;
             if (++h.j >= h.dur) h.on = false;
         }
         if (v.releasing)
         {
-            const double g = (double)v.relLeft / std::max(16, (int)(0.003 * sr));
+            const double g = (double)v.relLeft / std::max(16, (int)(kStealSeconds * sr));
             ol *= g; orr *= g;
             if (--v.relLeft <= 0) { v.used = false; for (Hit& h : v.hits) h.on = false; return; }
         }
@@ -537,13 +654,21 @@ private:
     Voice voices[kVoices];
 
     // control-rate values
-    fx::Glide glT, glRho, glDamp, glSpread, glJit;
+    fx::Glide glT, glRho, glDamp, glSpread, glJit, glT2, glRho2, glJit2;
     double Ts = 0.2, rhoS = 0.8, dampS = 1.5, spreadS = 40.0, jitS = 0.0, fbTaps = 0.0;
     LinearSmoother dryG, wetG, outG, tapsG;
     bool tapsOn = true;
-    int tapsPrev = 0, tapsCur = 0;
+    int tapsPrev = 0, tapsCur = 0, tapsHi = 0;
     double delPrev[kMaxBounces + 2] = {}, delCur[kMaxBounces + 2] = {};
-    float gPrev[2][kMaxBounces + 2] = {}, gCur[2][kMaxBounces + 2] = {};
+    float gPrev[2][kMaxBounces + 2] = {}, gCur[2][kMaxBounces + 2] = {}, baseG[2][kMaxBounces + 2] = {};
+    float envPrev[kMaxBounces + 2] = {}, envCur[kMaxBounces + 2] = {}, fbwPrev[kMaxBounces + 2] = {}, fbwCur[kMaxBounces + 2] = {};
+    float envStep = 0.03f;
+    // a jump's crossfade: the taps as they were, fading out
+    int xfLeft = 0, xfLen = 1440, oldN = 0, lastTargetM = 0, lastBounces = -1;
+    bool jumpWanted = false;
+    double lastT = -1.0, lastRho = -1.0, lastJit = -1.0, lastTargetDel[kMaxBounces + 2] = {};
+    double oldDel[kMaxBounces + 2] = {};
+    float oldG[2][kMaxBounces + 2] = {}, oldFb[kMaxBounces + 2] = {};
 
     // detector and triggers
     double fast = 0.0, fall = 0.999;
