@@ -89,6 +89,7 @@ protected:
         if (edges != bloomSeen)
         {
             bloomSeen = edges;
+            sync();   // BLOOM ON is written just before the BLOOM edge: apply it now so this press can never be dropped
             if (pv(kBypass) < 0.5f) engine.triggerBloom();   // (presses before the block count as one: the ramp restarts)
         }
         float* L = outputs[0];

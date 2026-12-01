@@ -482,7 +482,7 @@ int main()
                 if (worstCase) { s.wow = s.flutter = s.drift = s.stereo = s.saturation = s.tone = s.hiss = s.dropouts = 100; s.age = 50; s.bloomOn = true; }
                 Engine e; e.setSettings(s); e.prepare(sr, 512);
                 std::vector<float> L((size_t)n), R((size_t)n);
-                for (int i = 0; i < n; ++i) { L[(size_t)i] = mix[(size_t)(2 * i)]; R[(size_t)i] = mix[(size_t)(2 * i + 1)]; }
+                for (int i = 0; i < n; ++i) { L[(size_t)i] = mix[(size_t)(2 * i) % mix.size()]; R[(size_t)i] = mix[(size_t)(2 * i + 1) % mix.size()]; }
                 const auto t0 = std::chrono::steady_clock::now();
                 run(e, L, R, 512);
                 const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();

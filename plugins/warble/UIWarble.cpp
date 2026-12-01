@@ -408,7 +408,7 @@ protected:
             return false;
         }
         drag = onTape ? DragTape : DragCurve;
-        dragX = x; dragY = y;
+        dragX = x; dragY = y; dragF = 1.0f;
         dragA = norm(pa); dragB = pb >= 0 ? norm(pb) : 0.0f;
         beginEdit(pa); if (pb >= 0) beginEdit(pb);
         return true;
@@ -417,17 +417,21 @@ protected:
     {
         if (drag != DragTape && drag != DragCurve) return;
         const float f = (mod & kModifierShift) ? 0.15f : 1.0f;
+        if (f != dragF)   // Shift pressed/released mid-drag: rebase so the new factor only applies to later movement
+        {
+            dragF = f; dragX = x; dragY = y;
+            dragA = norm(drag == DragTape ? kWow : kBloomTime);
+            if (drag == DragTape) dragB = norm(kDrift);
+        }
         if (drag == DragTape)
         {
             setParamNorm(kWow, dragA + (x - dragX) * 0.0022f * f);
             setParamNorm(kDrift, dragB + (dragY - y) * 0.0032f * f);
-            if (mod & kModifierShift) { dragA = norm(kWow); dragB = norm(kDrift); dragX = x; dragY = y; }
             setStatus(paramStatus(kWow) + "    " + paramStatus(kDrift));
         }
         else
         {
             setParamNorm(kBloomTime, dragA + (x - dragX) * 0.004f * f);
-            if (mod & kModifierShift) { dragA = norm(kBloomTime); dragX = x; }
             setStatus(paramStatus(kBloomTime));
         }
     }
@@ -502,7 +506,7 @@ private:
     float cents[2] = {}, speed = 1.0f, dipNow = 0.0f, bloomP = 1.0f, bloomB = 1.0f, lastP = 1.0f, bloomFlash = 0.0f, reelAngle = 0.0f;
     bool bloomHeld = false, stopHeld = false;
     Drag drag = DragNone;
-    float dragX = 0, dragY = 0, dragA = 0, dragB = 0;
+    float dragX = 0, dragY = 0, dragA = 0, dragB = 0, dragF = 1.0f;
 
     Button *syncBtn, *bloomOnBtn;
     Dial *wowDial, *wowRateDial, *flutDial, *flutRateDial, *driftDial, *driftSpeedDial, *stereoDial, *satDial, *toneDial, *hissDial, *dropDial, *ageDial, *mixDial, *outDial, *bloomTimeDial, *stopTimeDial;
