@@ -134,8 +134,8 @@ public:
         const int len = (int)std::ceil((kMaxSliceSeconds + kPrerollSeconds) * sr) + 8;
         for (Voice& v : voices) for (int c = 0; c < 2; ++c) v.buf[c].assign((size_t)len, 0.0f);
         fall = std::exp(-1.0 / (0.015 * sr));
-        glT.setTime(0.06, sr / kChunk); glRho.setTime(0.05, sr / kChunk); glDamp.setTime(0.04, sr / kChunk);
-        glSpread.setTime(0.04, sr / kChunk); glJit.setTime(0.06, sr / kChunk);
+        glT.setTime(0.03, sr / kChunk); glRho.setTime(0.025, sr / kChunk); glT2.setTime(0.03, sr / kChunk); glRho2.setTime(0.025, sr / kChunk); glJit2.setTime(0.03, sr / kChunk); glDamp.setTime(0.04, sr / kChunk);
+        glSpread.setTime(0.04, sr / kChunk); glJit.setTime(0.03, sr / kChunk);
         envStep = (float)std::min(1.0, kChunk / (kTapFadeSeconds * sr));
         xfLen = std::max(kChunk, (int)(kJumpFadeSeconds * sr));
         reset();
@@ -157,8 +157,8 @@ public:
         fast = 0.0; armed = true; holdoff = 0;
         syncCount = 0.0; syncLocked = false; trNew = false;
         pending = 0;
-        glT.reset(std::log(firstGapSeconds(S.sync, S.note, S.timeMs, tr.bpm)));
-        glRho.reset(gapRatio(S.gravity, S.rise)); glDamp.reset(S.dampDb); glSpread.reset(S.spread); glJit.reset(S.jitter);
+        glT.reset(std::log(firstGapSeconds(S.sync, S.note, S.timeMs, tr.bpm))); glT2.reset(glT.y);
+        glRho.reset(gapRatio(S.gravity, S.rise)); glRho2.reset(glRho.y); glJit2.reset(S.jitter); glDamp.reset(S.dampDb); glSpread.reset(S.spread); glJit.reset(S.jitter);
         dryG.reset(dryTarget()); wetG.reset(wetTarget()); outG.reset(dbToGain(S.outDb));
         tapsG.reset(S.mode == kModeTaps ? 1.0 : 0.0);
         dryG.setRamp((int)(0.02 * sr)); wetG.setRamp((int)(0.02 * sr)); outG.setRamp((int)(0.02 * sr)); tapsG.setRamp((int)(0.04 * sr));
@@ -254,10 +254,10 @@ private:
     }
 
     // the Taps table for one set of values: delays (samples) and the unpanned-but-damped, panned gains; returns M
-    int tapTable(double T, double rho, double jit, double damp, double spread, double* d, float* gl, float* gr) const
+    int tapTable(double T, double rho, double jit, double damp, double spread, double* d, float* gl, float* gr, int nb) const
     {
         double t[kMaxBounces + 2];
-        const int M = bounceTimes(T, rho, S.bounces, kMaxSeconds, t);
+        const int M = bounceTimes(T, rho, nb, kMaxSeconds, t);
         const double maxD = (double)ring[0].maxDelay() - 4.0;
         double g = 1.0;
         const double dm = std::pow(10.0, -damp / 20.0);
@@ -307,7 +307,7 @@ private:
         {
             double dT[kMaxBounces + 2];
             float g0[kMaxBounces + 2], g1[kMaxBounces + 2];
-            const int MT = tapTable(T, rhoT, S.jitter, S.dampDb, S.spread, dT, g0, g1);
+            const int MT = tapTable(T, rhoT, S.jitter, S.dampDb, S.spread, dT, g0, g1, S.bounces);
             double step = 0.0;
             for (int k = 1; k <= std::min(MT, lastTargetM); ++k) step = std::max(step, std::fabs(dT[k] - lastTargetDel[k]));
             if (lastTargetM > 0 && step > kJumpSeconds * sr) jumpWanted = true;
@@ -327,15 +327,17 @@ private:
             oldN = tapsHi;
             for (int k = 1; k <= oldN; ++k) { oldDel[k] = delCur[k]; oldG[0][k] = gCur[0][k]; oldG[1][k] = gCur[1][k]; oldFb[k] = fbwCur[k]; }
             xfLeft = xfLen;
-            glT.reset(std::log(T)); glRho.reset(rhoT); glJit.reset(S.jitter);
+            glT.reset(std::log(T)); glRho.reset(rhoT); glJit.reset(S.jitter); glT2.reset(glT.y); glRho2.reset(rhoT); glJit2.reset(S.jitter);
             snap = true;
             jumpWanted = false;
         }
         if (xfLeft == 0 || snap)   // during a crossfade the new taps hold still (a further jump waits for it to finish)
         {
-            Ts = std::exp(glT.next(std::log(T)));
-            rhoS = glRho.next(rhoT);
-            jitS = glJit.next(S.jitter);
+            // two smoothers in series: the taps start and stop sliding gently (one alone jumps straight to full speed:
+            // a kink in the pitch, a faint tick on a small TIME step)
+            Ts = std::exp(glT2.next(glT.next(std::log(T))));
+            rhoS = glRho2.next(glRho.next(rhoT));
+            jitS = glJit2.next(glJit.next(S.jitter));
         }
         dampS = glDamp.next(S.dampDb);
         spreadS = glSpread.next(S.spread);
@@ -349,7 +351,10 @@ private:
 
         double d[kMaxBounces + 2];
         float gl[kMaxBounces + 2], gr[kMaxBounces + 2];
-        const int M = tapTable(Ts, rhoS, jitS, dampS, spreadS, d, gl, gr);
+        // the whole series (past BOUNCES too): a tap fading out keeps moving with the others, so one that comes back
+        // before its fade ends is already where it belongs (it used to keep its old time and sweep there in 32 samples)
+        const int Mfull = tapTable(Ts, rhoS, jitS, dampS, spreadS, d, gl, gr, kMaxBounces);
+        const int M = std::min(Mfull, clampv(S.bounces, 0, kMaxBounces));
         int hi = 0;
         for (int k = 1; k <= kMaxBounces; ++k)
         {
@@ -360,9 +365,9 @@ private:
                 envCur[k] = envCur[k] < te ? std::min(te, envCur[k] + envStep) : std::max(te, envCur[k] - envStep);
                 fbwCur[k] = fbwCur[k] < tf ? std::min(tf, fbwCur[k] + envStep) : std::max(tf, fbwCur[k] - envStep);
             }
+            if (k <= Mfull) delCur[k] = d[k];
             if (k <= M)
             {
-                delCur[k] = d[k];
                 baseG[0][k] = gl[k]; baseG[1][k] = gr[k];
                 if (snap || envPrev[k] == 0.0f) { delPrev[k] = d[k]; }   // a tap that appears does not slide in
             }
@@ -649,7 +654,7 @@ private:
     Voice voices[kVoices];
 
     // control-rate values
-    fx::Glide glT, glRho, glDamp, glSpread, glJit;
+    fx::Glide glT, glRho, glDamp, glSpread, glJit, glT2, glRho2, glJit2;
     double Ts = 0.2, rhoS = 0.8, dampS = 1.5, spreadS = 40.0, jitS = 0.0, fbTaps = 0.0;
     LinearSmoother dryG, wetG, outG, tapsG;
     bool tapsOn = true;

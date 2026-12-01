@@ -570,6 +570,9 @@ int main()
         Settings b = d; b.gravity = 0.98; b.bounces = 2;   // a raised BOUNCES must count in the next TIME jump
         const double more = clickDb(b, 4.0, [](Settings& s, double t) { s.bounces = t < 0.5 ? 2 : 16; s.timeMs = t < 1.5 ? 200 : (t < 2.5 ? 210 : 200); });
         CHECK(more < -55.0, "Taps: after BOUNCES 2 -> 16, a small TIME step that moves the late taps far stays clean (%.1f dBFS)", more);
+        // BOUNCES lowered, TIME nudged while the removed taps fade, BOUNCES restored before the fade ends
+        const double back = clickDb(d, 2.0, [](Settings& s, double t) { s.bounces = (t >= 0.49 && t < 0.508) ? 4 : 16; s.timeMs = t < 0.5 ? 200 : 206; });
+        CHECK(back < -55.0, "Taps: taps coming back during their fade are already at their new times (%.1f dBFS)", back);
         const double sweep = clickDb(d, 3.0, [](Settings& s, double t) { s.timeMs = 50 + 300 * t; });
         CHECK(sweep < -55.0, "Taps: a steady TIME sweep still glides cleanly (%.1f dBFS)", sweep);
         Settings v = d; v.mode = kModeDrop; v.trigger = kTrigSync; v.every = kNote16; v.gravity = 0.95; v.bounces = 40;
