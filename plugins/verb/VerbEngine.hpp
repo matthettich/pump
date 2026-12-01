@@ -37,6 +37,14 @@
 // Shimmer: two lines of the FDN pass through pitch shifters (correlation-aligned splices) inside the loop, crossfaded by
 //   AMOUNT; each pass shifts again, so the tail climbs (or falls) in steps of PITCH. Shifted samples are convex
 //   combinations of past samples, so the loop gain never exceeds the unshifted one.
+// Aura: shimmer on two lines plus three fixed partials (octave, fifth, octave + fifth) pitch-shifted into other lines of
+//   the loop (AMOUNT scales them all, PITCH is the shimmer's step), and a resonant low-pass on the wet signal whose
+//   cutoff follows the input's envelope (loud playing opens it; frozen, a slow sweep takes over).
+// Infinite: a very long tail, lossless when frozen. After the tank (so a frozen loop is never touched): a copy per side
+//   detuned a few cents and drifting (MOD DEPTH sets how far), a layer pitch-shifted by PITCH (AMOUNT is its level; it
+//   never feeds back, so it cannot climb away) and a slow two-tap chorus (MOD RATE), so the held tail never sits still.
+// Fifths: shimmer, plus a voice a fifth above the input mixed into the tank, and a wide vibrato after the tank
+//   (MOD DEPTH = depth, MOD RATE = speed, left and right in opposite phase).
 // FREEZE: the input to the tanks fades out and the absorption fades to unity (an endless, lossless tail).
 // DUCK: the wet signal dips (up to 30 dB) while the dry input is loud (2 ms attack, 250 ms release).
 // Level: the late tank is normalised for SIZE and half-normalised for DECAY (energy grows with RT60; the gain
@@ -68,6 +76,7 @@ struct Settings {
 
 // ---- the voices -----------------------------------------------------------------------------------------------------
 enum Topo : int { kTopoFdn = 0, kTopoPlate, kTopoBurst };
+enum Fx : int { kFxNone = 0, kFxAura, kFxInfinite, kFxFifths };   // the pitched voices' extras
 enum Colour : int { kColourClean = 0, kColour70s, kColour80s, kColour90s };
 
 struct Voice {
@@ -79,6 +88,7 @@ struct Voice {
     double room[3] = { 36.0, 24.0, 14.0 };  // shoebox (m) at SIZE scale 1
     double refl = 0.75, erLevel = 0.5, erLp = 7000.0;
     int colour = kColourClean;
+    int fx = kFxNone;
     double wanderMs = 0.2, wanderMul = 1.0, spinMs = 0.0, spinMul = 1.0;   // modulation at 100 % depth
     double trim = 1.0;                      // late level
 };
@@ -118,6 +128,15 @@ inline Voice voice(int mode)
     case kShimmerMode:
         v.lenMin = 40; v.lenMax = 140; v.apMs = 8; v.apG = 0.55; v.diffMs = 11; v.diffG = 0.72; v.wanderMs = 0.3;
         room(36.0, 24.0, 14.0, 0.75, 0.25, 7000); v.trim = 1.2; break;
+    case kAura:
+        v.lenMin = 40; v.lenMax = 140; v.apMs = 8; v.apG = 0.55; v.diffMs = 11; v.diffG = 0.72; v.wanderMs = 0.45; v.fx = kFxAura;
+        room(36.0, 24.0, 14.0, 0.75, 0.2, 7000); v.trim = 1.2; break;
+    case kInfinite:
+        v.lenMin = 55; v.lenMax = 180; v.apMs = 9; v.apG = 0.6; v.diffMs = 12; v.diffG = 0.74; v.wanderMs = 0.6; v.fx = kFxInfinite;
+        room(40.0, 26.0, 15.0, 0.8, 0.15, 6000); v.trim = 1.2; break;
+    case kFifths:
+        v.lenMin = 40; v.lenMax = 140; v.apMs = 8; v.apG = 0.55; v.diffMs = 11; v.diffG = 0.72; v.wanderMs = 0.3; v.fx = kFxFifths;
+        room(36.0, 24.0, 14.0, 0.75, 0.2, 7000); v.trim = 1.2; break;
     case kHall:
     default:
         v.apMs = 7; v.apG = 0.5; room(36.0, 24.0, 14.0, 0.75, 0.5, 7000); break;
@@ -237,7 +256,11 @@ public:
             for (auto& a : post[ch]) a.setMax((int)(2.0 * ms) + 8);
             shifter[ch].prepare(sr);
             shimLp[ch].set(std::min(9000.0, 0.2 * sr), sr);
+            vib[ch].setMax((int)(0.026 * sr) + 8);
         }
+        for (int j = 0; j < kAux; ++j) aux[j].prepare(sr);
+        for (int j = 0; j < 2; ++j) drift[j].setup(sr / kChunk, 0xA11CE5u + 31u * (uint32_t)j);
+        auraLfo.setRate(0.13, sr / kChunk);
         for (int b = 0; b < 2; ++b)
         {
             const PlateGeom& g = plateGeom(b);
@@ -293,6 +316,9 @@ public:
         rtS = std::max(0.1, set.decay); bassS = set.bassMult; hdS = set.highDamp;
         xoverS = set.crossover; dampS = set.dampFreq; ageS = set.age * 0.01; depthS = set.modDepth * 0.01;
         rateS = set.modRate; shimS = shimmerAmount(); diffS = set.diffusion * 0.01; lcS = set.lowCut; hcS = set.highCut; fz = freezeOn() ? 1.0 : 0.0; envTS = set.envTimeMs * 0.001;
+        fxEnv = 0.0; auraFc = 400.0; vibNow = 0.0; vibStep = 0.0; vibPh = 0.75; vibPh2 = 0.3; vibInc = 0.0; pitchLvl = set.pitch != 0 ? 1.0 : 0.0;
+        fxAtt = 1.0 - tauCoef(0.004, sr);
+        fxRel = 1.0 - tauCoef(0.35, sr);
         duckEnv = 0.0; duckG = duckTarget = 1.0; wetE = 0.0; wetN = 0; ctrlLeft = 0;
         curMode = set.mode;
         pendingMode = false;
@@ -339,7 +365,7 @@ public:
 
 private:
     bool freezeOn() const { return set.freeze && voice(set.mode).topo != kTopoBurst; }
-    double shimmerAmount() const { return set.mode == kShimmerMode ? 0.75 * clampv(set.shimmer, 0.0, 100.0) * 0.01 : 0.0; }
+    double shimmerAmount() const { return isPitched(set.mode) ? 0.75 * clampv(set.shimmer, 0.0, 100.0) * 0.01 : 0.0; }
     static void balanceGains(double b, double& e, double& l)
     {
         b = clampv(b, -100.0, 100.0) * 0.01;
@@ -378,6 +404,15 @@ private:
             for (int j = 0; j < 2; ++j) postLen[ch][j] = std::max(1, nearestPrime((int)std::lround(pr[ch][j] * ms)));
         er.build(vc.room[0], vc.room[1], vc.room[2], vc.refl, erSeed(curMode));
         for (int ch = 0; ch < 2; ++ch) erLp[ch].set(vc.erLp, sr);
+        // Aura's partials are band-limited (two poles) before their shifters, lowest for the x3 one: partials of
+        // partials stack up a pass at a time, and this keeps what they build under the top of the band
+        // (and after them, which also takes the edge off the shifters' splices)
+        static const double partialLp[3] = { 3000.0, 3500.0, 2000.0 }, partialOut[3] = { 3500.0, 4000.0, 3000.0 };
+        for (int j = 0; j < kAux; ++j)
+        {
+            for (auto* lp : { &auxLp[j], &auxLp2[j] }) lp->set(std::min(partialLp[j % 3], 0.2 * sr), sr);
+            for (auto* lp : { &auxOut[j], &auxOut2[j] }) lp->set(std::min(partialOut[j % 3], 0.2 * sr), sr);
+        }
         if (modeChanged)
         {
             for (int k = 0; k < kMaxLines; ++k) { line[k].clear(); dens[k].clear(); ab[k].reset(); }
@@ -389,7 +424,10 @@ private:
                 burst[ch].clear(); shifter[ch].reset(); shimLp[ch].reset();
                 bwIn[ch][0].reset(); bwIn[ch][1].reset(); bwOut[ch][0].reset(); bwOut[ch][1].reset();
                 crush[ch].reset(); conv[ch][0].reset(); conv[ch][1].reset(); erLp[ch].reset();
+                vib[ch].clear(); auraF[ch].reset();
             }
+            for (int j = 0; j < kAux; ++j) { aux[j].reset(); auxLp[j].reset(); auxLp2[j].reset(); auxOut[j].reset(); auxOut2[j].reset(); }
+            fxEnv = 0.0; auraFc = 400.0; vibNow = 0.0; vibPh = 0.75; vibPh2 = 0.3; vibSnap = true;
             burstShapeT = -1.0;
         }
         pendingMode = pendingJump = false;
@@ -405,7 +443,10 @@ private:
             burst[ch].clear(); erLine[ch].clear(); shifter[ch].reset(); shimLp[ch].reset();
             bwIn[ch][0].reset(); bwIn[ch][1].reset(); bwOut[ch][0].reset(); bwOut[ch][1].reset();
             crush[ch].reset(); conv[ch][0].reset(); conv[ch][1].reset(); erLp[ch].reset(); lc[ch].reset(); hc[ch].reset();
+            vib[ch].clear(); auraF[ch].reset();
         }
+        for (int j = 0; j < kAux; ++j) { aux[j].reset(); auxLp[j].reset(); auxLp2[j].reset(); auxOut[j].reset(); auxOut2[j].reset(); }
+        fxEnv = 0.0;
         pre.clear();
         duckEnv = 0.0;
     }
@@ -477,7 +518,8 @@ private:
                 plateLen[b][0] = whole(g.ap1 * s * ms); plateLen[b][1] = whole(g.dA * s * ms);
                 plateLen[b][2] = whole(g.ap2 * s * ms); plateLen[b][3] = whole(g.dB * s * ms);
             }
-        shimNow = shimS * thaw;
+        // (Infinite's shimmer lines are off: its pitch layer sits outside the loop, so a frozen tail stays lossless)
+        shimNow = vc.fx == kFxInfinite ? 0.0 : shimS * thaw;
 
         // modulation targets for the end of this tick (per-sample linear steps toward them)
         const double wDepth = vc.wanderMs * depthS * ms * thaw, sDepth = vc.spinMs * depthS * ms * thaw;
@@ -541,6 +583,56 @@ private:
         }
         shifter[0].setRatio(fx::semitonesToRatio(set.pitch));
         shifter[1].setRatio(fx::semitonesToRatio(set.pitch));
+        if (vc.fx != kFxNone) controlFx();
+    }
+
+    // the pitched voices' extras, at control rate
+    void controlFx()
+    {
+        if (vc.fx == kFxAura)
+        {
+            aux[0].setRatio(2.0); aux[1].setRatio(1.5); aux[2].setRatio(3.0);
+            // the envelope sweeps the cutoff 300 Hz .. 5.4 kHz (exponential); frozen, a slow sweep takes over
+            const double u = clampv((gainToDb(fxEnv + 1e-9) + 48.0) / 40.0, 0.0, 1.0);
+            auraLfo.advance();
+            const double sweep = 0.5 + 0.35 * auraLfo.sine();
+            const double ue = u * (1.0 - fz) + sweep * fz;
+            const double target = 300.0 * std::pow(18.0, ue);   // up to 5.4 kHz
+            auraFc = std::exp(std::log(auraFc) + (std::log(target) - std::log(auraFc)) * kc30);
+            for (int ch = 0; ch < 2; ++ch) auraF[ch].set(std::min(auraFc, 0.4 * sr), 2.0, sr);
+        }
+        else if (vc.fx == kFxInfinite)
+        {
+            // the held tail never sits still: a detuned copy per side drifting a few cents either way, the pitch layer
+            // and a slow two-tap chorus (all after the tank, so they never touch the frozen loop)
+            const double cents = 4.0 + 14.0 * depthS;
+            for (int j = 0; j < 2; ++j)
+            {
+                drift[j].setRate(0.07 + 0.1 * rateS);
+                aux[j].setRatio(fx::semitonesToRatio(0.01 * cents * (j ? -1.0 : 1.0) * (0.5 + 0.5 * drift[j].next())));
+            }
+            chorusAmt = 0.3 + 0.7 * depthS;
+            pitchLvl += ((set.pitch != 0 ? 1.0 : 0.0) - pitchLvl) * kc50;
+            outG = 0.9 * shimS * pitchLvl;
+            outDet = 0.4 * chorusAmt;
+            outNorm = 1.0 / std::sqrt(1.0 + outG * outG + outDet * outDet);
+            aux[2].setRatio(fx::semitonesToRatio(set.pitch));
+            aux[3].setRatio(fx::semitonesToRatio(set.pitch));
+            vibBase = 0.010 * sr; vibMix = 0.5;
+            vibInc = (0.2 + 0.5 * rateS) / sr;
+            vibTarget = 0.004 * sr * depthS;
+        }
+        else
+        {
+            aux[0].setRatio(1.5);
+            // the vibrato: 3 .. 10 Hz, up to 3 ms (about 100 cents at its fastest and deepest)
+            const double f = 3.0 + 1.5 * rateS;
+            vibBase = 2.0; vibMix = 1.0;
+            vibInc = f / sr;
+            vibTarget = 0.003 * sr * depthS / (1.0 + 0.12 * (f - 1.0));
+        }
+        if (vibSnap) { vibNow = vibTarget; vibSnap = false; }   // (the delays are empty: no sweep to the depth)
+        vibStep = (float)((vibTarget - vibNow) / kChunk);
     }
 
     inline float quantLoop(float x) const
@@ -595,11 +687,16 @@ private:
             const double a = std::max(std::fabs(dl), std::fabs(dr));
             duckEnv += (a - duckEnv) * (a > duckEnv ? duckAtt : duckRel);
             duckG += (duckTarget - duckG) * duckGlide;
+            if (vc.fx == kFxAura) fxEnv += (a - fxEnv) * (a > fxEnv ? fxAtt : fxRel);
 
             // pre-delay, colour in
             const float ig = (float)inGain.next();
+            // (while a mode change fades back in, the input swells in with it on a smoothstep: a tone starting abruptly
+            // in a cleared tank would click; 1 exactly the rest of the time)
+            const float tr = (float)trans.next();
+            const float sw = tr * tr * (3.0f - 2.0f * tr);
             float pl, pr;
-            pre.process(dl * ig, dr * ig, pl, pr);
+            pre.process(dl * ig * sw, dr * ig * sw, pl, pr);
             if (colour)
             {
                 pl = (float)bwIn[0][1].lowpass(bwIn[0][0].lowpass(pl));
@@ -619,6 +716,12 @@ private:
 
             // input diffusion
             float xl = pl, xr = pr;
+            if (vc.fx == kFxFifths)
+            {
+                // a voice a fifth above the input joins it on its way into the tank
+                const float f = (float)shimNow * aux[0].process(0.5f * (pl + pr));
+                xl += f; xr += 0.8f * f;
+            }
             for (int j = 0; j < 4; ++j)
             {
                 const float g = j < 2 ? dg : 0.83f * dg;
@@ -632,8 +735,12 @@ private:
             else if (vc.topo == kTopoPlate) plateTank(0.5f * (xl + xr), ll, lr);
             else burstTank(xl, xr, ll, lr);
 
-            const float eG = (float)earlyS.next(), lG = (float)lateS.next(), tr = (float)trans.next();
-            float wl = (eG * el + lG * ll) * tr, wr = (eG * er_ + lG * lr) * tr;
+            const float eG = (float)earlyS.next(), lG = (float)lateS.next();
+            float wl = eG * el + lG * ll, wr = eG * er_ + lG * lr;
+            // (the pitched voices' output stage holds delayed signal: the transition swell goes into it, and the fade
+            // comes after it, so neither a new mode's first samples nor an old one's last delayed ones step in or out)
+            if (vc.fx != kFxNone) { wl *= sw; wr *= sw; fxOut(wl, wr); }
+            wl *= tr; wr *= tr;
 
             // colour out: the internal rate's hold, the output converter, reconstruction
             if (colour)
@@ -692,6 +799,47 @@ private:
         return y;
     }
 
+    // after the tank: Aura's swept filter, Infinite's pitch layer and chorus, Fifths' vibrato
+    inline void fxOut(float& wl, float& wr)
+    {
+        if (vc.fx == kFxAura)
+        {
+            wl = 0.85f * (float)auraF[0].lowpass(wl);
+            wr = 0.85f * (float)auraF[1].lowpass(wr);
+            return;
+        }
+        float dl = wl, dr = wr;   // (the delayed taps' input)
+        if (vc.fx == kFxInfinite)
+        {
+            const float dd = (float)outDet, og = (float)outG, ng = (float)outNorm;
+            dl = ng * (wl + dd * aux[0].process(wl) + og * aux[2].process(wl));
+            dr = ng * (wr + dd * aux[1].process(wr) + og * aux[3].process(wr));
+            wl = dl; wr = dr;
+        }
+        // modulated delays, left and right in opposite phase. The delay is 2 samples plus the swing, so with no depth
+        // the wet signal is not late (Fifths); Infinite adds a fixed 10 ms to its chorus taps
+        vibNow += vibStep;
+        vibPh += vibInc; vibPh -= std::floor(vibPh);
+        const double m = vibNow * std::sin(kTwoPi * vibPh);
+        vib[0].push(dl); vib[1].push(dr);
+        float vl, vr;
+        if (vc.fx == kFxInfinite)
+        {
+            vibPh2 += 1.37 * vibInc; vibPh2 -= std::floor(vibPh2);
+            const double m2 = vibNow * std::sin(kTwoPi * vibPh2);
+            vl = 0.5f * (vib[0].read(vibBase + vibNow + m) + vib[0].read(vibBase * 1.7 + vibNow - m2));
+            vr = 0.5f * (vib[1].read(vibBase + vibNow - m) + vib[1].read(vibBase * 1.7 + vibNow + m2));
+        }
+        else
+        {
+            vl = vib[0].read(vibBase + vibNow + m);
+            vr = vib[1].read(vibBase + vibNow - m);
+        }
+        const float mx = (float)vibMix;
+        wl = dl + (vl - dl) * mx;
+        wr = dr + (vr - dr) * mx;
+    }
+
     // ---- FDN ----
     inline void fdn(float xl, float xr, float& outL, float& outR)
     {
@@ -711,6 +859,18 @@ private:
             const float a = (float)shimNow;
             y[0] += a * (shifter[0].process((float)shimLp[0].lp(y[0])) - y[0]);
             y[1] += a * (shifter[1].process((float)shimLp[1].lp(y[1])) - y[1]);
+        }
+        if (vc.fx == kFxAura)
+        {
+            // octave, fifth and octave + fifth, each blended into its own line
+            const float a = (float)(0.5 * shimNow);
+            for (int j = 0; j < 3; ++j)
+            {
+                float& v = y[2 + j];
+                const float g = j == 2 ? 0.7f * a : a;
+                const float p = aux[j].process((float)auxLp2[j].lp(auxLp[j].lp(v)));
+                v += g * ((float)auxOut2[j].lp(auxOut[j].lp(p)) - v);
+            }
         }
         if (vc.householder) householder(y, N); else hadamard(y, N);
         const float bi = N == 16 ? 0.5f : 0.70710678f;
@@ -797,6 +957,19 @@ private:
     float modNow[kMaxLines] = {}, modStep[kMaxLines] = {};
     AlignedPitchShifter shifter[2];
     fx::OnePole shimLp[2];
+    // the pitched voices (kAux shifters, each in its own role per voice: Aura's three partials; Infinite's detuned pair
+    // and its two-sided pitch layer; Fifths' input voice), their band limits, Aura's filter, the vibrato / chorus delays
+    static constexpr int kAux = 4;
+    AlignedPitchShifter aux[kAux];
+    fx::OnePole auxLp[kAux], auxLp2[kAux], auxOut[kAux], auxOut2[kAux];
+    fx::Svf auraF[2];
+    fx::Lfo auraLfo;
+    fx::Wander drift[2];
+    fx::FracDelay vib[2];
+    double fxEnv = 0.0, fxAtt = 0.01, fxRel = 1e-4, auraFc = 400.0, chorusAmt = 0.5, pitchLvl = 1.0, outG = 0.0;
+    double vibBase = 2.0, vibMix = 1.0, vibTarget = 0.0, vibNow = 0.0, vibPh = 0.75, vibPh2 = 0.3, vibInc = 0.0, outDet = 0.0, outNorm = 1.0;
+    float vibStep = 0.0f;
+    bool vibSnap = true;
     // plate
     PlateBranch plate[2];
     float plateG1 = 0.5f, plateG2 = 0.4f;

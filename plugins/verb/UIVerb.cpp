@@ -4,7 +4,7 @@
 // schematic impulse response of the current settings (pre-delay gap, early reflections, the late build-up and decay,
 // or the gate / reverse shapes) with the live output caught after every hit drawn over it. Below: space (pre-delay
 // with tempo sync, size, decay, diffusion, early / late), damping, character (modulation, width and the mode's own
-// controls: age, gate / reverse time, shimmer pitch and amount) and output (cuts, duck, freeze, mix, output).
+// controls: age, gate / reverse time, pitch and amount of the shimmer and the pitched voices) and output (cuts, duck, freeze, mix, output).
 #include "ui/PumpUI.hpp"
 #include "PluginVerb.hpp"
 
@@ -24,6 +24,7 @@ public:
             { "80S DIGITAL", { "HALL", "PLATE" }, kClassicHall },
             { "90S RACK", { "RACK" }, kRack },
             { "SPECIAL", { "GATED", "REVERSE", "SHIMMER" }, kGated },
+            { "PITCHED", { "AURA", "INFINITE", "FIFTHS" }, kAura },
         };
         static const char* const famTips[kNumFamilies] = {
             "Studio: smooth, dense, natural tails with realistic early reflections and almost no audible modulation   ([ ] step modes)",
@@ -31,6 +32,8 @@ public:
             "80s digital: big, wide and lush, slow random wander and spin in the tank, a strong bass multiplier",
             "90s rack: 16-bit, about 15 kHz, quick build-up, a little metallic and ringy, less dense",
             "Special: Gated (dense burst cut at TIME), Reverse (builds up to TIME, then cuts), Shimmer (pitch-shifted feedback)",
+            "Pitched: Aura (shimmer plus octave, fifth and octave + fifth partials, and a filter that follows your playing), Infinite (a very long tail; "
+            "FREEZE holds it, drifting and chorused, with a pitched layer), Fifths (shimmer plus a voice a fifth above the input, then a wide vibrato)",
         };
         for (int f = 0; f < kNumFamilies; ++f)
         {
@@ -69,9 +72,9 @@ public:
         bassDial->tabGroup = xoverDial->tabGroup = hdDial->tabGroup = dfDial->tabGroup = 2;
 
         depthDial = addDial(kModDepth, "MOD DEPTH", Dial::Small);
-        depthDial->tip = "Modulation depth: how far the tank's delays wander (studio: just enough to break up ringing; vintage: chorus)";
+        depthDial->tip = "Modulation depth: how far the tank's delays wander (studio: just enough to break up ringing; vintage: chorus); Infinite: drift and chorus; Fifths: vibrato depth";
         rateDial = addDial(kModRate, "MOD RATE", Dial::Small);
-        rateDial->tip = "Modulation rate";
+        rateDial->tip = "Modulation rate (Infinite: the chorus; Fifths: the vibrato, 3..10 Hz)";
         widthDial = addDial(kWidth, "WIDTH", Dial::Small);
         widthDial->tip = "Stereo width of the reverb: 0 = mono, 100% = as built, 150% = wider";
         ageDial = addDial(kAge, "AGE");
@@ -79,9 +82,9 @@ public:
         timeDial = addDial(kEnvTime, "TIME");
         timeDial->tip = "Time: where the gate cuts (Gated) or the build-up peaks and cuts (Reverse), 50..1500 ms";
         pitchDial = addDial(kPitch, "PITCH", Dial::Medium, true);
-        pitchDial->tip = "Shimmer pitch: each pass through the tank shifts by this many semitones (+12 = an octave up)";
+        pitchDial->tip = "Pitch: each pass through the tank shifts by this many semitones (+12 = an octave up); Infinite: the pitch of its separate layer";
         amountDial = addDial(kShimmer, "AMOUNT");
-        amountDial->tip = "Shimmer amount: how much of the tank is pitch-shifted on each pass";
+        amountDial->tip = "Amount: how much of the tank is pitch-shifted on each pass (Aura: also its partials; Infinite: the pitched layer; Fifths: the fifth voice)";
         depthDial->tabGroup = rateDial->tabGroup = widthDial->tabGroup = ageDial->tabGroup = timeDial->tabGroup = 3;
         pitchDial->tabGroup = amountDial->tabGroup = 3;
 
@@ -104,7 +107,7 @@ public:
     }
 
 protected:
-    static constexpr int kNumFamilies = 5;
+    static constexpr int kNumFamilies = 6;
     int mode() const { return pump::clampv((int)value(kMode), 0, kNumModes - 1); }
     double sr() const { const double s = sampleRate(); return s > 1000.0 ? s : 48000.0; }
     double bpm() const { return plug ? (double)plug->bpmNow.load(std::memory_order_relaxed) : 120.0; }
@@ -138,7 +141,7 @@ protected:
     void updateControls()
     {
         const int m = mode();
-        const bool burst = isBurst(m), shim = m == kShimmerMode;
+        const bool burst = isBurst(m), shim = isPitched(m);
         preDial->param = value(kSync) >= 0.5f ? kNote : kPredelay;
         ageDial->visible = !burst && !shim;
         ageDial->enabled = hasAge(m);
@@ -155,7 +158,7 @@ protected:
     {
         // mode strip
         float x = 14.0f;
-        const float keyW = 76.0f, gap = 15.0f;
+        const float keyW = 60.0f, gap = 10.0f;   // (fifteen keys in six families)
         for (int f = 0; f < kNumFamilies; ++f)
         {
             const float w = keyW * (float)famSeg[f]->options.size();
@@ -260,7 +263,7 @@ protected:
     {
         const int m = mode();
         const Rect& r = readout;
-        if (m == kShimmerMode) return;
+        if (isPitched(m)) return;
         std::vector<std::string> lines;
         char b[48];
         if (isBurst(m))
