@@ -4,7 +4,10 @@
 // early reflections off the first output arrives at PRE-DELAY (+-1 ms, also synced to a tempo); FREEZE holds the
 // tail's energy within 1 dB over 2 s; the L / R tail correlation is low at WIDTH 100 % (and 1 at width 0); maximum
 // DECAY / SIZE / MOD / AGE stays bounded for 30 s in every mode; Reverse builds up then cuts; Gated drops > 40 dB
-// shortly after its gate time; Shimmer's tail holds energy an octave up; mix 0 is the input, exactly; every mode is
+// shortly after its gate time; Shimmer's tail holds energy an octave up; Aura, Infinite and Fifths (the pitched modes
+// appended after Shimmer): finite and bounded on absurd input at the extreme settings, silent after a long decay with
+// FREEZE off, a frozen tail that holds its energy (never grows), and no clicks (a faded-in 1 kHz sine with the mode and
+// the pitch changed every 0.5 s: nothing above -50 dBFS past 5 kHz); mix 0 is the input, exactly; every mode is
 // finite and level-matched; random-settings stress (block sizes, mode switches, freeze, absurd input) stays finite
 // and bounded. 44.1, 48 and 96 kHz where it matters. Also prints CPU per mode.
 #include "TestMix.hpp"
@@ -95,7 +98,8 @@ int main()
             double wsDecay = 0, woDecay = 0, wsRt = 0, woRt = 0;
             for (int m = 0; m < kNumModes; ++m)
             {
-                if (isBurst(m)) continue;
+                // (Aura's partials move the tail's energy out of the 1 kHz band by design)
+                if (isBurst(m) || m == kAura) continue;
                 for (double d : { 0.5, 2.0, 6.0 })
                 {
                     Settings s = base(m, d); s.balance = 100;   // the late tank alone
@@ -179,7 +183,7 @@ int main()
             double worst = 0.0; int wm = 0;
             for (int m = 0; m < kNumModes; ++m)
             {
-                if (isBurst(m)) continue;
+                if (isBurst(m) || m == kAura) continue;   // (Aura's frozen tail sweeps its filter: checked below)
                 Settings s = base(m, 3.0); s.age = 60;
                 Engine e; e.setSettings(s); e.prepare(sr, 512);
                 // 1 s of broadband noise (stereo, partly correlated), then silence
@@ -412,6 +416,137 @@ int main()
                 }
             }
             CHECK(fin && peak < 8.0, "random settings, sizes, switches and freezes: finite, peak %.2f after a +60 dB spike", peak);
+        }
+        // ---- the pitched modes: Aura, Infinite, Fifths
+        {
+            const int modes[3] = { kAura, kInfinite, kFifths };
+            // an 8th-order Butterworth high-pass at 5 kHz (four 2nd-order sections)
+            auto hp5k = [&](const std::vector<float>& x) {
+                static const double q[4] = { 0.5098, 0.6013, 0.9000, 2.5629 };
+                fx::Svf f[4];
+                for (int k = 0; k < 4; ++k) f[k].set(5000.0, q[k], sr);
+                std::vector<float> y(x.size());
+                for (size_t i = 0; i < x.size(); ++i)
+                {
+                    double v = x[i];
+                    for (int k = 0; k < 4; ++k) v = f[k].highpass(v);
+                    y[i] = (float)v;
+                }
+                return y;
+            };
+            for (int mi = 0; mi < 3; ++mi)
+            {
+                const int m = modes[mi];
+                const char* name = kModeNames[m];
+                // absurd input (+60 dB spikes, full-scale square bursts) at the extreme settings with freezes toggled: finite,
+                // and no louder than a Hall's tail on the same input (the feedback must not add gain)
+                {
+                    auto absurd = [&](int mode, int pitch, bool& fin) {
+                        Settings s = base(mode, 30.0); s.size = 100; s.modDepth = 100; s.modRate = 5; s.shimmer = 100; s.pitch = pitch; s.diffusion = 100;
+                        s.mix = 100; s.width = 150;
+                        Engine e; e.setSettings(s); e.prepare(sr, 512);
+                        const int n = (int)(sr * 12.0);
+                        std::vector<float> L((size_t)n, 0.0f), R((size_t)n, 0.0f);
+                        fx::Rng rng(5);
+                        for (int i = 0; i < (int)(2.0 * sr); ++i) { L[(size_t)i] = ((i / 37) & 1 ? 1.0f : -1.0f) * (i % 9000 == 0 ? 1000.0f : 1.0f); R[(size_t)i] = rng.bif(); }
+                        for (int off = 0; off < n; off += 256)
+                        {
+                            if (off == (int)(1.0 * sr) / 256 * 256 || off == (int)(5.0 * sr) / 256 * 256) { s.freeze = !s.freeze; e.setSettings(s); }
+                            e.process(L.data() + off, R.data() + off, std::min(256, n - off));
+                        }
+                        fin = fin && finite(L) && finite(R);
+                        return peakOf(L, R, (size_t)(3 * sr));
+                    };
+                    bool fin = true;
+                    const double ref = absurd(kHall, 12, fin);
+                    double pk = 0.0;
+                    for (int pitch : { -24, 12, 24 }) pk = std::max(pk, absurd(m, pitch, fin));
+                    CHECK(fin && pk < 1.5 * ref, "%s: finite and bounded on absurd input at the extremes (peak %.1f, a Hall's %.1f)", name, pk, ref);
+                }
+                // freeze off: decays to silence
+                {
+                    Settings s = base(m, 2.0); s.pitch = 7; s.shimmer = 100; s.modDepth = 100;
+                    Engine e; e.setSettings(s); e.prepare(sr, 512);
+                    std::vector<float> L((size_t)(sr * 14.0), 0.0f), R((size_t)(sr * 14.0), 0.0f);
+                    fx::Rng rng(21);
+                    for (int i = 0; i < (int)(0.5 * sr); ++i) { L[(size_t)i] = 0.5f * rng.bif(); R[(size_t)i] = 0.5f * rng.bif(); }
+                    run(e, L, R);
+                    const double a = windowDb(L, R, sr, 0.6, 1.2), b = windowDb(L, R, sr, 13.0, 14.0);
+                    CHECK(a > -40.0 && b < -90.0, "%s: freeze off, decay 2 s: rings (%.0f dB), then silent (%.0f dB at 13 s)", name, a, b);
+                }
+                // freeze on: the held tail's energy stays (no growth), at pitch 0 and shifted. Aura's frozen filter sweeps
+                // with a period of 1 / 0.13 Hz: its windows are one full period long.
+                for (int pitch : { 0, 7 })
+                {
+                    Settings s = base(m, 3.0); s.pitch = pitch; s.shimmer = 60;
+                    Engine e; e.setSettings(s); e.prepare(sr, 512);
+                    const double win = m == kAura ? 1.0 / 0.13 : 0.5, t0 = 2.0, t1 = t0 + (m == kAura ? win : 2.0);
+                    const int n = (int)(sr * (t1 + win + 0.1));
+                    std::vector<float> L((size_t)n, 0.0f), R((size_t)n, 0.0f);
+                    fx::Rng rng(9);
+                    for (int i = 0; i < (int)sr; ++i) { const float c = (float)(0.2 * rng.bi()); L[(size_t)i] = c; R[(size_t)i] = 0.7f * c + (float)(0.06 * rng.bi()); }
+                    for (int off = 0; off < n; off += 256)
+                    {
+                        if (off >= (int)(1.1 * sr) && !s.freeze) { s.freeze = true; e.setSettings(s); }
+                        e.process(L.data() + off, R.data() + off, std::min(256, n - off));
+                    }
+                    const double a = windowDb(L, R, sr, t0, t0 + win), b = windowDb(L, R, sr, t1, t1 + win);
+                    CHECK(b - a < 0.5 && b - a > -1.5, "%s, pitch %+d: frozen tail holds its energy (%.2f dB change over %.1f s, %.0f dB)", name, pitch, b - a, t1 - t0, b);
+                }
+            }
+            // no clicks: a faded-in 1 kHz sine; the mode and the pitch change every 0.5 s (pitch within +7 st, so the
+            // legitimately shifted partials stay under 5 kHz)
+            {
+                const int seq[10] = { kHall, kAura, kInfinite, kFifths, kShimmerMode, kFifths, kAura, kInfinite, kHall, kAura };
+                static const int pitches[10] = { 0, 7, 5, 7, 3, -5, 7, 2, 7, 4 };
+                Settings s = base(kHall, 3.0); s.mix = 50;
+                Engine e; e.setSettings(s); e.prepare(sr, 512);
+                const int n = (int)(sr * 5.5);
+                std::vector<float> L((size_t)n), R((size_t)n);
+                for (int i = 0; i < n; ++i)
+                {
+                    const double fade = std::min(1.0, i / (0.3 * sr));
+                    L[(size_t)i] = R[(size_t)i] = (float)(0.4 * (0.5 - 0.5 * std::cos(kPi * fade)) * std::sin(kTwoPi * 1000.0 * i / sr));
+                }
+                const int half = (int)(0.5 * sr);
+                for (int off = 0, k = 0; off < n; off += 128)
+                {
+                    if (off >= (k + 1) * half && k < 9) { ++k; s.mode = seq[k]; s.pitch = pitches[k]; s.shimmer = 50; e.setSettings(s); }
+                    e.process(L.data() + off, R.data() + off, std::min(128, n - off));
+                }
+                const std::vector<float> hl = hp5k(L), hr = hp5k(R);
+                double pk = 0.0;
+                for (size_t i = 0; i < hl.size(); ++i) pk = std::max(pk, (double)std::max(std::fabs(hl[i]), std::fabs(hr[i])));
+                const double db = 20.0 * std::log10(pk + 1e-12);
+                CHECK(db < -50.0 && finite(L) && finite(R), "mode and pitch changes every 0.5 s on a faded-in 1 kHz sine: above 5 kHz peak %.1f dBFS", db);
+            }
+            // no aliasing: Infinite at PITCH +24 (x4) fed a 9 kHz sine at 48 kHz. Unfiltered, 36 kHz would fold to 12 kHz;
+            // the pitch layer's input is band-limited first, so the band around 12 kHz stays far below the input's
+            {
+                Settings s = base(kInfinite, 2.0); s.pitch = 24; s.shimmer = 100;
+                Engine e; e.setSettings(s); e.prepare(sr, 512);
+                const int n = (int)(sr * 3.0), N = 8192;
+                std::vector<float> L((size_t)n), R((size_t)n);
+                for (int i = 0; i < n; ++i) L[(size_t)i] = R[(size_t)i] = (float)(0.3 * std::sin(kTwoPi * 9000.0 * i / sr));
+                run(e, L, R);
+                RealFFT fft; fft.setup(N);
+                AlignedBuffer in((size_t)N), out((size_t)N);
+                double pAlias = 0.0, pIn = 0.0;
+                auto band = [&](double f0, double f1) {
+                    double p = 0;
+                    for (int k = (int)(f0 * N / sr); k <= (int)(f1 * N / sr) + 1; ++k) p += out[(size_t)(2 * k)] * out[(size_t)(2 * k)] + out[(size_t)(2 * k + 1)] * out[(size_t)(2 * k + 1)];
+                    return p;
+                };
+                for (int st = (int)(1.0 * sr); st + N <= n; st += N / 2)
+                    for (const auto* X : { &L, &R })
+                    {
+                        for (int i = 0; i < N; ++i) in[(size_t)i] = (*X)[(size_t)(st + i)] * (float)(0.5 - 0.5 * std::cos(kTwoPi * i / N));
+                        fft.forward(in.data(), out.data());
+                        pAlias += band(11000.0, 13000.0); pIn += band(8500.0, 9500.0);
+                    }
+                const double db = 10.0 * std::log10((pAlias + 1e-30) / (pIn + 1e-30));
+                CHECK(db < -40.0 && finite(L) && finite(R), "Infinite +24 on a 9 kHz sine: the folded 12 kHz band is %.1f dB relative to the input's (< -40)", db);
+            }
         }
         // ---- CPU per mode (the test mix, 512-sample blocks)
         {

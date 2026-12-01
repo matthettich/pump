@@ -22,11 +22,12 @@ enum Mode : int {
     kClassicHall, kClassicPlate,                 // 80s flagship digital
     kRack,                                       // 90s budget multi-effect
     kGated, kReverse, kShimmerMode,              // special
+    kAura, kInfinite, kFifths,                   // pitched (appended: the indices above never change)
     kNumModes
 };
 static const char* const kModeNames[] = {
     "Hall", "Room", "Chamber", "Plate", "Vintage Hall", "Vintage Plate", "Classic Hall", "Classic Plate",
-    "90s Rack", "Gated", "Reverse", "Shimmer"
+    "90s Rack", "Gated", "Reverse", "Shimmer", "Aura", "Infinite", "Fifths"
 };
 // the families, for the mode keys and the status line
 inline bool isVintage(int m) { return m == kVintageHall || m == kVintagePlate; }
@@ -34,6 +35,8 @@ inline bool isClassic(int m) { return m == kClassicHall || m == kClassicPlate; }
 inline bool hasAge(int m) { return isVintage(m) || isClassic(m) || m == kRack; }
 inline bool isBurst(int m) { return m == kGated || m == kReverse; }
 inline bool hasModulation(int m) { return !isBurst(m); }
+// the modes that pitch-shift inside the tank (PITCH and AMOUNT are theirs)
+inline bool isPitched(int m) { return m == kShimmerMode || m == kAura || m == kInfinite || m == kFifths; }
 
 // pre-delay sync: the note divisions up to a dotted quarter (Tempo.hpp's names)
 constexpr int kMaxSyncNote = kNote4D;
@@ -81,7 +84,7 @@ inline const std::vector<ParamSpec>& params()
 }
 
 // Factory presets. Modes: 0 hall 1 room 2 chamber 3 plate 4 vintage hall 5 vintage plate 6 classic hall
-// 7 classic plate 8 90s rack 9 gated 10 reverse 11 shimmer. Notes (predelay_note): 2 = 1/32, 5 = 1/16, 8 = 1/8.
+// 7 classic plate 8 90s rack 9 gated 10 reverse 11 shimmer 12 aura 13 infinite 14 fifths. Notes (predelay_note): 2 = 1/32, 5 = 1/16, 8 = 1/8.
 inline const std::vector<Preset>& presets()
 {
     static const std::vector<Preset> v = []() {
@@ -136,6 +139,18 @@ inline const std::vector<Preset>& presets()
                             { "mix", 35 } });
     C("Ghost reverse", { { "mode", 10 }, { "env_time", 1100 }, { "decay", 1.0f }, { "predelay_sync", 1 }, { "predelay_note", 8 },
                          { "low_cut", 200 }, { "mix", 45 } });
+    C("Aurora veil", { { "mode", 12 }, { "size", 75 }, { "decay", 7.0f }, { "predelay", 35 }, { "shimmer_pitch", 12 }, { "shimmer_amount", 60 },
+                       { "mod_depth", 55 }, { "low_cut", 100 }, { "mix", 42 } });
+    C("Prism bloom", { { "mode", 12 }, { "size", 85 }, { "decay", 10.0f }, { "shimmer_pitch", 7 }, { "shimmer_amount", 80 }, { "diffusion", 90 },
+                       { "high_damp", 0.7f }, { "damp_freq", 9000 }, { "width", 130 }, { "mix", 45 } });
+    C("Endless dusk", { { "mode", 13 }, { "size", 80 }, { "decay", 18.0f }, { "predelay", 50 }, { "shimmer_pitch", 12 }, { "shimmer_amount", 35 },
+                        { "mod_depth", 60 }, { "mod_rate", 0.35f }, { "high_cut", 9000 }, { "mix", 45 } });
+    C("Choir of glass", { { "mode", 13 }, { "size", 90 }, { "decay", 25.0f }, { "shimmer_pitch", 7 }, { "shimmer_amount", 55 }, { "mod_depth", 75 },
+                        { "mod_rate", 0.25f }, { "width", 130 }, { "mix", 50 } });
+    C("Glass fifths", { { "mode", 14 }, { "size", 65 }, { "decay", 5.5f }, { "predelay", 20 }, { "shimmer_pitch", 12 }, { "shimmer_amount", 55 },
+                        { "mod_depth", 45 }, { "mod_rate", 1.2f }, { "low_cut", 120 }, { "mix", 40 } });
+    C("Wobbling ether", { { "mode", 14 }, { "size", 80 }, { "decay", 8.0f }, { "shimmer_pitch", 19 }, { "shimmer_amount", 70 }, { "mod_depth", 85 },
+                          { "mod_rate", 2.5f }, { "width", 140 }, { "mix", 45 } });
     return v;
     }();
     return v;
