@@ -9,7 +9,7 @@
 // for wasm/compare.cpp, which checks that the wasm and native builds give the same output.
 //
 // Interface (all exported, "C"):
-//   pump_types()                       number of effect types (26: the nine, then the creative effects, MASTER, STRIP and BOUNCE); type ids are kTypeNames' order
+//   pump_types()                       number of effect types (27: the nine, then the creative effects, MASTER, STRIP, BOUNCE and WARBLE); type ids are kTypeNames' order
 //   pump_nparams(type)                 parameter count (parameter i is params()[i] of that plugin)
 //   pump_stage()                       float[512]: write a new slot's values here before pump_new (values not
 //                                      written are the parameter's default: pump_new clears the stage after use)
@@ -59,6 +59,7 @@
 #include "../plugins/twang/TwangParams.hpp"
 #include "../plugins/master/MasterParams.hpp"
 #include "../plugins/bounce/BounceParams.hpp"
+#include "../plugins/warble/WarbleParams.hpp"
 #include "../plugins/strip/StripParams.hpp"
 #include "fx/Runner.hpp"
 #include "dsp/Bypass.hpp"
@@ -89,6 +90,7 @@ PumpRunner* pumpfx_new_twang(double sr);
 PumpRunner* pumpfx_new_master(double sr);
 PumpRunner* pumpfx_new_strip(double sr);
 PumpRunner* pumpfx_new_bounce(double sr);
+PumpRunner* pumpfx_new_warble(double sr);
 int pumpfx_tel_tube();
 int pumpfx_tel_snap();
 int pumpfx_tel_gate();
@@ -106,6 +108,7 @@ int pumpfx_tel_twang();
 int pumpfx_tel_master();
 int pumpfx_tel_strip();
 int pumpfx_tel_bounce();
+int pumpfx_tel_warble();
 
 namespace pumpwasm {
 
@@ -117,7 +120,7 @@ inline int toInt(float a) { return a == a ? (int)std::max(-1.0e6f, std::min(a, 1
 
 enum Type : int { kEQ = 0, kComp, kLimit, kCalm, kTone, kBand, kWide, kHeat, kMeter,
     // the creative effects (30 Oct 2026): each its plugin's own Plugin<Name>.hpp on the DPF stand-in (wasm/fx, wasm/shim)
-    kTube, kSnap, kGate, kEcho, kSpring, kVerb, kGrain, kVox, kTune, kCrush, kSwirl, kStutter, kChop, kTwang, kMaster, kStrip, kBounce, kNumTypes };
+    kTube, kSnap, kGate, kEcho, kSpring, kVerb, kGrain, kVox, kTune, kCrush, kSwirl, kStutter, kChop, kTwang, kMaster, kStrip, kBounce, kWarble, kNumTypes };
 constexpr int kFirstShim = kTube;
 
 inline const std::vector<ParamSpec>& specsOf(int type)
@@ -149,6 +152,7 @@ inline const std::vector<ParamSpec>& specsOf(int type)
     case kMaster: return pump::master::params();
     case kStrip: return pump::strip::params();
     case kBounce: return pump::bounce::params();
+    case kWarble: return pump::warble::params();
     default: return pump::meter::params();
     }
 }
@@ -500,6 +504,7 @@ inline HostBase* make(int type, double sr)
     case kMaster: return new HostShim(type, sr, pumpfx_new_master(sr));
     case kStrip: return new HostShim(type, sr, pumpfx_new_strip(sr));
     case kBounce: return new HostShim(type, sr, pumpfx_new_bounce(sr));
+    case kWarble: return new HostShim(type, sr, pumpfx_new_warble(sr));
     default: return nullptr;
     }
 }
@@ -543,6 +548,7 @@ int shimTel(int type)
     case kMaster: return pumpfx_tel_master();
     case kStrip: return pumpfx_tel_strip();
     case kBounce: return pumpfx_tel_bounce();
+    case kWarble: return pumpfx_tel_warble();
     default: return 0;
     }
 }

@@ -61,6 +61,7 @@
 #include "../plugins/break/BreakParams.hpp"
 #include "../plugins/master/MasterParams.hpp"
 #include "../plugins/bounce/BounceParams.hpp"
+#include "../plugins/warble/WarbleParams.hpp"
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -249,6 +250,7 @@ int main()
         { "MASTER", master::params(), master::presets(), master::kNumParams },
         { "STRIP", strip::params(), strip::presets(), strip::kNumParams },
         { "BOUNCE", bounce::params(), bounce::presets(), bounce::kNumParams },
+        { "WARBLE", warble::params(), warble::presets(), warble::kNumParams },
     };
     std::map<std::string, int> sections;
     std::vector<std::vector<std::string>> chains;

@@ -35,6 +35,7 @@
 #include "../plugins/master/MasterParams.hpp"
 #include "../plugins/strip/StripParams.hpp"
 #include "../plugins/bounce/BounceParams.hpp"
+#include "../plugins/warble/WarbleParams.hpp"
 #include "../plugins/mono/MonoParams.hpp"
 #include "../plugins/poly/PolyParams.hpp"
 #include "../plugins/coil/CoilParams.hpp"
@@ -141,7 +142,7 @@ int main(int argc, char** argv)
         std::printf("}}\n");
         return 0;
     }
-    std::printf("{\"version\":1,\"types\":[\"eq\",\"comp\",\"limit\",\"calm\",\"tone\",\"band\",\"wide\",\"heat\",\"meter\",\"tube\",\"snap\",\"gate\",\"echo\",\"spring\",\"verb\",\"grain\",\"vox\",\"tune\",\"crush\",\"swirl\",\"stutter\",\"chop\",\"twang\",\"master\",\"strip\",\"bounce\"],\"fx\":{\n");
+    std::printf("{\"version\":1,\"types\":[\"eq\",\"comp\",\"limit\",\"calm\",\"tone\",\"band\",\"wide\",\"heat\",\"meter\",\"tube\",\"snap\",\"gate\",\"echo\",\"spring\",\"verb\",\"grain\",\"vox\",\"tune\",\"crush\",\"swirl\",\"stutter\",\"chop\",\"twang\",\"master\",\"strip\",\"bounce\",\"warble\"],\"fx\":{\n");
     dump("eq", "EQ", "Equalizer", eq::params(), eq::presets(), false);
     dump("comp", "COMP", "Compressor", comp::params(), comp::presets(), false);
     dump("limit", "LIMIT", "Limiter", limit::params(), limit::presets(), false);
@@ -167,7 +168,8 @@ int main(int argc, char** argv)
     dump("twang", "TWANG", "Spring Resonator", twang::params(), twang::presets(), false);
     dump("master", "MASTER", "Auto Mastering", master::params(), master::presets(), false);
     dump("strip", "STRIP", "Channel Strip", strip::params(), strip::presets(), false);
-    dump("bounce", "BOUNCE", "Bouncing Delay", bounce::params(), bounce::presets(), true);
+    dump("bounce", "BOUNCE", "Bouncing Delay", bounce::params(), bounce::presets(), false);
+    dump("warble", "WARBLE", "Tape Warble", warble::params(), warble::presets(), true);
     std::printf("}}\n");
     return 0;
 }
