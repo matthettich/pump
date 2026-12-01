@@ -66,6 +66,29 @@ static bool bad(const std::vector<float>& x, bool& denormal)
     return b;
 }
 
+// Clicks: a smoothly faded-in 1 kHz sine through the engine while `au` changes settings once per 128-sample block; the
+// worst level above 5 kHz (8th-order high pass) in dBFS. A sine through delays and gains stays below it; a click does not.
+struct HpBq { double b0, b1, b2, a1, a2, z1 = 0, z2 = 0; double p(double x) { double y = b0 * x + z1; z1 = b1 * x - a1 * y + z2; z2 = b2 * x - a2 * y; return y; } };
+template <class F> static double clickDb(Settings s, double secs, F au)
+{
+    const double sr = 48000.0;
+    Engine e; e.setSettings(s); e.prepare(sr, 128);
+    const long n = (long)(secs * sr);
+    std::vector<float> L((size_t)n), R((size_t)n);
+    for (long i = 0; i < n; ++i) { double f = std::min(1.0, i / (0.05 * sr)); f = f * f * (3 - 2 * f); L[(size_t)i] = R[(size_t)i] = (float)(0.5 * f * std::sin(2 * kPi * 1000.0 * i / sr)); }
+    for (long off = 0; off < n; off += 128) { au(s, off / sr); e.setSettings(s); e.process(L.data() + off, R.data() + off, (int)std::min<long>(128, n - off)); }
+    HpBq f[8]; const double qs[4] = { 0.5098, 0.6013, 0.9000, 2.5629 };
+    for (int k = 0; k < 8; ++k) { const double w = 2 * kPi * 5000.0 / sr, c = std::cos(w), al = std::sin(w) / (2 * qs[k & 3]), a0 = 1 + al; f[k] = { (1 + c) / 2 / a0, -(1 + c) / a0, (1 + c) / 2 / a0, -2 * c / a0, (1 - al) / a0 }; }
+    double worst = 0.0;
+    for (long i = 0; i < n; ++i)
+    {
+        double y = L[(size_t)i], z = R[(size_t)i];
+        for (int k = 0; k < 4; ++k) { y = f[k].p(y); z = f[k + 4].p(z); }
+        if (i > 4800) worst = std::max(worst, std::max(std::fabs(y), std::fabs(z)));
+    }
+    return db(worst);
+}
+
 int main()
 {
     const std::vector<float> mix = loadMix(pump_test_mix());
@@ -531,6 +554,26 @@ int main()
             printf("  cpu: %-5s %.1f %% of one core (worst-case settings)\n", kModeNames[mode], 100.0 * secs / 4.0);
         }
     }
+    // ---- no clicks: a jump in TIME crossfades the taps (it used to sweep the read heads backwards: crunch up to +5 dBFS
+    // above 5 kHz); a change in the number of taps fades them and moves the feedback to the new last tap smoothly (it
+    // switched in one sample: -8 dBFS, then circulating); a pushed-out drop fades
+    {
+        Settings d;
+        const double jump = clickDb(d, 3.0, [](Settings& s, double t) { s.timeMs = ((int)(t * 2) & 1) ? 600 : 200; });
+        CHECK(jump < -55.0, "Taps: TIME jumping 200 <-> 600 ms stays clean above 5 kHz (%.1f dBFS)", jump);
+        Settings n = d; n.sync = true;
+        const double note = clickDb(n, 3.0, [](Settings& s, double t) { s.note = ((int)(t * 2) & 1) ? kNote4 : kNote16; });
+        CHECK(note < -55.0, "Taps: a new NOTE (synced) stays clean (%.1f dBFS)", note);
+        Settings f = d; f.feedback = 60;
+        const double fb = clickDb(f, 3.0, [](Settings& s, double t) { s.bounces = ((int)(t * 2) & 1) ? 4 : 16; });
+        CHECK(fb < -55.0, "Taps: BOUNCES 16 <-> 4 with FEEDBACK 60 stays clean (%.1f dBFS)", fb);
+        const double sweep = clickDb(d, 3.0, [](Settings& s, double t) { s.timeMs = 50 + 300 * t; });
+        CHECK(sweep < -55.0, "Taps: a steady TIME sweep still glides cleanly (%.1f dBFS)", sweep);
+        Settings v = d; v.mode = kModeDrop; v.trigger = kTrigSync; v.every = kNote16; v.gravity = 0.95; v.bounces = 40;
+        const double steal = clickDb(v, 3.0, [](Settings&, double) {});
+        CHECK(steal < -55.0, "Drop: drops pushed out by newer ones fade cleanly (%.1f dBFS)", steal);
+    }
+
     if (fails) { printf("%d failure(s)\n", fails); return 1; }
     printf("all passed\n");
     return 0;
