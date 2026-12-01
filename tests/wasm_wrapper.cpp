@@ -48,11 +48,17 @@ static float db(float g) { return 20.0f * std::log10(std::max(g, 1e-9f)); }
 int main()
 {
     printf("== wasm wrapper (native build of wasm/pump_wasm.cpp)\n");
-    CHECK(pump_types() == 26, "26 effect types (the nine mastering engines, the creative effects, MASTER, STRIP, BOUNCE last): %d", pump_types());
+    CHECK(pump_types() == 27, "27 effect types (the nine mastering engines, the creative effects, MASTER, STRIP, BOUNCE, WARBLE last): %d", pump_types());
     {   // BOUNCE (type 25, appended last so that no saved song's type numbers move): it makes and passes sound at its defaults
         const int h = make(25, {});
         const float pk = run(h, 2.0, -12.0f);
         CHECK(h >= 0 && std::isfinite(pk) && pk > 0.05f, "BOUNCE (type 25): sound passes at defaults (out peak %.1f dB)", db(pk));
+        pump_free(h);
+    }
+    {   // WARBLE (type 26, appended last): it makes and passes sound at its defaults, and reports the latency of its base delay
+        const int h = make(26, {});
+        const float pk = run(h, 2.0, -12.0f);
+        CHECK(h >= 0 && std::isfinite(pk) && pk > 0.05f && pump_latency(h) > 500, "WARBLE (type 26): sound passes at defaults (out peak %.1f dB, latency %d)", db(pk), pump_latency(h));
         pump_free(h);
     }
     for (int t = 0; t < 9; ++t)
