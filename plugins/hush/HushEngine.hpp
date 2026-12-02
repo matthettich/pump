@@ -3,7 +3,7 @@
 // An STFT (sqrt-Hann, 75 % overlap, latency N) with one gain per bin shared by both channels:
 //   noise estimate   a learned profile (the mean power of every bin while LEARN was on, kept on a log-frequency grid
 //                    of kGrid points so it survives FFT size and sample rate changes and is saved as text), or with none
-//                    the AUTO floor: a slowly rising minimum follower per bin.
+//                    the AUTO floor: minimum statistics per bin (3 s), then the lowest within +-8 bins (held tones don't lift it).
 //   detection        the bin power smoothed across +-w bins (FREQ SMOOTH) against the estimate plus THRESHOLD and TILT;
 //                    a soft knee (smoothstep) takes it to a target gain between the REDUCTION floor and 1.
 //   gain             that target smoothed in time per bin: ATTACK opening, RELEASE closing.
@@ -101,9 +101,11 @@ public:
         const int maxBins = maxN / 2 + 1;
         for (int i = 0; i < kNumSizes; ++i) stft[i].prepare(sizeFor(sr, i), 2);
         for (auto& d : dry) { d.setMaxDelay(maxN + 8); d.clear(); }
-        for (auto* v : { &g, &nz, &sS, &profBin, &pw, &octs, &tmpT, &tau, &mult }) v->assign((size_t)maxBins, 0.0f);
+        subMin.assign((size_t)maxBins * kSubs, 1e30f);
+        for (auto* v : { &g, &nz, &sS, &curMin, &profBin, &pw, &octs, &tmpT, &tau, &mult }) v->assign((size_t)maxBins, 0.0f);
         for (int c = 0; c < 2; ++c) for (auto* v : { &hr[c], &hi[c], &rm[c], &zr[c], &zi[c] }) v->assign((size_t)maxBins, 0.0f);
         cum.assign((size_t)maxBins + 1, 0.0);
+        cumF.assign((size_t)maxBins + 1, 0.0);
         binCell.assign((size_t)maxBins, 0);
         smoothK = (float)(1.0 - std::exp(-1.0 / (0.005 * sr)));
         fadeStep = (float)(1.0 / (0.010 * sr));
@@ -257,7 +259,7 @@ private:
             binCell[(size_t)k] = clampv((int)std::lround(gridPos(f)), 0, kGrid - 1);
             octs[(size_t)k] = f > 1.0 ? (float)std::log2(f / 1000.0) : -10.0f;
             g[(size_t)k] = 1.0f;
-            nz[(size_t)k] = sS[(size_t)k] = 0.0f;
+            nz[(size_t)k] = sS[(size_t)k] = curMin[(size_t)k] = 0.0f;
             for (int c = 0; c < 2; ++c) { hr[c][(size_t)k] = hi[c][(size_t)k] = rm[c][(size_t)k] = zr[c][(size_t)k] = zi[c][(size_t)k] = 0.0f; }
         }
         autoInit = true;
@@ -363,19 +365,44 @@ private:
             learnSecs.store((float)((double)learnFrames * (double)(Nn / 4) / sr), std::memory_order_relaxed);
         }
 
-        // ---- the AUTO floor: a smoothed power that falls to its minimum and rises 4 dB a second ----
+        // ---- the AUTO floor: minimum statistics. The 60 ms smoothed power's minimum over the last ~3 s (kSubs
+        //      sub-windows of ~0.375 s each): music rarely holds a bin up for 3 s without a gap, stationary noise does ----
         if (S.autoFloor)
         {
-            const float aS = (float)(1.0 - std::exp(-hopSec / 0.06)), aFall = (float)(1.0 - std::exp(-hopSec / 0.12));
-            const float rise = (float)std::pow(10.0, 0.4 * hopSec);
+            const float aS = (float)(1.0 - std::exp(-hopSec / 0.06));
+            const int subLen = std::max(1, (int)std::lround(0.375 / hopSec));
             for (int k = 0; k < nbb; ++k)
             {
                 const float pt = std::max(box(k, 2), 1e-20f);
-                if (autoInit) { sS[(size_t)k] = pt; nz[(size_t)k] = pt; continue; }
-                float& s = sS[(size_t)k]; float& z = nz[(size_t)k];
-                s += (pt - s) * aS;
-                if (s < z) z += (s - z) * aFall; else z *= rise;
-                if (z < 1e-20f) z = 1e-20f;
+                float* ring = &subMin[(size_t)k * kSubs];
+                if (autoInit) { sS[(size_t)k] = pt; curMin[(size_t)k] = pt; for (int j = 0; j < kSubs; ++j) ring[j] = pt; nz[(size_t)k] = pt; continue; }
+                float& sm = sS[(size_t)k];
+                sm += (pt - sm) * aS;
+                curMin[(size_t)k] = std::min(curMin[(size_t)k], sm);
+                float m = curMin[(size_t)k];
+                for (int j = 0; j < kSubs; ++j) m = std::min(m, ring[j]);
+                nz[(size_t)k] = std::max(m, 1e-20f);
+            }
+            // noise is smooth across frequency, a held tone is a narrow peak: the floor is the lowest value within
+            // +-kFloorHalf bins (wider than a partial's main lobe), lifted by kFloorLift (the minimum of that many
+            // bins of noise sits under their mean). A pad held longer than the 3 s window then still doesn't lift it.
+            if (!autoInit)
+            {
+                for (int k = 0; k < nbb; ++k) tmpT[(size_t)k] = nz[(size_t)k];
+                for (int k = 0; k < nbb; ++k)
+                {
+                    const int lo = std::max(0, k - kFloorHalf), hi = std::min(nbb - 1, k + kFloorHalf);
+                    float m = tmpT[(size_t)lo];
+                    for (int j = lo + 1; j <= hi; ++j) m = std::min(m, tmpT[(size_t)j]);
+                    nz[(size_t)k] = m * kFloorLift;
+                }
+            }
+            if (autoInit) subCount = 0;
+            else if (++subCount >= subLen)
+            {
+                subCount = 0;
+                for (int k = 0; k < nbb; ++k) { subMin[(size_t)k * kSubs + (size_t)subPos] = curMin[(size_t)k]; curMin[(size_t)k] = 1e30f; }
+                subPos = (subPos + 1) % kSubs;
             }
             autoInit = false;
         }
@@ -607,8 +634,13 @@ private:
     float fadeG = 1.0f, fadeStep = 0.002f;
     std::atomic<int> latencyNow { 2048 };
 
-    std::vector<float> g, nz, sS, profBin, pw, octs, tmpT, tau, mult, hr[2], hi[2], rm[2], zr[2], zi[2];
-    std::vector<double> cum;
+    static constexpr int kSubs = 8;
+    static constexpr int kFloorHalf = 8;
+    static constexpr float kFloorLift = 1.6f;   // +2 dB
+    std::vector<float> subMin;
+    int subCount = 0, subPos = 0;
+    std::vector<float> g, nz, sS, curMin, profBin, pw, octs, tmpT, tau, mult, hr[2], hi[2], rm[2], zr[2], zi[2];
+    std::vector<double> cum, cumF;
     std::vector<int> binCell;
     bool autoInit = true, wasFrozen = false, smearWas = false;
     float fzG = 0.0f;

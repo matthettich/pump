@@ -22,7 +22,7 @@ public:
         clearBtn->tip = "Clear the learned profile (AUTO takes over if it is on)  (C)";
         autoBtn = addToggle(kAuto, "AUTO");
         autoBtn->small = true;
-        autoBtn->tip = "Auto floor: with no learned profile, track the noise floor of every bin (a minimum follower that rises 4 dB a second)  (A)";
+        autoBtn->tip = "Auto floor: with no learned profile, track the noise floor of every bin (each bin's quietest moment in the last 3 s)  (A)";
         listenSeg = addSegmented(kListen, { "OUTPUT", "NOISE" });
         listenSeg->tip = "Listen: the denoised output, or only what was taken away, the ghost  (N)";
         fftSeg = addSegmented(kFftSize, { "512", "1K", "2K", "4K", "8K" });

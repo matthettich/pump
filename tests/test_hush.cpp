@@ -215,6 +215,26 @@ int main()
         }
     }
 
+    // ---- AUTO with a held chord: a pad held for 12 s keeps its level (a floor that only rises with time would climb
+    //      onto it and take it away; the floor is a 3 s minimum, smoothed across frequency)
+    {
+        const size_t n = (size_t)(12 * kSr);
+        Vec in = noise(n, 0.002, 21);
+        const double fs[3] = { 220.0, 330.0, 440.0 };
+        for (double f : fs) in = plus(in, sine(n, f, 0.02));
+        Settings s; s.fft = 2; s.autoFloor = true;   // the defaults: 12 dB
+        std::unique_ptr<Engine> e(make(s));
+        const Vec out = runMono(*e, in);
+        const size_t from = n - (size_t)(2 * kSr), to = n - 4000;
+        double worst = 0;
+        for (double f : fs)
+        {
+            const double ain = toneAmp(in, from, to, f), aout = toneAmp(out, from + (size_t)e->latency(), to + (size_t)e->latency(), f);
+            worst = std::max(worst, std::fabs(db(aout / ain)));
+        }
+        CHECK(worst < 1.0, "AUTO: a chord held for 12 s keeps its level (worst partial %.2f dB)", worst);
+    }
+
     // ---- Output + Noise listening add up to the input
     {
         Vec in = noise((size_t)(4 * kSr), 0.01, 11);

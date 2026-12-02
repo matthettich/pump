@@ -15,7 +15,7 @@ namespace pump { namespace hush {
 //                   neighbouring bins. Low values are the classic musical-noise "birdies", high values are clean.
 //   kFftSize        512 .. 8192 samples at 48 kHz (doubled at 88.2 kHz and up, quadrupled from 176.4 kHz): not automatable
 //                   (the latency is the window), switching fades out and in.
-//   kAuto           with no learned profile, track the noise floor of every bin (a slowly rising minimum follower).
+//   kAuto           with no learned profile, track the noise floor of every bin (its minimum over the last 3 s, so held notes aren't taken for noise).
 //   kListen         Output, or Noise: the part the gate removed (the ghost).
 //   kArtifacts      exaggerates musical noise: less smoothing, randomised thresholds, a hard on/off mask.
 //   kSmear/kSmearTime  the kept spectrum rings on: per-bin magnitude hold with a decay time.
