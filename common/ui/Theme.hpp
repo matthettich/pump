@@ -126,6 +126,8 @@ namespace accents {
     inline Accent bounce() { return { "bounce", hexColor(0x45AFFF), hexColor(0x0A4A99), hexColor(0xFF9F3D) }; }   // azure, the ball in orange
     // tape warble
     inline Accent warble() { return { "warble", hexColor(0xEBB0FF), hexColor(0x5E2A8C), hexColor(0xFF8A3D) }; }   // haze, the bloom in orange
+    // spectral denoise
+    inline Accent hush()   { return { "hush",   hexColor(0xC8D6FF), hexColor(0x2A3A8C), hexColor(0xFF7A59) }; }   // periwinkle, the noise in coral
 }
 
 struct Theme {
