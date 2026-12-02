@@ -98,8 +98,8 @@ protected:
     {
         arcR = Rect(14, 58, 316, 128);
         lfoR = Rect(338, 58, 516, 128);
-        meterL = Rect(862, 58, 9, 154);
-        meterR = Rect(873, 58, 9, 154);
+        meterL = Rect(862, 58, 9, 128);
+        meterR = Rect(873, 58, 9, 128);
         modeSeg->r = Rect(14, 190, 316, 22);
         shapeSeg->r = Rect(338, 190, 516, 22);
 
@@ -118,7 +118,7 @@ protected:
         const float y2 = 326;
         keepPanel = Rect(14, y2, 312, 98);
         keepDial->r = Rect(22, y2 + 22, 76, Dial::heightFor(Dial::Small));
-        lawSeg->r = Rect(116, y2 + 46, 200, 24);
+        lawSeg->r = Rect(116, y2 + 28, 200, 24);
         outPanel = Rect(334, y2, 168, 98);
         mixDial->r = Rect(340, y2 + 22, 76, Dial::heightFor(Dial::Small));
         outDial->r = Rect(420, y2 + 22, 76, Dial::heightFor(Dial::Small));
@@ -150,14 +150,14 @@ protected:
         drawArc();
         drawLfo();
         drawOutMeter(outMeter, meterL, meterR);
-        textAt(meterL.r() + 1, meterL.b() + 10, "OUT", kLabel, 9.0f, theme.ink2, ALIGN_CENTER | ALIGN_MIDDLE, 0.8f);
+        textAt(meterL.r() + 1, meterL.b() + 15, "OUT", kLabel, 9.0f, theme.ink2, ALIGN_CENTER | ALIGN_MIDDLE, 0.8f);
         strokeRect(lfoPanel, theme.dim, 1.0f);
         strokeRect(followPanel, theme.dim, 1.0f);
         strokeRect(keepPanel, theme.dim, 1.0f);
         strokeRect(outPanel, theme.dim, 1.0f);
         caption(lfoPanel.x + 12, lfoPanel.y + 16, "LFO");
         caption(followPanel.x + 12, followPanel.y + 16, "FOLLOW");
-        caption(keepPanel.x + 12, keepPanel.y + 16, "BASS KEEP");
+        caption(keepPanel.x + 12, keepPanel.y + 16, "MIX SAFE");
         textAt(keepPanel.x + 116, keepPanel.y + 16, "PAN LAW (PAN MODE)", kLabel, 9.5f, theme.ink2, ALIGN_LEFT | ALIGN_MIDDLE, 1.0f);
         const char* kl[] = { "below the frequency", "nothing is moved" };
         for (int i = 0; i < 2; ++i) textAt(keepPanel.x + 116, keepPanel.y + 84 - 12.0f * (float)(1 - i), kl[i], kLabel, 9.0f, theme.ink2, ALIGN_LEFT | ALIGN_MIDDLE, 0.4f);
