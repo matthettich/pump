@@ -130,6 +130,8 @@ namespace accents {
     inline Accent pan()    { return { "pan",    hexColor(0xD2F23C), hexColor(0x3F5A08), hexColor(0xFF3D8B) }; }   // chartreuse, the dot in hot pink
     // spectral denoise
     inline Accent hush()   { return { "hush",   hexColor(0xC8D6FF), hexColor(0x2A3A8C), hexColor(0xFF7A59) }; }   // periwinkle, the noise in coral
+    // zipper synth
+    inline Accent zip()    { return { "zip",    hexColor(0xF2FF3D), hexColor(0x586600), hexColor(0xFF3DA8) }; }   // zap yellow, the loop in hot pink
 }
 
 struct Theme {

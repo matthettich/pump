@@ -64,6 +64,7 @@
 #include "../plugins/warble/WarbleParams.hpp"
 #include "../plugins/pan/PanParams.hpp"
 #include "../plugins/hush/HushParams.hpp"
+#include "../plugins/zip/ZipParams.hpp"
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -255,6 +256,7 @@ int main()
         { "WARBLE", warble::params(), warble::presets(), warble::kNumParams },
         { "PAN", pan::params(), pan::presets(), pan::kNumParams },
         { "HUSH", hush::params(), hush::presets(), hush::kNumParams },
+        { "ZIP", zip::params(), zip::presets(), zip::kNumParams },
     };
     std::map<std::string, int> sections;
     std::vector<std::vector<std::string>> chains;
