@@ -354,6 +354,51 @@ static void testJump()
     }
 }
 
+// Largest |second difference| of y (after `from`) relative to the local RMS of the second difference (+-1024 samples).
+// A click on a steady wash shows as a large ratio; the wash itself stays near 5.
+static double clickRatio(const std::vector<float>& y, size_t from)
+{
+    const int W = 1024; const size_t n = y.size();
+    std::vector<double> cs(n + 1, 0.0);
+    auto d2 = [&](size_t i) { return (double)y[i + 1] - 2.0 * y[i] + y[i - 1]; };
+    for (size_t i = 1; i + 1 < n; ++i) cs[i + 1] = cs[i] + d2(i) * d2(i);
+    double worst = 0.0;
+    for (size_t i = from + W; i + W < n; ++i)
+    {
+        const double a = std::fabs(d2(i)); if (a < 1e-6) continue;
+        const double e = (cs[i - 8] - cs[i - W]) + (cs[i + W] - cs[i + 8]);
+        worst = std::max(worst, a / (std::sqrt(e / (2.0 * (W - 8))) + 1e-9));
+    }
+    return worst;
+}
+
+static void testNoClicks()
+{
+    printf("Automation (Freeze, Window, Stretch, Mix, Tone) on a steady tone makes no clicks\n");
+    const double sr = 48000.0;
+    const Sig x = tone(sr, 20.0, 220.0, 0.4f);
+    for (int kind = 0; kind < 5; ++kind)
+    {
+        Engine e; e.prepare(sr, 512); e.setSettings(mk(0.5, 2));
+        Sig y = x;
+        for (size_t off = 0; off < y.L.size(); off += 300)
+        {
+            const double t = (double)off / sr;
+            Settings s = mk(0.5, 2);
+            if (kind == 0) s.freeze = ((int)(t / 1.7)) % 2 != 0;
+            if (kind == 1) s.window = ((int)(t / 0.4) * 7 + 3) % 5;
+            if (kind == 2) s.stretch = (float)std::fmod(t / 6.0, 1.0);
+            if (kind == 3) s.mix = (float)(0.5 + 0.5 * std::sin(kTwoPi * t / 3.0));
+            if (kind == 4) s.tone = (float)std::sin(kTwoPi * t / 4.0);
+            e.setSettings(s);
+            e.process(y.L.data() + off, y.R.data() + off, (int)std::min<size_t>(300, y.L.size() - off));
+        }
+        const double r = clickRatio(y.L, (size_t)sr);
+        static const char* nm[] = { "Freeze toggling", "Window changing", "Stretch sweeping", "Mix sweeping", "Tone sweeping" };
+        CHECK(r < 12.0, "%s: click ratio %.1f (< 12)", nm[kind], r);
+    }
+}
+
 static void testSilenceThenSound()
 {
     printf("After silence a new sound starts the wash promptly\n");
@@ -544,6 +589,7 @@ int main()
     testDeterministic();
     testJump();
     testSilenceThenSound();
+    testNoClicks();
     testTone();
     testSampleRates();
     testStress();
