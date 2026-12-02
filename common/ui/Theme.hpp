@@ -128,6 +128,8 @@ namespace accents {
     inline Accent warble() { return { "warble", hexColor(0xEBB0FF), hexColor(0x5E2A8C), hexColor(0xFF8A3D) }; }   // haze, the bloom in orange
     // auto pan
     inline Accent pan()    { return { "pan",    hexColor(0xD2F23C), hexColor(0x3F5A08), hexColor(0xFF3D8B) }; }   // chartreuse, the dot in hot pink
+    // spectral denoise
+    inline Accent hush()   { return { "hush",   hexColor(0xC8D6FF), hexColor(0x2A3A8C), hexColor(0xFF7A59) }; }   // periwinkle, the noise in coral
 }
 
 struct Theme {

@@ -63,6 +63,7 @@
 #include "../plugins/bounce/BounceParams.hpp"
 #include "../plugins/warble/WarbleParams.hpp"
 #include "../plugins/pan/PanParams.hpp"
+#include "../plugins/hush/HushParams.hpp"
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -253,6 +254,7 @@ int main()
         { "BOUNCE", bounce::params(), bounce::presets(), bounce::kNumParams },
         { "WARBLE", warble::params(), warble::presets(), warble::kNumParams },
         { "PAN", pan::params(), pan::presets(), pan::kNumParams },
+        { "HUSH", hush::params(), hush::presets(), hush::kNumParams },
     };
     std::map<std::string, int> sections;
     std::vector<std::vector<std::string>> chains;
