@@ -38,8 +38,182 @@ static void runHeld(Engine& e, std::vector<float>& L, std::vector<float>& R, int
     }
 }
 
+
+// ---------------------------------------------------------------------------------------------------------------
+// Click study: objective discontinuity measurement at the start of a move, inside it (every repeat seam) and at its
+// end. A click = energy above 8 kHz (4th-order high-pass) well beyond what the dry signal itself has, plus a sample
+// step well beyond the dry signal's own slope. Signals are the worst cases: sustained sines, a pad, synthetic
+// drums, and the shared test mix.
+struct Sig { std::vector<float> L, R; };
+static Sig makeSig(int kind, double sr, int n)
+{
+    Sig s; s.L.assign((size_t)n, 0.0f); s.R = s.L;
+    std::mt19937 rg(7); std::uniform_real_distribution<double> u(-1.0, 1.0);
+    for (int i = 0; i < n; ++i)
+    {
+        const double t = i / sr; double l = 0, r = 0;
+        if (kind == 0) l = r = 0.5 * std::sin(kTwoPi * 1000.0 * t);
+        else if (kind == 1) l = r = 0.6 * std::sin(kTwoPi * 110.0 * t + 0.3);
+        else
+        {
+            // pad: detuned sines with a slow swell (+ drums for kind 3)
+            const double fr[] = { 110.0, 164.9, 220.4, 277.3, 330.1, 441.0 };
+            for (int k = 0; k < 6; ++k) { l += 0.1 * std::sin(kTwoPi * fr[k] * t + k); r += 0.1 * std::sin(kTwoPi * fr[k] * 1.003 * t + 2 * k); }
+            if (kind == 3)
+            {
+                const double beat = std::fmod(t, 0.5), eighth = std::fmod(t, 0.25);
+                const double kick = std::exp(-beat * 12.0) * std::sin(kTwoPi * (50.0 * beat + 10.0 * (1.0 - std::exp(-beat * 30.0)) / 30.0 * 30.0) );
+                const double hat = std::exp(-eighth * 60.0) * u(rg);
+                l += 0.6 * kick + 0.15 * hat; r += 0.6 * kick + 0.15 * hat;
+            }
+        }
+        const double fi = std::min(1.0, t / 0.08), fg = 0.5 - 0.5 * std::cos(kPi * fi);   // fade in (a smooth start: a move may read back to before it)
+        s.L[(size_t)i] = (float)(l * fg); s.R[(size_t)i] = (float)(r * fg);
+    }
+    return s;
+}
+// the >8 kHz band of x over [from, to) (zero elsewhere); the filters run in from 400 samples earlier
+static std::vector<double> hp8k(const std::vector<float>& x, double sr, int from = 0, int to = 1 << 30)
+{
+    fx::Svf a, b; a.set(std::min(8000.0, 0.45 * sr), 0.7071, sr); b.set(std::min(8000.0, 0.45 * sr), 0.7071, sr);
+    std::vector<double> y(x.size(), 0.0);
+    to = std::min(to, (int)x.size());
+    for (int i = std::max(0, from - 400); i < to; ++i) { const double v = b.highpass(a.highpass((double)x[(size_t)i])); if (i >= from) y[(size_t)i] = v; }
+    return y;
+}
+struct Worst { double hf = 0, step = 0; };   // peak of the >8 kHz band, and the largest sample step
+static Worst windowWorst(const std::vector<double>& h, const std::vector<float>& x, int a, int b)
+{
+    Worst w; a = std::max(a, 1); b = std::min(b, (int)x.size());
+    for (int i = a; i < b; ++i) { w.hf = std::max(w.hf, std::fabs(h[(size_t)i])); w.step = std::max(w.step, (double)std::fabs(x[(size_t)i] - x[(size_t)i - 1])); }
+    return w;
+}
+struct Stat { double hf[3] = { 0, 0, 0 }, step[3] = { 0, 0, 0 }, abs[3] = { 0, 0, 0 }; char where[3][96] = { "", "", "" }, wstep[3][96] = { "", "", "" }; };   // start, body, end
+// one held run; windows: start [from-1, +6 ms), body, end [to-1, +fade+8 ms)
+static void heldRun(Engine& e, const Sig& in, int move, int from, int to, int block, double sr, Stat& st, const std::vector<double>& hIn, const Worst& dry, const char* tag, std::vector<float>* outL = nullptr)
+{
+    Sig o = in;
+    runHeld(e, o.L, o.R, move, from, to, block);
+    const std::vector<double> h = hp8k(o.L, sr, from - 8, to + (int)(0.011 * sr) + 8);
+    const int w6 = (int)(0.006 * sr), wE = (int)(0.011 * sr);
+    const int a[3] = { from - 1, from + w6, to - 1 }, b[3] = { from + w6, to - 1, to + wE };
+    for (int k = 0; k < 3; ++k)
+    {
+        const Worst w = windowWorst(h, o.L, a[k], b[k]);
+        const double hr = w.hf / std::max(dry.hf, 1e-3), sr_ = w.step / std::max(dry.step, 1e-3);
+        if (hr > st.hf[k]) { st.hf[k] = hr; std::snprintf(st.where[k], sizeof st.where[k], "%s", tag); }
+        if (sr_ > st.step[k]) { st.step[k] = sr_; std::snprintf(st.wstep[k], sizeof st.wstep[k], "%s", tag); } st.abs[k] = std::max(st.abs[k], w.hf);
+    }
+    (void)hIn;
+    if (outL) *outL = o.L;
+}
+static double db(double x) { return 20.0 * std::log10(std::max(x, 1e-9)); }
+
+static double clickStudy(bool print)
+{
+    double worstStart = 0, worstBody = 0, worstEnd = 0;
+    Stat all[kNumMoves];
+    const double rates[] = { 44100.0, 48000.0, 96000.0 };
+    const double tempos[] = { 70.0, 120.0, 174.0 };
+    const int grids[] = { kNote32, kNote16, kNote8 };
+    const int blocks[] = { 1, 37, 4096 };
+    for (double sr : rates)
+    {
+        const int n = (int)(sr * 2.5);
+        for (int kind = 0; kind < 4; ++kind)
+        {
+            Sig in = makeSig(kind, sr, n);
+            const std::vector<double> hIn = hp8k(in.L, sr);
+            Worst dry = windowWorst(hIn, in.L, (int)(0.2 * sr), n);   // the loudest natural step / HF of the dry signal
+            for (int move = 0; move < kNumMoves; ++move)
+                for (double bpm : tempos)
+                    for (int grid : grids)
+                        for (int block : blocks)
+                            for (int off = 0; off < 2; ++off)
+                            {
+                                if (sr != 48000.0 && (grid != kNote16 || off || block == 37)) continue;   // trim the matrix
+                                if (kind == 2 && (grid == kNote32 || block == 1)) continue;
+                                Settings s = manual(); s.grid = grid; s.tape = 100;
+                                Engine e; e.setSettings(s); e.prepare(sr, 512);
+                                Transport t; t.bpm = bpm; t.playing = false; t.valid = false; e.setTransport(t);
+                                const double slice = noteQuarters(grid) / (bpm / 60.0 / sr);
+                                const int from = (int)(0.8 * sr) + (off ? 37 : 0) - (off ? 0 : (int)(0.8 * sr) % block);   // 0: block boundary, 1: mid block
+                                const int to = from + (int)std::min(std::max(6 * slice, 0.25 * sr), 0.7 * sr);
+                                char tag[96]; std::snprintf(tag, sizeof tag, "k%d %.0fHz %.0fbpm g%d blk%d off%d", kind, sr, bpm, grid, block, off);
+                                heldRun(e, in, move, from, std::min(to, n - (int)(0.05 * sr)), block, sr, all[move], hIn, dry, tag);
+                            }
+        }
+    }
+    if (print) printf("  click study, held moves (MIDI / pads), worst over signals, rates, tempos, grids, blocks, offsets;\n  peak >8 kHz energy above the dry signal's own (dB; floor -60 dBFS) | largest sample step vs the dry signal's own (x)\n");
+    for (int m = 0; m < kNumMoves; ++m)
+    {
+        if (print) printf("    %-10s start %+6.1f dB %6.1fx | body %+6.1f dB %6.1fx | end %+6.1f dB %6.1fx   [worst start: %s | body step: %s]\n", kMoveNames[m],
+                          db(all[m].hf[0]), all[m].step[0], db(all[m].hf[1]), all[m].step[1], db(all[m].hf[2]), all[m].step[2], all[m].where[0], all[m].wstep[1]);
+        worstStart = std::max(worstStart, all[m].hf[0]); worstBody = std::max(worstBody, all[m].hf[1]); worstEnd = std::max(worstEnd, all[m].hf[2]);
+    }
+    return std::max(worstStart, std::max(worstBody, worstEnd));
+}
+
+// auto (chance) and pattern triggers with the transport starting mid-bar, every move on its own, blocks of 1..4096:
+// the output must not depend on the block size, and no click may stand out of the dry signal's own energy
+static char worstTag[96];
+static void autoStudy(double sr, bool pattern, double& worstDb, double& blockDiff)
+{
+    worstDb = -200.0; blockDiff = 0.0;
+    const int n = (int)(sr * 3.0);
+    for (int kind : { 1, 3 })
+    {
+        const Sig in = makeSig(kind, sr, n);
+        const std::vector<double> hIn = hp8k(in.L, sr);
+        const Worst dry = windowWorst(hIn, in.L, (int)(0.2 * sr), n);
+        for (int move = 0; move < kNumMoves; ++move)
+            for (double bpm : { 90.0, 140.0 })
+            {
+                std::vector<float> ref;
+                for (int block : { 1, 64, 333, 4096 })
+                {
+                    Settings s; s.trigger = kAuto; s.interval = kNote8; s.length = kNote8; s.grid = kNote16; s.chance = 100;
+                    for (bool& u : s.use) u = false;
+                    s.use[move] = true;
+                    s.patternOn = pattern; s.patternSel = 1;
+                    Engine e; e.setSettings(s); e.prepare(sr, 512);
+                    Sig o = in;
+                    const double qps = bpm / 60.0 / sr;
+                    for (int i = 0; i < n; i += block)
+                    {
+                        Transport t; t.bpm = bpm; t.ppq = 0.37 + i * qps; t.playing = true; t.valid = true;   // starts mid-quarter
+                        e.setTransport(t);
+                        e.process(o.L.data() + i, o.R.data() + i, std::min(block, n - i));
+                    }
+                    if (block == 1) ref = o.L;
+                    else for (int i = 0; i < n; ++i) blockDiff = std::max(blockDiff, (double)std::fabs(o.L[(size_t)i] - ref[(size_t)i]));
+                    if (block == 1 || block == 4096)
+                    {
+                        const Worst w = windowWorst(hp8k(o.L, sr), o.L, (int)(0.2 * sr), n);
+                        const double d = db(w.hf / std::max(dry.hf, 1e-3));
+                        if (d > worstDb) { worstDb = d; std::snprintf(worstTag, sizeof worstTag, "%s kind %d bpm %.0f block %d", kMoveNames[move], kind, bpm, block); }
+                    }
+                }
+            }
+    }
+}
+
 int main()
 {
+    {
+        const double w = clickStudy(true);
+        printf("  worst %.1f dB over dry\n", db(w));
+        CHECK(db(w) < 20.0, "held moves (MIDI / pads): no click above +20 dB over the dry signal at a start, a seam or an end (worst %+.1f dB)", db(w));
+        for (bool pat : { false, true })
+            for (double sr : { 44100.0, 48000.0 })
+            {
+                double wdb, bd;
+                autoStudy(sr, pat, wdb, bd);
+                printf("  %s triggers, %.0f Hz, transport from mid-quarter, blocks 1/64/333/4096: worst %+.1f dB over dry (%s), block-size difference %.2g\n", pat ? "pattern" : "chance", sr, wdb, worstTag, bd);
+                CHECK(wdb < 20.0 && bd < 1e-4, "%s triggers: no click above +20 dB over dry, and blocks of any size render the same", pat ? "pattern" : "chance");
+            }
+    }
+
     const std::vector<float> mix = loadMix(pump_test_mix());
     if (mix.empty()) { printf("no test mix\n"); return 1; }
     for (double sr : { 44100.0, 48000.0, 96000.0 })
@@ -48,7 +222,7 @@ int main()
         const int n = (int)(sr * 3.0);
         std::vector<float> L0((size_t)n), R0((size_t)n);
         for (int i = 0; i < n; ++i) { L0[(size_t)i] = mix[(size_t)(2 * i)]; R0[(size_t)i] = mix[(size_t)(2 * i + 1)]; }
-        const int fade = (int)(0.003 * sr), edge = (int)(0.001 * sr) + 2;
+        const int fade = (int)(0.003 * sr), edge = (int)(0.001 * sr) + 2, xf = (int)(0.002 * sr) + 3;   // xf: the crossfade at a repeat's end
         // ---- nothing playing: exactly the input
         {
             Engine e; e.setSettings(manual()); e.prepare(sr, 512);
@@ -68,9 +242,9 @@ int main()
             runHeld(e, L, R, kRepeat, t0, t0 + 4 * slice);
             double err = 0;
             for (int k = 1; k < 4; ++k)
-                for (int j = edge; j < slice - edge; ++j)
+                for (int j = 0; j < slice - xf; ++j)
                     err = std::max(err, (double)std::fabs(L[(size_t)(t0 + k * slice + j)] - L0[(size_t)(t0 + j)]));
-            double err0 = 0; for (int j = fade; j < slice; ++j) err0 = std::max(err0, (double)std::fabs(L[(size_t)(t0 + j)] - L0[(size_t)(t0 + j)]));
+            double err0 = 0; for (int j = fade; j < slice - xf; ++j) err0 = std::max(err0, (double)std::fabs(L[(size_t)(t0 + j)] - L0[(size_t)(t0 + j)]));
             CHECK(err < 1e-6 && err0 < 1e-6, "held repeat (1/8): repeats 2-4 = slice 1 (max error %.2g), slice 1 = live (%.2g)", err, err0);
             // after release (and its fade) the live signal is back
             double errAfter = 0; for (int i = t0 + 4 * slice + fade + 64; i < n; ++i) errAfter = std::max(errAfter, (double)std::fabs(L[(size_t)i] - L0[(size_t)i]));

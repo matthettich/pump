@@ -9,7 +9,10 @@
 //   pattern  (PATTERN on, instead of auto) the pattern's steps on their own grid: a step with a move starts it for
 //            its length in steps, with its own slice and transposition
 // Every move starts where it is triggered (its slice is recorded as it plays), so nothing needs latency. GRID is
-// the slice. Each repeat of a slice gets a 1 ms fade at its ends (no clicks at the loop points), its own pitch
+// the slice. Every seam (a repeat into the next, a loop point, a new shuffle slice or glitch segment) is an equal-power
+// crossfade of up to 2 ms (scaled down for tight slices): a repeat's end blends into the NEXT repeat's lead-in (the
+// few samples before the slice start), so the head of every repeat stays at full level and crisp; a shuffle slice or
+// glitch segment that replaces another fades in while the old one runs on. Each repeat has its own pitch
 // (PITCH semitones per repeat), level (DECAY per repeat) and filter (FILTER per repeat: down = a low-pass closing,
 // up = a high-pass opening); GATE shortens every slice. VARIATION randomises each auto move: the grid (half or
 // double), the pitch direction, reversed repeats, and how wild the glitches get. Randomness is seeded: renders repeat.
@@ -45,7 +48,7 @@ public:
         outS.setRamp(std::max(1, (int)(0.02 * sr))); outS.reset(dbToGain(set.outDb));
         ev = Event(); env = 0.0;
         offL = offR = lastL = lastR = 0.0; declick = false;
-        offK = tauCoef(0.0007, sr);
+        offLen = std::max(2, (int)(0.003 * sr)); offN = 0;
         pos = 0.0; lastStep = -1; lastPatStep = -1; heldMove = -1;
         rng.seed(0x5EEDu);
         for (auto& f : filt) f.reset();
@@ -137,15 +140,21 @@ public:
             if (ev.active)
             {
                 render(wl, wr, L[i], R[i]);
-                if (declick) { offL = lastL - wl; offR = lastR - wr; declick = false; }
+                if (declick) { offL = lastL - wl; offR = lastR - wr; offN = offLen; declick = false; }
                 ++ev.elapsed;
                 if (!ev.held && ev.lengthS > 0.0 && ev.elapsed >= ev.lengthS) ev.ending = true;
             }
             const double target = ev.active && !ev.ending ? 1.0 : 0.0;
             env += clampv(target - env, -1.0 / fade, 1.0 / fade);
             if (ev.active && ev.ending && env <= 0.0) ev.active = false;
-            wl += offL; wr += offR;
-            offL *= offK; offR *= offK;
+            if (offN > 0)
+            {
+                // the jump from the move that was sounding to its replacement, taken out along a smooth 3 ms cosine
+                // (an exponential decay would itself click)
+                const double c = 0.5 + 0.5 * std::cos(3.14159265358979323846 * (1.0 - (double)offN / offLen));
+                wl += offL * c; wr += offR * c;
+                --offN;
+            }
             lastL = wl; lastR = wr;
             const double mx = mixS.next(), og = outS.next(), a = env * mx;
             const float ol = (float)((L[i] + (wl - L[i]) * a) * og), orr = (float)((R[i] + (wr - R[i]) * a) * og);
@@ -187,6 +196,9 @@ private:
         double trRatio = 1.0;       // a pattern step's transposition, as a rate
     };
 
+    struct Tail { bool on = false, rev = false, loop = false; double start = 0, len = 1, q = 0, step = 1, xs = 0, X = 1; int left = 0; };
+    Tail tl;
+
     void start(int move, bool held, double lengthS, int gridOverride = -1, int transpose = 0)
     {
         const double qps = clampv(tr.bpm, 20.0, 999.0) / 60.0 / sr;
@@ -205,9 +217,10 @@ private:
         e.segStart = 0.0; e.segLen = e.sliceS;   // roll: the current repeat (relative); shuffle / glitch set their own
         e.wild = var;
         e.nextChange = 0.0;
-        // a move replacing one that is sounding: the jump in the output is taken out over ~2 ms
+        // a move replacing one that is sounding: the jump in the output is taken out over 3 ms
         if (ev.active && env > 0.0) declick = true;
         ev = e;
+        tl.on = false;
         for (auto& f : filt) f.reset();
     }
     void stop() { ev.ending = true; }
@@ -227,11 +240,54 @@ private:
             (ch ? r : l) = f < 1e-9 ? y0 : ((c3 * f + c2) * f + c1) * f + y0;
         }
     }
-    // the 1 ms fades at the ends of a segment of length len, at offset j
-    inline double edges(double j, double len) const
+    // crossfade length (output samples) at the seams of a segment of length len: up to 2 ms, never more than a fifth of it
+    inline double xfLen(double len) const { return std::max(4.0, std::min(0.002 * sr, 0.2 * len)); }
+    // equal-power crossfade of a (fading out) into b (fading in), w = 0..1
+    static inline void xfade(double w, double& al, double& ar, double bl, double br)
     {
-        const double e = std::min((double)edge, 0.25 * len);
-        return std::min(1.0, std::min(j / e, (len - j) / e));
+        const double ca = std::cos(w * 1.5707963267948966), sb = std::sin(w * 1.5707963267948966);
+        al = al * ca + bl * sb; ar = ar * ca + br * sb;
+    }
+    // a segment of length len that starts at absolute position base, read at source offset q (it loops when q passes len,
+    // blending the last xs source samples into the loop start), reversed or not
+    inline void loopRead(double base, double q, double len, bool rev, double xs, double& l, double& r) const
+    {
+        double p = std::fmod(q, len);
+        if (p < 0.0) p += len;
+        readAt(base + (rev ? len - 1.0 - p : p), l, r);
+        const double d = len - p;
+        if (d < xs)
+        {
+            double nl, nr;
+            readAt(base + (rev ? len - 1.0 - (p - len) : p - len), nl, nr);
+            xfade(1.0 - d / xs, l, r, nl, nr);
+        }
+    }
+    // the old shuffle slice / glitch segment running on under the start of the new one
+    inline void tailAdd(double& l, double& r)
+    {
+        if (!tl.on) return;
+        double tl_, tr_;
+        if (tl.loop) loopRead(tl.start, tl.q, tl.len, tl.rev, tl.xs, tl_, tr_);
+        else readAt(tl.start + (tl.rev ? tl.len - 1.0 - tl.q : tl.q), tl_, tr_);
+        tl.q += tl.step;
+        const double w = 1.0 - (double)tl.left / tl.X;   // 0 -> 1 over the crossfade
+        if (--tl.left <= 0) tl.on = false;
+        // the new voice (l, r) fades in as the old one fades out
+        const double ca = std::cos(w * 1.5707963267948966), sb = std::sin(w * 1.5707963267948966);
+        l = l * sb + tl_ * ca; r = r * sb + tr_ * ca;
+    }
+    inline void tailStart(double start, double len, bool rev, double q, double step, bool loop, double xs, double X)
+    {
+        tl.on = true; tl.start = start; tl.len = len; tl.rev = rev; tl.q = q; tl.step = step; tl.loop = loop; tl.xs = xs; tl.X = X; tl.left = std::max(1, (int)X);
+    }
+    // does a pitched repeat's loop point fall well inside the repeat (not within its last X samples, where the seam
+    // into the next repeat does the blending)?
+    static inline bool wrapIsInside(double j, double len, double ratio, double X)
+    {
+        if (ratio <= 1.0) return false;
+        const double p = std::fmod(j * ratio, len);
+        return j + (len - p) / ratio < len - X;
     }
     // repeat-count filter: down = low-pass closing 1.5 octaves per repeat, up = high-pass opening
     inline void filterRepeat(double& l, double& r, double k)
@@ -272,15 +328,29 @@ private:
             else e.k = (int)std::floor(e.elapsed / e.sliceS);
             const double len = e.move == kRoll ? e.segLen : e.sliceS;
             const double j = e.move == kRoll ? e.elapsed - e.segStart : e.elapsed - e.k * e.sliceS;
-            const double ratio = std::exp2(e.k * e.pitchStep / 12.0) * (e.k >= 1 ? e.trRatio : 1.0);
-            double src = std::fmod(j * ratio, len);
-            if (e.reverse && e.k >= 1) src = len - 1.0 - src;
+            auto ratioOf = [&](int k) { return std::exp2(k * e.pitchStep / 12.0) * (k >= 1 ? e.trRatio : 1.0); };
+            const double ratio = ratioOf(e.k), X = xfLen(len);
+            const bool rev = e.reverse && e.k >= 1;
             double l, r;
-            readAt((double)e.t0 + src, l, r);
+            // a pitched repeat loops inside its slice (the loop point is blended); the first repeat is the live signal
+            // flowing on
+            loopRead((double)e.t0, j * ratio, len, rev, wrapIsInside(j, len, ratio, X) ? X * ratio : 0.0, l, r);
             double g = std::pow(decayG, (double)e.k);
-            if (e.k >= 1) g *= edges(j, len);
             if (gateF < 1.0) g *= j < gateF * len ? std::min(1.0, (gateF * len - j) / edge) : 0.0;
             l *= g; r *= g;
+            if (j > len - X)
+            {
+                // the seam: blend into the lead-in of the next repeat (the samples just before its start), which is at
+                // full level on the seam itself, so the head stays crisp
+                const double nextLen = e.move == kRoll ? std::max(0.006 * sr, 0.5 * len) : len;
+                const int k1 = e.k + 1;
+                const double jj = (j - len) * ratioOf(k1);   // < 0
+                double nl, nr;
+                readAt((double)e.t0 + (e.reverse ? nextLen - 1.0 - jj : jj), nl, nr);
+                const double g1 = std::pow(decayG, (double)k1);
+                nl *= g1; nr *= g1;
+                xfade((j - (len - X)) / X, l, r, nl, nr);
+            }
             filterRepeat(l, r, (double)e.k);
             wl = l; wr = r;
             break;
@@ -319,8 +389,11 @@ private:
             const double qps = clampv(tr.bpm, 20.0, 999.0) / 60.0 / sr;
             const int k = (int)std::floor(e.elapsed / e.sliceS);
             const double j = e.elapsed - k * e.sliceS;
+            const double X = xfLen(e.sliceS);
             if (k != e.k || e.elapsed == 0.0)
             {
+                // the slice that was playing runs on under the first X samples of the new one
+                if (e.elapsed != 0.0) tailStart(e.segStart, e.sliceS, e.glitchRev, (e.elapsed - e.k * e.sliceS) * e.trRatio, e.trRatio, e.trRatio > 1.0, X * e.trRatio, X);
                 e.k = k;
                 const int slices = std::max(1, (int)std::lround((tr.barQuarters > 0 ? tr.barQuarters : 4.0) / qps / e.sliceS));
                 const int back = 1 + (int)(rng.uni() * slices);
@@ -328,10 +401,11 @@ private:
                 e.glitchRev = e.reverse && rng.uni() < 0.5;
             }
             double l, r;
-            const double jj = std::fmod(j * e.trRatio, e.sliceS);
-            readAt(e.segStart + (e.glitchRev ? e.sliceS - 1.0 - jj : jj), l, r);
-            const double g = edges(j, e.sliceS) * (gateF < 1.0 ? (j < gateF * e.sliceS ? std::min(1.0, (gateF * e.sliceS - j) / edge) : 0.0) : 1.0);
-            wl = l * g; wr = r * g;
+            loopRead(e.segStart, j * e.trRatio, e.sliceS, e.glitchRev, e.trRatio > 1.0 ? X * e.trRatio : 0.0, l, r);
+            double g = gateF < 1.0 ? (j < gateF * e.sliceS ? std::min(1.0, (gateF * e.sliceS - j) / edge) : 0.0) : 1.0;
+            l *= g; r *= g;
+            tailAdd(l, r);
+            wl = l; wr = r;
             break;
         }
         case kGateMove:
@@ -346,6 +420,8 @@ private:
         {
             if (e.elapsed >= e.nextChange)
             {
+                // the segment that was playing runs on under the first X samples of the next one
+                if (e.k > 0 || e.nextChange > 0.0) tailStart(e.segStart, e.segLen, e.glitchRev, e.readPos, e.glitchRatio * e.trRatio, true, xfLen(e.segLen) * e.glitchRatio * e.trRatio, xfLen(e.segLen));
                 const double wild = 0.3 + 0.7 * e.wild;
                 e.segLen = std::max(16.0, (0.003 + 0.057 * rng.uni() * wild + 0.01 * (1.0 - wild)) * sr);
                 e.segStart = (double)written - e.segLen - rng.uni() * e.sliceS;
@@ -356,12 +432,13 @@ private:
                 e.k++;
                 e.readPos = 0.0;
             }
-            const double j = std::fmod(e.readPos, e.segLen);
-            e.readPos += e.glitchRatio * e.trRatio;
+            const double step = e.glitchRatio * e.trRatio;
             double l, r;
-            readAt(e.segStart + (e.glitchRev ? e.segLen - 1.0 - j : j), l, r);
-            const double g = edges(j, e.segLen);
-            wl = l * g; wr = r * g;
+            // the segment loops until the next change; its loop point is blended
+            loopRead(e.segStart, e.readPos, e.segLen, e.glitchRev, xfLen(e.segLen) * step, l, r);
+            e.readPos += step;
+            tailAdd(l, r);
+            wl = l; wr = r;
             break;
         }
         }
@@ -378,8 +455,9 @@ private:
     unsigned ctl = 0;
     std::vector<float> buf[2];
     Event ev;
-    double env = 0.0, offL = 0.0, offR = 0.0, offK = 0.97, lastL = 0.0, lastR = 0.0;
+    double env = 0.0, offL = 0.0, offR = 0.0, lastL = 0.0, lastR = 0.0;
     bool declick = false;
+    int offLen = 144, offN = 0;
     fx::Svf filt[2];
     fx::Rng rng { 0x5EEDu };
     LinearSmoother mixS, outS;
