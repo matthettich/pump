@@ -12,6 +12,9 @@
 // output; its spectrum moves up or down) for a formant shift on its own; with FORMANTS FOLLOW the formants move with
 // the pitch (the chipmunk / giant sound).
 // Unvoiced sounds are passed through by the same grains at the input's own rate (a period of 5 ms, no shift).
+// A grain is laid only once its own window begins at the sample being output (a longer grain than the last one, at
+// voicing onsets or falling pitch, would otherwise start cut off: a click), and a harmony voice fades over ~8 ms in
+// and out. Voicing has hysteresis and a short hold, so music hovering around the threshold doesn't flicker the shift.
 // Latency: 1.25 x the longest period (17-27 ms by RANGE) plus 64 samples.
 //
 // Correction (MODE Live): the note to sing is the nearest one in KEY / SCALE (a voice wavering near the middle
@@ -81,6 +84,7 @@ public:
         for (int v = 0; v < kMaxVoices; ++v) acc[v].assign((size_t)size, 0.0f);
         mask = size - 1;
         lpC = std::exp(-kTwoPi * 900.0 / sr);
+        fadeStep = (float)(1.0 / std::max(16.0, 0.008 * sr));
         reset();
     }
     void reset()
@@ -93,6 +97,7 @@ public:
         for (auto& v : voice) v = VoiceState();
     }
     int latencySamples() const { return latency; }
+    bool voiceFading(int v) const { return voice[v].fade > 0.0f; }
     int64_t inputCount() const { return n; }
 
     // Write one input sample with the current period estimate (0 = unvoiced); places marks.
@@ -135,14 +140,16 @@ public:
         {
             VoiceState& vs = voice[v];
             float y = 0.0f;
-            if (vp[v].on && marks > 0)
+            // a voice fades in and out over ~8 ms instead of starting or stopping with a cut grain
+            vs.fade = vp[v].on ? std::min(1.0f, vs.fade + fadeStep) : std::max(0.0f, vs.fade - fadeStep);
+            if (vs.fade > 0.0f && marks > 0)
             {
                 if (!vs.active) { vs.active = true; vs.ts = (double)tOut + 1.0; }
                 // lay grains until the next one starts beyond this sample
                 int guard = 0;
-                while (vs.ts - vs.half <= (double)tOut + 1.0 && guard++ < 8) addGrain(v, vp[v]);
+                while (guard++ < 8 && addGrain(v, vp[v])) {}
                 const size_t k = (size_t)(tOut & mask);
-                y = acc[v][k];
+                y = acc[v][k] * vs.fade;
                 acc[v][k] = 0.0f;
             }
             else
@@ -154,7 +161,7 @@ public:
     }
 
 private:
-    struct VoiceState { bool active = false; double ts = 0.0, half = 0.0; };
+    struct VoiceState { bool active = false; double ts = 0.0, half = 0.0; float fade = 0.0f; };
 
     // the mark nearest time t whose grain (source half-width `need`) is already in the buffer
     int nearestMark(double t, double fr) const
@@ -171,11 +178,18 @@ private:
         }
         return best;
     }
-    void addGrain(int v, const VoiceParams& p)
+    // Lays the next grain once its window starts (its own half-width, which can be longer than the last one's when the
+    // period grows, voicing begins or the formant moves down) at the sample being output; false = not yet.
+    bool addGrain(int v, const VoiceParams& p)
     {
         VoiceState& vs = voice[v];
+        const int64_t tNow = n - latency;
         const int s = nearestMark(vs.ts - p.offset, p.formant);
-        if (s < 0) { vs.ts += Pu; vs.half = Pu; return; }
+        if (s < 0)
+        {
+            if (vs.ts - vs.half > (double)tNow + 1.0) return false;
+            vs.ts += Pu; vs.half = Pu; return true;
+        }
         const bool voiced = markVoiced[s];
         const double Pa = markPer[s];
         const double ratio = voiced ? std::exp2(p.shiftSt / 12.0) : 1.0;
@@ -183,6 +197,8 @@ private:
         const double fr = clampv(p.follow && voiced ? ratio * p.formant : p.formant, 0.25, 4.0);
         // the grain always spans two input periods (one cycle's shape); read at fr it lasts 2 Pa / fr at the output
         const int H = std::max(4, (int)std::lround(Pa / fr));
+        // a grain laid after its window began would start cut off, at a nonzero value: a click
+        if (vs.ts - (double)H > (double)tNow + 1.0) return false;
         const double M = (double)markPos[s];
         // energy: a pitch shift lays ratio x as many grains per second, a formant shift up makes them shorter
         const float g = (float)(p.gain * std::sqrt(std::max(1.0, fr)) / std::sqrt(std::max(0.25, ratio)));
@@ -201,10 +217,12 @@ private:
         }
         vs.half = H;
         vs.ts += voiced ? Pa / ratio : Pa;
+        return true;
     }
 
     static constexpr int kMarkRing = 4096;
     double sr = 48000.0, Pmax = 960.0, Pu = 240.0, lpC = 0.9, lpState = 0.0;
+    float fadeStep = 0.026f;
     int latency = 1264, mask = 0;
     std::vector<float> buf, lp, acc[kMaxVoices];
     int64_t n = 0, marks = 0, lastMark = 0;
@@ -247,7 +265,7 @@ public:
         tracker.reset(); psola.reset();
         for (auto& h : held) h = 0;
         heldOrder = 0;
-        jumpCand = -100.0; holdLast = false;
+        jumpCand = -100.0; holdLast = false; voicing = prevFair = false; lowCount = 0;
         period = 0.0; midiNow = -1.0; midiLp = -1.0; midiLp1 = -1.0; ctlW = 0; targetNote = -1; correction = 0.0; vibPhase = 0.0; noteAge = 0.0;
         graphShift = 0.0; graphGain = 1.0; graphFormant = 0.0;
         for (auto& s : sm) s = 0.0;
@@ -304,7 +322,18 @@ public:
             if (tracker.push(x))
             {
                 const pitch::Tracker::Result& r = tracker.result();
-                bool v = r.voiced && r.confidence > 0.55f && r.hz >= minHz * 0.9 && r.hz <= maxHz * 1.1;
+                // voicing with hysteresis and a short hold: music that isn't a voice hovers around the confidence
+                // threshold, and a decision that flickers from estimate to estimate flickers the shift between its
+                // value and none. Begin on a confident estimate (or two fair ones in a row), carry on while fair, and
+                // let go only after three poor ones.
+                const bool inRange = r.hz >= minHz * 0.9 && r.hz <= maxHz * 1.1;
+                const bool fair = r.voiced && inRange && r.confidence > 0.55f;
+                const bool keep = r.voiced && inRange && r.confidence > 0.40f;
+                bool v = voicing ? keep : (fair && (r.confidence > 0.7f || prevFair));
+                prevFair = fair;
+                if (v) { voicing = true; lowCount = 0; }
+                else if (voicing && lowCount < 2 && period > 0.0) { ++lowCount; holdLast = true; }   // hold the last period
+                else voicing = false;
                 // a jump of more than three semitones counts once the next estimate agrees (a note's first estimate
                 // can slip by an octave): until then the last pitch holds
                 if (v && midiNow > 0.0)
@@ -341,10 +370,12 @@ public:
                 Psola::VoiceParams& p = vp[1 + h];
                 const double off = now.harm[h];
                 p.on = off > -999.0 && voiceLevel(h) > 0.0005;
-                if (p.on)
+                if (off > -999.0) lastOff[h] = off;
+                // a voice fading out keeps its last settings, so it fades instead of jumping to an unshifted copy
+                if (p.on || psola.voiceFading(1 + h))
                 {
                     const double hum = clampv(cur.harmHumanize * 0.01, 0.0, 1.0);
-                    p.shiftSt = lead + off + hum * 0.12 * driftNow[h];
+                    p.shiftSt = lead + lastOff[h] + hum * 0.12 * driftNow[h];
                     p.formant = std::exp2((cur.harmFormant + cur.formant) / 12.0);
                     p.follow = cur.formantFollow;
                     p.offset = hum * 0.012 * sr * (0.5 + 0.5 * lagNow[h]);
@@ -357,7 +388,6 @@ public:
             double l = y[0] * lv, r = y[0] * lv;
             for (int h = 0; h < kVoices; ++h)
             {
-                if (!vp[1 + h].on) continue;
                 const double g = voiceLevel(h) * hl;
                 const double pn = clampv(cur.pan[h] * 0.01, -1.0, 1.0);
                 l += y[1 + h] * g * std::sqrt(0.5 * (1.0 - pn));
@@ -564,11 +594,12 @@ private:
     pitch::Tracker tracker;
     Psola psola;
     double jumpCand = -100.0;
-    bool holdLast = false;
+    bool holdLast = false, voicing = false, prevFair = false;
+    int lowCount = 0;
     double period = 0.0, midiNow = -1.0, midiLp = -1.0, midiLp1 = -1.0, correction = 0.0, shiftT = 0.0, vibPhase = 0.0, noteAge = 0.0, leadShiftLast = 0.0;
     int targetNote = -1;
     double leadTargetNow = 60.0;
-    double harmTarget[kVoices] = { -1, -1, -1, -1 }, driftNow[kVoices] = {}, lagNow[kVoices] = {};
+    double lastOff[kVoices] = {}, harmTarget[kVoices] = { -1, -1, -1, -1 }, driftNow[kVoices] = {}, lagNow[kVoices] = {};
     fx::Wander drift[kVoices], lag[kVoices];
     uint32_t held[128] = {};
     uint32_t heldOrder = 0;

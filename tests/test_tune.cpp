@@ -3,7 +3,9 @@
 // with the formants kept (and moving with FORMANTS FOLLOW); FORMANT moves the formants without the pitch; Scale
 // harmonies land on the scale's third and fifth; MIDI lead and harmony notes; Graph notes move their stretch of the
 // voice and nothing else; CAPTURE sends frames with timeline positions; the latency is reported; random settings and
-// block sizes stay finite and bounded. 44.1, 48 and 96 kHz. Prints CPU.
+// block sizes stay finite and bounded; non-vocal material (mix, noise, drums, chords, glissando, square bass, plucks,
+// synth arpeggio) through shifts, harmonies and hard tune gets no more clicks than it came in with. 44.1, 48 and 96 kHz.
+// Prints CPU.
 #include "../plugins/tune/TuneEngine.hpp"
 #include "../plugins/tune/TuneNotes.hpp"
 #include "dsp/FFT.hpp"
@@ -11,6 +13,7 @@
 #include <cstdio>
 #include <cstring>
 #include <random>
+#include "TestMix.hpp"
 
 using namespace pump;
 using namespace pump::tune;
@@ -403,6 +406,163 @@ static void testPresets()
     }
 }
 
+
+// ---- non-vocal material must not click --------------------------------------------------------------------------------
+// Clicks = isolated spikes in the second difference (a high-pass of ~6 kHz and up) that stand far above the signal's own
+// local level. The output may not have many more of them than the input has.
+static int countSpikes(const std::vector<float>& x, size_t from, size_t to, double sr, double K = 14.0, double floorAbs = 0.004)
+{
+    to = std::min(to, x.size());
+    if (to < from + 2000) return 0;
+    const size_t n = to - from;
+    std::vector<double> d(n, 0.0), cs(n + 1, 0.0);
+    for (size_t i = 2; i < n; ++i) d[i] = std::fabs((double)x[from + i] - 2.0 * x[from + i - 1] + x[from + i - 2]);
+    for (size_t i = 0; i < n; ++i) cs[i + 1] = cs[i] + d[i];
+    const int W = (int)(0.005 * sr);   // +-5 ms
+    int count = 0; size_t last = 0;
+    for (size_t i = 2; i < n; ++i)
+    {
+        const size_t a = i > (size_t)W ? i - (size_t)W : 0, b = std::min(n, i + (size_t)W + 1);
+        const double env = (cs[b] - cs[a] - d[i]) / (double)(b - a - 1);
+        if (d[i] > K * env && d[i] > floorAbs && (count == 0 || i > last + (size_t)(0.001 * sr))) { ++count; last = i; }
+    }
+    return count;
+}
+static double hfEnergy(const std::vector<float>& x, size_t from, size_t to)   // sum of the second difference squared
+{
+    double e = 0; to = std::min(to, x.size());
+    for (size_t i = from + 2; i < to; ++i) { const double d = (double)x[i] - 2.0 * x[i - 1] + x[i - 2]; e += d * d; }
+    return e;
+}
+static std::vector<float> loadMix(double /*sr*/, size_t frames)
+{
+    std::vector<float> x;
+    FILE* f = std::fopen(pump_test_mix(), "rb");
+    if (!f) return x;
+    std::vector<float> raw(frames * 2);
+    const size_t got = std::fread(raw.data(), sizeof(float), raw.size(), f);
+    std::fclose(f);
+    x.resize(got / 2);
+    for (size_t i = 0; i < x.size(); ++i) x[i] = 0.5f * (raw[2 * i] + raw[2 * i + 1]);
+    return x;
+}
+static std::vector<float> nvNoise(size_t n)
+{
+    std::mt19937 g(7); std::uniform_real_distribution<float> u(-1.f, 1.f);
+    std::vector<float> x(n); for (auto& s : x) s = 0.15f * u(g);
+    return x;
+}
+static std::vector<float> nvDrums(double sr, size_t n)
+{
+    std::mt19937 g(11); std::uniform_real_distribution<float> u(-1.f, 1.f);
+    std::vector<float> x(n, 0.f);
+    const size_t step = (size_t)(sr * 0.25);
+    for (size_t b = 0, k = 0; b < n; b += step, ++k)
+    {
+        for (size_t i = 0; i < step * 2 && b + i < n; ++i)
+        {
+            const double t = i / sr; float v = 0;
+            if (k % 4 == 0) { const double f = 50 + 120 * std::exp(-t * 30); static double ph; ph += f / sr; v += (float)(0.5 * std::sin(kTwoPi * ph) * std::exp(-t * 9)); }   // kick
+            if (k % 4 == 2) v += 0.3f * u(g) * (float)std::exp(-t * 18);     // snare burst
+            if (k % 2 == 1) v += 0.12f * u(g) * (float)std::exp(-t * 60);    // hat
+            if (k % 8 == 3) v += 0.15f * (float)(std::sin(kTwoPi * 440.0 * t) + std::sin(kTwoPi * 663.0 * t)) * (float)std::exp(-t * 6);   // sines
+            x[b + i] += v;
+        }
+    }
+    return x;
+}
+static std::vector<float> nvChord(double sr, size_t n)
+{
+    std::vector<float> x(n, 0.f);
+    const double f0[3] = { 261.63, 329.63, 392.0 };
+    for (int v = 0; v < 3; ++v) for (int h = 1; h <= 6; ++h)
+        for (size_t i = 0; i < n; ++i) x[i] += (float)(0.07 / h * std::sin(kTwoPi * f0[v] * h * (double)i / sr + v));
+    return x;
+}
+static std::vector<float> nvGliss(double sr, size_t n)
+{
+    std::vector<float> x(n); double ph = 0;
+    for (size_t i = 0; i < n; ++i) { const double f = 60.0 * std::pow(2000.0 / 60.0, (double)i / n); ph += f / sr; x[i] = (float)(0.25 * std::sin(kTwoPi * ph)); }
+    return x;
+}
+static std::vector<float> nvSquare(double sr, size_t n)
+{
+    std::vector<float> x(n); double ph = 0;
+    const double notes[4] = { 41.2, 55.0, 49.0, 61.7 };
+    for (size_t i = 0; i < n; ++i) { const double f = notes[(size_t)((double)i / sr / 0.75) % 4]; ph += f / sr; ph -= std::floor(ph); x[i] = ph < 0.5 ? 0.2f : -0.2f; }
+    return x;
+}
+static std::vector<float> nvPluck(double sr, size_t n)   // guitar-like Karplus-Strong plucks, one every 0.4 s
+{
+    std::mt19937 g(5); std::uniform_real_distribution<float> u(-1.f, 1.f);
+    std::vector<float> x(n, 0.f);
+    const double notes[6] = { 110.0, 146.8, 196.0, 247.0, 329.6, 82.4 };
+    for (size_t b = 0, k = 0; b < n; b += (size_t)(0.4 * sr), ++k)
+    {
+        const int D = (int)(sr / notes[k % 6]);
+        std::vector<float> d((size_t)D); for (auto& v : d) v = u(g);
+        for (size_t i = 0; b + i < n && i < (size_t)(0.8 * sr); ++i) { const size_t j = i % (size_t)D; const float nx = d[(j + 1) % (size_t)D]; x[b + i] += 0.3f * d[j]; d[j] = 0.4985f * (d[j] + nx); }
+    }
+    return x;
+}
+static std::vector<float> nvArp(double sr, size_t n)   // detuned synth arpeggio (8 harmonics) with a noisy sweep
+{
+    std::mt19937 g(3); std::uniform_real_distribution<float> u(-1.f, 1.f);
+    std::vector<float> x(n, 0.f); double ph[3] = {};
+    const double notes[6] = { 130.8, 164.8, 196.0, 261.6, 196.0, 164.8 };
+    for (size_t i = 0; i < n; ++i)
+    {
+        const double f = notes[(size_t)((double)i / sr / 0.125) % 6];
+        double v = 0; for (int k = 0; k < 3; ++k) { ph[k] += f * (1.0 + 0.004 * (k - 1)) / sr; ph[k] -= std::floor(ph[k]); for (int h = 1; h <= 8; ++h) v += std::sin(kTwoPi * h * ph[k]) / h; }
+        const double nz = 0.5 + 0.5 * std::sin(kTwoPi * 0.7 * (double)i / sr);   // sweeps the noise level through the voicing threshold
+        x[i] = (float)(0.07 * v + 0.05 * nz * u(g));
+    }
+    return x;
+}
+struct NvCase { const char* name; std::vector<float> x; };
+static void testNonVocal(double sr, bool verbose)
+{
+    printf("non-vocal clicks, %.0f Hz\n", sr);
+    const size_t n = (size_t)(sr * 6);
+    std::vector<NvCase> sigs;
+    sigs.push_back({ "mix", loadMix(sr, n) });
+    sigs.push_back({ "noise", nvNoise(n) });
+    sigs.push_back({ "drums", nvDrums(sr, n) });
+    sigs.push_back({ "chord", nvChord(sr, n) });
+    sigs.push_back({ "gliss", nvGliss(sr, n) });
+    sigs.push_back({ "square", nvSquare(sr, n) });
+    sigs.push_back({ "pluck", nvPluck(sr, n) });
+    sigs.push_back({ "arp", nvArp(sr, n) });
+    struct Cfg { const char* name; Settings s; };
+    std::vector<Cfg> cfgs;
+    { Settings s = base(); cfgs.push_back({ "default", s }); }
+    { Settings s = base(); s.transpose = 7; cfgs.push_back({ "+7", s }); }
+    { Settings s = base(); s.transpose = -12; cfgs.push_back({ "-12", s }); }
+    { Settings s = base(); s.harmMode = kHarmScale; s.scale = pitch::kMajor; for (int h = 0; h < kVoices; ++h) s.level[h] = 70; cfgs.push_back({ "harm4", s }); }
+    { Settings s = base(); s.scale = pitch::kMajor; s.retuneMs = 0; s.amount = 100; cfgs.push_back({ "hard", s }); }
+    int totIn = 0, totOut = 0, worst = 0;
+    for (const auto& sg : sigs)
+    {
+        if (sg.x.empty()) { printf("  (no data for %s)\n", sg.name); continue; }
+        const size_t from = (size_t)(0.3 * sr);
+        const double Kt = std::getenv("NV_K") ? std::atof(std::getenv("NV_K")) : 14.0, Ft = std::getenv("NV_F") ? std::atof(std::getenv("NV_F")) : 0.004;
+        const int cin = countSpikes(sg.x, from, sg.x.size(), sr, Kt, Ft);
+        const double hin = hfEnergy(sg.x, from, sg.x.size());
+        for (const auto& c : cfgs)
+        {
+            Engine e; e.setSettings(c.s); e.prepare(sr, 256);
+            std::vector<float> L, R; run(e, sg.x, L, R);
+            const int lat = e.latency();
+            const int cout = countSpikes(L, from + (size_t)lat, L.size(), sr, Kt, Ft);
+            const double hr = hfEnergy(L, from + (size_t)lat, L.size()) / (hin + 1e-12);
+            if (verbose) printf("  %-7s %-8s spikes in %3d out %4d   HF out/in %6.2f\n", sg.name, c.name, cin, cout, hr);
+            totIn += cin; totOut += cout; worst = std::max(worst, cout - 2 * cin);
+            CHECK(cout <= 2 * cin + 12, "%-7s %-8s spikes in %d out %d", sg.name, c.name, cin, cout);
+        }
+    }
+    printf("  total spikes: in %d, out %d\n", totIn, totOut);
+}
+
 static void cpu()
 {
     printf("CPU (48 kHz)\n");
@@ -434,6 +594,8 @@ int main()
         testFuzz(sr);
     }
     testPresets();
+    testNonVocal(48000.0, std::getenv("PUMP_TEST_VERBOSE") != nullptr);
+    testNonVocal(44100.0, false);
     cpu();
     if (fails) { printf("%d FAILURE(S)\n", fails); return 1; }
     printf("all passed\n");
