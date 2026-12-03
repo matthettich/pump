@@ -35,6 +35,12 @@ jobs:
           if grep -q "^-" submodules.txt; then echo "::error::submodules could not be fetched"; exit 1; fi
       - name: Licence boundary (MACHINE's GPL code stays in MACHINE)
         run: sh tools/check-licence-boundary.sh
+      - name: Plugin IDs are unique (hosts open the wrong plugin when two share one)
+        run: |
+          for k in DISTRHO_PLUGIN_UNIQUE_ID DISTRHO_PLUGIN_CLAP_ID DISTRHO_PLUGIN_URI; do
+            d=$(grep -h "#define $k " plugins/*/DistrhoPluginInfo.h | awk '{print $3}' | sort | uniq -d)
+            if [ -n "$d" ]; then echo "::error::duplicate $k: $d"; grep -l "#define $k  *$d" plugins/*/DistrhoPluginInfo.h; exit 1; fi
+          done
       - name: DSP tests
         run: |
           set -o pipefail

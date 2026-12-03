@@ -8,7 +8,7 @@
 #define DISTRHO_PLUGIN_URI             "https://github.com/matthettich/pump#catch"
 #define DISTRHO_PLUGIN_CLAP_ID         "com.wake.pump.catch"
 #define DISTRHO_PLUGIN_BRAND_ID        Wake
-#define DISTRHO_PLUGIN_UNIQUE_ID       pmCA
+#define DISTRHO_PLUGIN_UNIQUE_ID       pmCT
 
 #define DISTRHO_PLUGIN_HAS_UI          1
 #define DISTRHO_PLUGIN_IS_RT_SAFE      1
