@@ -132,6 +132,8 @@ namespace accents {
     inline Accent hush()   { return { "hush",   hexColor(0xC8D6FF), hexColor(0x2A3A8C), hexColor(0xFF7A59) }; }   // periwinkle, the noise in coral
     // zipper synth
     inline Accent zip()    { return { "zip",    hexColor(0xF2FF3D), hexColor(0x586600), hexColor(0xFF3DA8) }; }   // zap yellow, the loop in hot pink
+    // attack-triggered hold delay
+    inline Accent catchfx(){ return { "catch",  hexColor(0xA3CFA9), hexColor(0x2B4A31), hexColor(0xFF5A3D) }; }   // sage, the held loop in vermilion
 }
 
 struct Theme {

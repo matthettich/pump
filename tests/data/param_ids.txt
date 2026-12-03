@@ -2936,3 +2936,13 @@ HUSH 20 pump_rate
 HUSH 21 mix
 HUSH 22 out_gain
 HUSH 23 bypass
+CATCH 0 time
+CATCH 1 sync
+CATCH 2 division
+CATCH 3 duty
+CATCH 4 decay
+CATCH 5 sense
+CATCH 6 mix
+CATCH 7 out_gain
+CATCH 8 tail
+CATCH 9 bypass
