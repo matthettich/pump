@@ -10,6 +10,19 @@
 #include <random>
 #include <vector>
 
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+static constexpr bool kSanitized = true;
+#elif defined(__has_feature)
+#  if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer)
+static constexpr bool kSanitized = true;
+#  else
+static constexpr bool kSanitized = false;
+#  endif
+#else
+static constexpr bool kSanitized = false;
+#endif
+
+
 using namespace pump;
 static int fails = 0;
 #define CHECK(cond, ...) do { if (!(cond)) { ++fails; printf("  FAIL: "); } else printf("  ok: "); printf(__VA_ARGS__); printf("\n"); } while (0)
@@ -491,7 +504,10 @@ int main(int argc, char** argv)
                 worstBlock = std::max(worstBlock, std::chrono::duration<double>(std::chrono::steady_clock::now() - b0).count());
             }
             const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-            CHECK(secs / 3.0 < limit, "%s, 16 voices: %.1f%% of one core (worst block %.2f ms of 5.33)", what, 100.0 * secs / 3.0, worstBlock * 1000.0);
+            if (kSanitized)   // a sanitizer runs the code several times slower: report, don't judge
+                printf("  cpu (sanitized, not checked): %s, 16 voices: %.1f%% of one core (worst block %.2f ms)\n", what, 100.0 * secs / 3.0, worstBlock * 1000.0);
+            else
+                CHECK(secs / 3.0 < limit, "%s, 16 voices: %.1f%% of one core (worst block %.2f ms of 5.33)", what, 100.0 * secs / 3.0, worstBlock * 1000.0);
         };
         bench("Default (stuck)", Patch(), 0.15);
         bench("refresh every hop, loop 4096", Patch().set("refresh", 1).set("refresh_hops", 1).set("loop", 4096), 1.5);
