@@ -65,6 +65,7 @@
 #include "../plugins/pan/PanParams.hpp"
 #include "../plugins/hush/HushParams.hpp"
 #include "../plugins/zip/ZipParams.hpp"
+#include "../plugins/catch/CatchParams.hpp"
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -257,6 +258,7 @@ int main()
         { "PAN", pan::params(), pan::presets(), pan::kNumParams },
         { "HUSH", hush::params(), hush::presets(), hush::kNumParams },
         { "ZIP", zip::params(), zip::presets(), zip::kNumParams },
+        { "CATCH", catchfx::params(), catchfx::presets(), catchfx::kNumParams },
     };
     std::map<std::string, int> sections;
     std::vector<std::vector<std::string>> chains;
