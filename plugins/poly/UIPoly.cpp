@@ -1,4 +1,4 @@
-// pump POLY: interface. SCOPE (the output), FILTER (the voicing's response where the latest voice has it; drag:
+// pump POLY: interface. SCOPE (the output), FILTER (the CUTOFF knob's response, bright, plus a faint live curve for the latest voice; drag:
 // left / right = cutoff, up / down = resonance), VOICES (a lamp per voice: lit while it sounds) and the voice
 // controls. Below: oscillator A, B, the mixer and the filter; the envelopes, poly-mod and the LFO; a keyboard.
 #include "ui/PumpUI.hpp"
@@ -156,7 +156,7 @@ protected:
         }
         const uint32_t end = plug->engine.outRing.smoothPosition();
         for (int i = 0; i < kScopeN; ++i) scope[i] = plug->engine.outRing.at(end - (uint32_t)kScopeN + (uint32_t)i);
-        const float c = plug->engine.voicesNow() > 0 ? plug->engine.cutoffNow() : value(kCutoff);
+        const float c = plug->engine.voicesNow() > 0 ? plug->engine.cutoffNow() : value(kCutoff);   // live (ghost) curve
         cutShow += (std::log2(std::max(15.0f, c)) - cutShow) * std::min(1.0f, dt * 20.0f);
         mask = plug->engine.voiceMask();
         for (int n = 0; n < 128; ++n) keyboard.lit[n] = plug->engine.noteLit(n);
@@ -230,28 +230,42 @@ protected:
         textAt(r.r() - 10, r.y + 14, kFilterNames[t], kLabel, 10.0f, theme.ink2, ALIGN_RIGHT | ALIGN_MIDDLE, 0.8f);
         const Rect p(r.x + 8, r.y + 26, r.w - 16, r.h - 34);
         drawFreqGrid(p, 20.0, 20000.0, false);
-        const double fc = std::exp2((double)cutShow), res = value(kRes) * 0.01, hp = value(kHpf);
+        // the bright curve and the handle are the CUTOFF knob (what dragging here sets); while voices sound, a faint
+        // second curve shows where the latest voice's cutoff actually is (envelope, key-track, LFO, slop on top)
+        const double fc = pump::clampv((double)value(kCutoff), 20.0, 20000.0), live = std::exp2((double)cutShow);
+        const double res = value(kRes) * 0.01, hp = value(kHpf);
         auto yOf = [&](double db) { return (float)(p.y + (24.0 - pump::clampv(db, -48.0, 24.0)) / 72.0 * p.h); };
         line(p.x, yOf(0), p.r(), yOf(0), withAlpha2(theme.ink, 0.25f), 1.0f);
-        beginPath();
-        for (int i = 0; i <= 120; ++i)
+        auto curve = [&](double cut, Color col, float w)
         {
-            const double f = 20.0 * std::pow(1000.0, i / 120.0);
-            const std::complex<double> s(0.0, f / fc);
-            std::complex<double> H;
-            if (t == kOb12) { const double q = 0.5 + 4.5 * res * res; H = 1.0 / (s * s + s / q + 1.0); }
-            else
+            beginPath();
+            for (int i = 0; i <= 120; ++i)
             {
-                const auto g = 1.0 / (1.0 + s);
-                const double k = 5.2 * res * (t == kFive24 ? 0.97 : 1.0);
-                const auto g4 = g * g * g * g;
-                H = (t == kEight12 ? g * g : g4) * (1.0 + 0.5 * k) / (1.0 + k * g4) * (t == kFive24 ? 1.0 + 0.45 * res : 1.0);
+                const double f = 20.0 * std::pow(1000.0, i / 120.0);
+                const std::complex<double> s(0.0, f / cut);
+                std::complex<double> H;
+                if (t == kOb12) { const double q = 0.5 + 4.5 * res * res; H = 1.0 / (s * s + s / q + 1.0); }
+                else
+                {
+                    const auto g = 1.0 / (1.0 + s);
+                    const double k = 5.2 * res * (t == kFive24 ? 0.97 : 1.0);
+                    const auto g4 = g * g * g * g;
+                    H = (t == kEight12 ? g * g : g4) * (1.0 + 0.5 * k) / (1.0 + k * g4) * (t == kFive24 ? 1.0 + 0.45 * res : 1.0);
+                }
+                if (hpfActive(hp)) { const std::complex<double> sh(0.0, f / hp); const auto h1 = sh / (1.0 + sh); H *= h1 * h1; }
+                const float x = p.x + p.w * i / 120.0f, y = yOf(20.0 * std::log10(std::max(1e-9, std::abs(H))));
+                if (i == 0) moveTo(x, y); else lineTo(x, y);
             }
-            if (hpfActive(hp)) { const std::complex<double> sh(0.0, f / hp); const auto h1 = sh / (1.0 + sh); H *= h1 * h1; }
-            const float x = p.x + p.w * i / 120.0f, y = yOf(20.0 * std::log10(std::max(1e-9, std::abs(H))));
-            if (i == 0) moveTo(x, y); else lineTo(x, y);
+            strokeColor(col); strokeWidth(w); lineJoin(ROUND); stroke();
+        };
+        const bool sounding = plug && plug->engine.voicesNow() > 0;
+        if (sounding)
+        {
+            curve(live, withAlpha2(theme.neon, 0.45f), 1.5f);
+            const float lx = freqToX(p, pump::clampv(live, 20.0, 20000.0));
+            line(lx, p.y, lx, p.b(), withAlpha2(theme.neon, 0.3f), 1.0f);
         }
-        strokeColor(theme.ink); strokeWidth(2.0f); lineJoin(ROUND); stroke();
+        curve(fc, theme.ink, 2.0f);
         const float cx = freqToX(p, pump::clampv(fc, 20.0, 20000.0));
         line(cx, p.y, cx, p.b(), withAlpha2(theme.neon, 0.9f), 1.5f);
         char b[32];
@@ -319,7 +333,7 @@ protected:
         if (kbDown) { keyboard.mouseDrag(x, y); return; }
         if (!dragging) return;
         const float f = (mod & kModifierShift) ? 0.15f : 1.0f;
-        setParamNorm(kCutoff, dCut + (x - dx) / filterR.w * f);
+        setParamNorm(kCutoff, dCut + (x - dx) / (filterR.w - 16) * f);   // the plot is filterR inset 8 px each side
         setParamNorm(kRes, dRes + (dy - y) / filterR.h * f);
         setStatus(paramStatus(kCutoff) + "    " + paramStatus(kRes));
     }
