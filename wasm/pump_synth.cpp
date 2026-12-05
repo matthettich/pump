@@ -1,4 +1,5 @@
-// pump's instruments in WebAssembly: MONO, POLY, COIL, ORBIT, FOLD, GLOSS, TRACT, STRIKE, BOING, X0X, LIFE, FREEZE and WOB behind one C interface, for Thunder Plus's synth engines.
+// pump's instruments in WebAssembly: MONO, POLY, COIL, ORBIT, FOLD, GLOSS, TRACT, STRIKE, BOING, X0X, LIFE, FREEZE, WOB, ACID, KIT,
+// MODAL, PHASE, PRISM, VECTOR, ZIP and BREAK behind one C interface, for Thunder Plus's synth engines.
 //
 // Each Synth<Name> below runs its plugin's own DSP side, plugins/<name>/<Name>Dsp.hpp (the settings from the
 // parameters, the output trim, the engine and the safety limiter: the code the plugin runs, not a copy), on SynthBase,
@@ -11,7 +12,8 @@
 // Build: wasm/build.sh builds this into pump-synth.wasm next to pump.wasm (no threads: -DPUMP_SYNC_KERNELS=1).
 //
 // Interface (all exported, "C"):
-//   psyn_types()                         number of instrument types (13); ids are the Type enum's order: mono, poly, coil, orbit, fold, gloss, tract, strike, boing, x0x, life, freeze, wob
+//   psyn_types()                         number of instrument types (21); ids are the Type enum's order: mono, poly, coil, orbit, fold, gloss, tract, strike, boing, x0x, life, freeze, wob,
+//                                        acid, kit, modal, phase, prism, vector, zip, break
 //   psyn_nparams(type)                   parameter count (parameter i is params()[i] of that plugin)
 //   psyn_stage()                         float[512]: write a new instance's values here before psyn_new (values not
 //                                        written are the parameter's default: psyn_new clears the stage after use)
@@ -25,10 +27,17 @@
 //   psyn_out(ch)                         float[4096] output buffers: 0 = L, 1 = R
 //   psyn_process(h, n)                   n <= 4096 samples into psyn_out(0/1), playing the queued messages
 //   psyn_latency(h)                      the latency the plugin reports (samples): MONO's half-band decimator
-//   psyn_tempo(h, bpm)                   the host's tempo (WOB's synced wobble; 120 until set)
+//   psyn_tempo(h, bpm)                   the host's tempo (WOB's synced wobble, ACID's, ZIP's and BREAK's clocks; 120 until set)
 //   psyn_warm(units)                     makes up to `units` of FREEZE's built-in spectra (see freezewarm); returns how many
 //                                        of the seven are not ready (0: all are)
+//   psyn_warm_type(type, units)          the same for the instruments with sounds of their own to make: FREEZE and ZIP (their spectra:
+//                                        psyn_warm), PRISM (the analysed built-in sources one plays) and BREAK (the breaks one plays), a slice
+//                                        of work a call; returns how many are not ready (0: all are). Other types: 0
 //   psyn_buf(n)                          float[n] to write a sound into (mono), then psyn_file(h, n, sr): FREEZE's File source
+//
+// ACID, KIT, MODAL, PHASE, PRISM, VECTOR, ZIP and BREAK (added for Thunder Plus) are the plugins' own DSP the same way. Left out
+// of the web side on purpose: ACID's and BREAK's step sequencers (their pattern parameters are staged and read as the plugin does,
+// the sequencer is off, the tracker plays them) and the File sources of ZIP, PRISM (A and B) and BREAK (a file reads as no sound).
 #include <limits>
 #include <mutex>
 #if defined(__wasm__) && !defined(__wasm_threads__)
@@ -36,6 +45,11 @@
 // lyrics, set from another thread in the plugin. Nothing here is on another thread: a lock that does nothing.
 namespace std {
 struct mutex { void lock() {} void unlock() {} bool try_lock() { return true; } };
+// likewise no std::thread: FREEZE's, ZIP's, PRISM's and BREAK's background builders (FreezeSources.hpp, PrismSources.hpp, BreakSounds.hpp)
+// are compiled in because their engines' headers include them, but nothing here starts one: the sources are made by
+// freezewarm, prismwarm and breakwarm below, on this thread
+class thread { public: thread() {} template <class F> explicit thread(F&&) {} bool joinable() const { return false; } void join() {} };
+namespace this_thread { template <class D> inline void sleep_for(const D&) {} }
 }
 #endif
 #include "Handles.hpp"
@@ -63,6 +77,21 @@ struct mutex { void lock() {} void unlock() {} bool try_lock() { return true; } 
 #include "../plugins/prism/PrismAudio.hpp"
 #include "../plugins/wob/WobParams.hpp"
 #include "../plugins/wob/WobEngine.hpp"
+#include "../plugins/acid/AcidParams.hpp"
+#include "../plugins/acid/AcidEngine.hpp"
+#include "../plugins/kit/KitParams.hpp"
+#include "../plugins/kit/KitEngine.hpp"
+#include "../plugins/modal/ModalParams.hpp"
+#include "../plugins/modal/ModalEngine.hpp"
+#include "../plugins/phase/PhaseParams.hpp"
+#include "../plugins/phase/PhaseEngine.hpp"
+#include "../plugins/prism/PrismEngine.hpp"
+#include "../plugins/vector/VectorParams.hpp"
+#include "../plugins/vector/VectorEngine.hpp"
+#include "../plugins/zip/ZipParams.hpp"
+#include "../plugins/zip/ZipEngine.hpp"
+#include "../plugins/break/BreakParams.hpp"
+#include "../plugins/break/BreakEngine.hpp"
 #include <algorithm>
 #include <memory>
 
@@ -78,7 +107,7 @@ using pump::ParamSpec;
 constexpr int kMaxBlock = 4096, kStage = 512, kMaxEvents = 512, kChunk = 256;
 
 // (the newer types are kT<Name>: a plugin's own parameter names (FOLD's kFold) must not be hidden by these)
-enum Type : int { kMono = 0, kPoly, kCoil, kOrbit, kTFold, kTGloss, kTTract, kTStrike, kTBoing, kTX0x, kTLife, kTFreeze, kTWob, kNumTypes };
+enum Type : int { kMono = 0, kPoly, kCoil, kOrbit, kTFold, kTGloss, kTTract, kTStrike, kTBoing, kTX0x, kTLife, kTFreeze, kTWob, kTAcid, kTKit, kTModal, kTPhase, kTPrism, kTVector, kTZip, kTBreak, kNumTypes };
 
 inline const std::vector<ParamSpec>& specsOf(int type)
 {
@@ -96,6 +125,14 @@ inline const std::vector<ParamSpec>& specsOf(int type)
     case kTLife: return pump::life::params();
     case kTFreeze: return pump::freeze::params();
     case kTWob: return pump::wob::params();
+    case kTAcid: return pump::acid::params();
+    case kTKit: return pump::kit::params();
+    case kTModal: return pump::modal::params();
+    case kTPhase: return pump::phase::params();
+    case kTPrism: return pump::prism::params();
+    case kTVector: return pump::vector::params();
+    case kTZip: return pump::zip::params();
+    case kTBreak: return pump::brk::params();
     default: return pump::coil::params();
     }
 }
@@ -611,6 +648,364 @@ private:
     pump::Transport tr;
 };
 
+// ---------------------------------------------------------------- ACID (PluginAcid.hpp's sync() and run() body: keep in step).
+// A stopped host that Thunder Plus sets the tempo of; the plugin's step sequencer (SEQ MODE) is left to the host: Thunder Plus
+// holds it Off (the tracker is the sequencer), and a MIDI note plays the voice (overlapping notes slide, a hard note accents).
+class SynthAcid : public SynthBase {
+public:
+    explicit SynthAcid(double rate) : SynthBase(kTAcid, rate) {}
+    void activate() override { sync(); engine.prepare(sr, kMaxBlock); outLimit.prepare(sr); sync(); anyChanged = false; }
+    int latency() const override { return engine.latency(); }
+    void tempo(double bpm) override { if (bpm > 1.0 && bpm < 1000.0) tr.bpm = bpm; }
+    void sync() override
+    {
+        using namespace pump::acid;
+        Settings s;
+        s.model = (int)pv(kModel); s.tune = pv(kTune); s.wave = pv(kWave) * 0.01; s.cutoff = pv(kCutoff); s.res = pv(kRes) * 0.01;
+        s.envMod = pv(kEnvMod) * 0.01; s.decay = pv(kDecay) * 0.001; s.accent = pv(kAccent) * 0.01; s.slide = pv(kSlide) * 0.001;
+        s.drive = pv(kDrive) * 0.01; s.volumeDb = pv(kVolume);
+        s.attack = pv(kAttack) * 0.001; s.sustain = pv(kSustain) * 0.01; s.release = pv(kRelease) * 0.001; s.pw = pv(kPw) * 0.01;
+        s.sub = pv(kSub) * 0.01; s.noise = pv(kNoise) * 0.01; s.detune = pv(kDetune); s.osc2 = pv(kOsc2) * 0.01; s.keyTrack = pv(kKeyTrack) * 0.01;
+        s.accentVel = (int)pv(kAccentVel); s.lfoShape = (int)pv(kLfoShape); s.lfoRate = pv(kLfoRate); s.lfoPitch = pv(kLfoPitch) * 0.01;
+        s.lfoCutoff = pv(kLfoCutoff) * 0.01; s.lfoPw = pv(kLfoPw) * 0.01; s.bendRange = pv(kBendRange); s.slope = (int)pv(kSlope);
+        s.seqMode = (int)pv(kSeqMode); s.rate = (int)pv(kSeqRate); s.swing = pv(kSwing) * 0.01; s.gateLen = pv(kGateLen) * 0.01;
+        s.transpose = (int)pv(kTranspose);
+        s.pattern = patternFrom([this](int i) { return pv((uint32_t)i); });
+        engine.setSettings(s);
+    }
+    void render(float* l, float* r, int n, const pump::synth::Midi* ev, int nev) override
+    {
+        engine.setPreview(false); engine.setTransport(tr); engine.process(l, r, n, ev, nev); outLimit.process(l, r, n); tr.ppq += n * tr.bpm / 60.0 / sr;
+    }
+
+private:
+    pump::acid::Engine engine;
+    pump::SafetyLimiter outLimit;
+    pump::Transport tr;
+};
+
+// ---------------------------------------------------------------- KIT (PluginKit.hpp's sync() and run() body: keep in step).
+// Its eight pads play from MIDI note 48 (Renoise's C-4) up the white keys, and the General MIDI drum notes below them.
+class SynthKit : public SynthBase {
+public:
+    explicit SynthKit(double rate) : SynthBase(kTKit, rate) {}
+    static constexpr float kTrimDb = -3.0f;   // PluginKit::kTrimDb
+    void activate() override { sync(); engine.prepare(sr, kMaxBlock); outLimit.prepare(sr); sync(); anyChanged = false; }
+    void sync() override
+    {
+        using namespace pump::kit;
+        Settings s;
+        for (int p = 0; p < kPads; ++p)
+        {
+            PadSettings& q = s.pad[p];
+            q.model = (int)pv(pp(p, kModel)); q.tune = pv(pp(p, kTune)); q.decay = pv(pp(p, kDecay)) * 0.001; q.pitch = pv(pp(p, kPitch));
+            q.pdecay = pv(pp(p, kPitchDecay)) * 0.001; q.tone = pv(pp(p, kTone)) * 0.01; q.noise = pv(pp(p, kNoise)) * 0.01; q.click = pv(pp(p, kClick)) * 0.01;
+            q.chr = pv(pp(p, kChar)) * 0.01; q.drive = pv(pp(p, kDrive)) * 0.01; q.levelDb = pv(pp(p, kLevel)); q.pan = pv(pp(p, kPan)) * 0.01;
+        }
+        s.kitDrive = pv(kKitDrive) * 0.01; s.velocity = pv(kVelocity) * 0.01; s.humanize = pv(kHumanize) * 0.01; s.volumeDb = pv(kVolume) + kTrimDb;
+        engine.setSettings(s);
+    }
+    void render(float* l, float* r, int n, const pump::synth::Midi* ev, int nev) override { engine.process(l, r, n, ev, nev); outLimit.process(l, r, n); }
+
+private:
+    pump::kit::Engine engine;
+    pump::SafetyLimiter outLimit;
+};
+
+// ---------------------------------------------------------------- MODAL (PluginModal.hpp's sync() and run() body: keep in step)
+class SynthModal : public SynthBase {
+public:
+    explicit SynthModal(double rate) : SynthBase(kTModal, rate) {}
+    static constexpr float kTrimDb = 3.0f;   // PluginModal::kTrimDb
+    void activate() override { sync(); engine.prepare(sr, kMaxBlock); outLimit.prepare(sr); sync(); anyChanged = false; }
+    void sync() override
+    {
+        using namespace pump::modal;
+        Settings s;
+        s.model = (int)pv(kModel); s.modes = (int)pv(kModes); s.material = pv(kMaterial) * 0.01; s.decay = pv(kDecay); s.damp = pv(kDamp);
+        s.bright = pv(kBright) * 0.01; s.stretch = pv(kStretch) * 0.01; s.position = pv(kPosition) * 0.01; s.exciter = (int)pv(kExciter);
+        s.hardness = pv(kHardness) * 0.01; s.noise = pv(kNoise) * 0.01; s.pressure = pv(kPressure) * 0.01; s.vibrato = pv(kVibrato) * 0.01;
+        s.vibRate = pv(kVibRate); s.velocity = pv(kVelocity) * 0.01; s.spread = pv(kSpread) * 0.01; s.voices = (int)pv(kVoices);
+        s.voiceMode = (int)pv(kVoiceMode); s.glide = pv(kGlide); s.octave = (int)pv(kOctave);
+        s.volumeDb = pv(kVolume) + kTrimDb;
+        engine.setSettings(s);
+    }
+    void render(float* l, float* r, int n, const pump::synth::Midi* ev, int nev) override { engine.process(l, r, n, ev, nev); outLimit.process(l, r, n); }
+
+private:
+    pump::modal::Engine engine;
+    pump::SafetyLimiter outLimit;
+};
+
+// ---------------------------------------------------------------- PHASE (PluginPhase.hpp's sync() and run() body: keep in step)
+class SynthPhase : public SynthBase {
+public:
+    explicit SynthPhase(double rate) : SynthBase(kTPhase, rate) {}
+    static constexpr float kTrimDb = -2.5f;   // PluginPhase::kTrimDb
+    void activate() override { sync(); engine.prepare(sr, kMaxBlock); outLimit.prepare(sr); sync(); anyChanged = false; }
+    void sync() override
+    {
+        using namespace pump::phase;
+        Settings s;
+        s.engine = (int)pv(kEngine); s.algo = (int)pv(kAlgo); s.feedback = (int)pv(kFeedback); s.chip = pv(kChip) >= 0.5f;
+        s.tone = pv(kTone) * 0.01; s.lfoRate = pv(kLfoRate); s.lfoAm = pv(kLfoAm) * 0.01; s.lfoPm = pv(kLfoPm) * 0.01;
+        s.wheelVib = pv(kWheelVib) * 0.01; s.voices = (int)pv(kVoices); s.voiceMode = (int)pv(kVoiceMode);
+        s.glide = pv(kGlide); s.bend = pv(kBend); s.transpose = (int)pv(kTranspose); s.volumeDb = pv(kVolume) + kTrimDb;
+        s.pitchEnv = pv(kPitchEnv); s.pitchDecay = pv(kPitchDecay) * 0.001;
+        for (int k = 0; k < kOps; ++k)
+        {
+            OpSettings& o = s.op[k];
+            o.wave = (int)pv(op(k, kOpWave)); o.ratio = (int)pv(op(k, kOpRatio)); o.fine = pv(op(k, kOpFine));
+            o.detune = pv(op(k, kOpDetune)); o.level = pv(op(k, kOpLevel));
+            o.a = pv(op(k, kOpA)) * 0.001; o.d = pv(op(k, kOpD)) * 0.001; o.s = pv(op(k, kOpS)) * 0.01; o.r = pv(op(k, kOpR)) * 0.001;
+            o.vel = pv(op(k, kOpVel)) * 0.01; o.am = pv(op(k, kOpAm)) >= 0.5f; o.fixed = pv(op(k, kOpFixed)) >= 0.5f;
+        }
+        s.pdWave1 = (int)pv(kPdWave1); s.pdWave1b = (int)pv(kPdWave1b); s.pdWave2 = (int)pv(kPdWave2); s.pdWave2b = (int)pv(kPdWave2b);
+        s.pdDcw1 = pv(kPdDcw1) * 0.01; s.pdDcw2 = pv(kPdDcw2) * 0.01; s.pdKey = pv(kPdKey) * 0.01;
+        s.pdA = pv(kPdA) * 0.001; s.pdD = pv(kPdD) * 0.001; s.pdS = pv(kPdS) * 0.01; s.pdR = pv(kPdR) * 0.001;
+        s.pdDetune = pv(kPdDetune); s.pdOctave = (int)pv(kPdOctave); s.pdMod = (int)pv(kPdMod);
+        engine.setSettings(s);
+    }
+    void render(float* l, float* r, int n, const pump::synth::Midi* ev, int nev) override { engine.process(l, r, n, ev, nev); outLimit.process(l, r, n); }
+
+private:
+    pump::phase::Engine engine;
+    pump::SafetyLimiter outLimit;
+};
+
+// ---------------------------------------------------------------- VECTOR (PluginVector.hpp's sync() and run() body: keep in step)
+class SynthVector : public SynthBase {
+public:
+    explicit SynthVector(double rate) : SynthBase(kTVector, rate) {}
+    static constexpr float kTrimDb = 3.0f;   // PluginVector::kTrimDb
+    void activate() override { sync(); engine.prepare(sr, kMaxBlock); outLimit.prepare(sr); sync(); anyChanged = false; }
+    void sync() override
+    {
+        using namespace pump::vector;
+        Settings s;
+        for (int k = 0; k < kSources; ++k)
+        {
+            SrcSettings& q = s.src[(size_t)k];
+            q.type = (int)pv(ps(k, kType)); q.wave = (int)pv(ps(k, kWaveP)); q.tune = (int)pv(ps(k, kTune)); q.fine = pv(ps(k, kFine)); q.level = pv(ps(k, kLevel)) * 0.01;
+        }
+        s.x = pv(kX) * 0.01; s.y = pv(kY) * 0.01; s.vecAmt = pv(kVecAmt) * 0.01; s.vecTime = pv(kVecTime) * 0.001; s.vecLoop = (int)pv(kVecLoopP);
+        for (int k = 0; k < 4; ++k) { s.px[k] = pv(kP1x + 2 * k) * 0.01; s.py[k] = pv(kP1y + 2 * k) * 0.01; }
+        s.seqRate = pv(kSeqRate) * 0.001; s.seqSteps = (int)pv(kSeqSteps); s.seqStride = (int)pv(kSeqStride); s.seqXfade = pv(kSeqXfade) * 0.01;
+        s.seqLoop = (int)pv(kSeqLoopP); s.seqTranspose = (int)pv(kSeqTranspose);
+        s.scanTension = pv(kScanTension) * 0.01; s.scanDamp = pv(kScanDamp) * 0.01; s.scanCentre = pv(kScanCentre) * 0.01; s.scanHammer = pv(kScanHammer) * 0.01; s.scanSpeed = pv(kScanSpeed) * 0.01;
+        s.cutoff = pv(kCutoff); s.reso = pv(kReso) * 0.01; s.envCut = pv(kEnvCut) * 0.01; s.keytrack = pv(kKeytrack) * 0.01;
+        s.fA = pv(kFA) * 0.001; s.fD = pv(kFD) * 0.001; s.fS = pv(kFS) * 0.01; s.fR = pv(kFR) * 0.001;
+        s.attack = pv(kAttack) * 0.001; s.decay = pv(kDecay) * 0.001; s.sustain = pv(kSustain) * 0.01; s.release = pv(kRelease) * 0.001;
+        s.lfoRate = pv(kLfoRate); s.lfoPitch = pv(kLfoPitch) * 0.01; s.lfoX = pv(kLfoX) * 0.01; s.lfoY = pv(kLfoY) * 0.01; s.lfoCut = pv(kLfoCut) * 0.01;
+        s.velocity = pv(kVelocity) * 0.01; s.spread = pv(kSpread) * 0.01; s.voices = (int)pv(kVoices); s.voiceMode = (int)pv(kVoiceMode);
+        s.glide = pv(kGlide); s.octave = (int)pv(kOctave);
+        s.volumeDb = pv(kVolume) + kTrimDb;
+        engine.setSettings(s);
+    }
+    void render(float* l, float* r, int n, const pump::synth::Midi* ev, int nev) override { engine.process(l, r, n, ev, nev); outLimit.process(l, r, n); }
+
+private:
+    pump::vector::Engine engine;
+    pump::SafetyLimiter outLimit;
+};
+
+// ---------------------------------------------------------------- PRISM's built-in sources, analysed (the audio is
+// freezewarm's: PrismAudio.hpp's jobs). As FREEZE's spectra, no threads: psyn_warm_type(PRISM, units) does a bounded slice
+// (of the sources the PRISMs play), a note on a source that is not ready yet finishes that one source there and
+// then. The analysis of one source is one step (a few ms). Single-threaded.
+namespace prismwarm {
+constexpr int kIds = pump::prism::kNumSources;   // 1..7 are built in (0 is File A)
+struct Slot { std::unique_ptr<pump::prism::detail::BuiltinJob> audio; std::unique_ptr<pump::prism::AnalysisJob> an; std::shared_ptr<pump::prism::Analysis> done; };
+inline Slot* slots() { static Slot s[kIds]; return s; }
+inline unsigned& wanted() { static unsigned w = 0; return w; }   // bit id: a PRISM plays this source (asked for by its settings)
+inline bool valid(int id) { return id >= 1 && id < kIds; }
+inline void want(int id) { if (valid(id)) wanted() |= 1u << id; }
+// up to `units` of source `id`'s work (a unit: one 256-sample engine block, or one frame's FFT or harmonics); returns the units used
+inline int stepOne(int id, int units)
+{
+    Slot& z = slots()[id];
+    int used = 0;
+    if (z.done || units <= 0) return 0;
+    if (!z.an)
+    {
+        if (!z.audio) z.audio = pump::prism::detail::builtinJob(id, 48000.0);
+        const int before = z.audio->unitsLeft();
+        const bool fin = z.audio->step(units);
+        used += std::max(1, before - z.audio->unitsLeft());
+        if (!fin) return used;
+        z.an = std::make_unique<pump::prism::AnalysisJob>(z.audio->take(), 48000.0, pump::prism::kSourceNames[id]);
+        z.audio.reset();
+        return std::max(used, units);   // the analysis's set-up counts as the rest of this call
+    }
+    const int before = z.an->unitsLeft();
+    if (z.an->step(units - used)) { z.done = z.an->take(); z.an.reset(); }
+    used += std::max(1, before - (z.an ? z.an->unitsLeft() : 0));
+    return used;
+}
+inline const pump::prism::Analysis* get(int id)   // finishes `id` now if it is not ready
+{
+    if (!valid(id)) return nullptr;
+    while (!slots()[id].done) stepOne(id, 1 << 20);
+    return slots()[id].done.get();
+}
+inline const pump::prism::Analysis* ready(int id) { return valid(id) ? slots()[id].done.get() : nullptr; }
+inline int left() { int n = 0; for (int id = 1; id < kIds; ++id) if ((wanted() >> id & 1u) && !slots()[id].done) ++n; return n; }
+// only the sources a PRISM plays are made (a PRISM on another source asks for that one later)
+inline int warm(int units)
+{
+    for (int id = 1; id < kIds && units > 0; ++id) if (wanted() >> id & 1u) units -= stepOne(id, units);
+    return left();
+}
+} // namespace prismwarm
+
+// ---------------------------------------------------------------- PRISM (PluginPrism.hpp's sync() and run() body: keep in step).
+// SOURCE A / B are the built-in sounds; a File (A 0, B 1) reads as nothing, as a PRISM with no file loaded does.
+class SynthPrism : public SynthBase {
+public:
+    explicit SynthPrism(double rate) : SynthBase(kTPrism, rate) {}
+    static constexpr float kTrimDb = -4.0f;   // PluginPrism::kTrimDb
+    void activate() override { sync(); engine.prepare(sr, kMaxBlock); outLimit.prepare(sr); sync(); anyChanged = false; }
+    void sync() override
+    {
+        using namespace pump::prism;
+        Settings s;
+        s.morph = pv(kMorph) * 0.01; s.mode = (int)pv(kMode); s.speed = pv(kSpeed) * 0.01; s.start = pv(kStart) * 0.01; s.end = pv(kEnd) * 0.01;
+        s.scan = pv(kScan) * 0.01; s.follow = pv(kFollow) * 0.01; s.partials = (int)pv(kPartials); s.tilt = pv(kTilt) * 0.01; s.oddEven = pv(kOddEven) * 0.01;
+        s.inharm = pv(kInharm) * 0.01; s.own = pv(kTrue) * 0.01; s.formant = pv(kFormant) * 0.01; s.blur = pv(kBlur) * 0.01; s.noise = pv(kNoise) * 0.01;
+        s.width = pv(kWidth) * 0.01; s.attack = pv(kAttack) * 0.001; s.decay = pv(kDecay) * 0.001; s.sustain = pv(kSustain) * 0.01; s.release = pv(kRelease) * 0.001;
+        s.velocity = pv(kVelocity) * 0.01; s.voices = (int)pv(kVoices); s.voiceMode = (int)pv(kVoiceMode); s.glide = pv(kGlide); s.octave = (int)pv(kOctave);
+        s.volumeDb = pv(kVolume) + kTrimDb;
+        engine.setSettings(s);
+        a = (int)pv(kSourceA); b = (int)pv(kSourceB);
+        prismwarm::want(a); prismwarm::want(b - 1);   // made by psyn_warm_type
+    }
+    void render(float* l, float* r, int n, const pump::synth::Midi* ev, int nev) override
+    {
+        // a built-in source is finished here only when it is about to be heard (a note on in this block, or voices still sounding);
+        // a silent block leaves it to psyn_warm_type, so a PRISM that only exists costs nothing on the audio thread
+        bool need = engine.voicesNow() > 0;
+        for (int i = 0; i < nev && !need; ++i) need = (ev[i].status & 0xF0) == 0x90 && ev[i].d2 > 0;
+        const pump::prism::Analysis* A = a == 0 ? nullptr : need ? prismwarm::get(a) : prismwarm::ready(a);
+        const pump::prism::Analysis* B = b < 2 ? nullptr : need ? prismwarm::get(b - 1) : prismwarm::ready(b - 1);
+        engine.setSources(A, B);
+        engine.process(l, r, n, ev, nev); outLimit.process(l, r, n);
+    }
+
+private:
+    int a = 1, b = 0;
+    pump::prism::Engine engine;
+    pump::SafetyLimiter outLimit;
+};
+
+// ---------------------------------------------------------------- ZIP (PluginZip.hpp's sync() and run() body: keep in step).
+// Its built-in sources are FREEZE's spectra (freezewarm); SOURCE 0 (File) reads as nothing.
+class SynthZip : public SynthBase {
+public:
+    explicit SynthZip(double rate) : SynthBase(kTZip, rate) {}
+    static constexpr float kTrimDb = -8.0f;   // PluginZip::kTrimDb
+    void activate() override { sync(); engine.prepare(sr, kMaxBlock); outLimit.prepare(sr); sync(); anyChanged = false; }
+    void tempo(double bpm) override { if (bpm > 1.0 && bpm < 1000.0) tr.bpm = bpm; }
+    void sync() override
+    {
+        engine.setSettings(pump::zip::makeSettings([this](int i) { return pv((uint32_t)i); }, kTrimDb));
+        src = (int)pv(pump::zip::kSource);
+        if (freezewarm::valid(src)) freezewarm::wanted() = src;   // warmed first
+    }
+    void render(float* l, float* r, int n, const pump::synth::Midi* ev, int nev) override
+    {
+        bool need = engine.voicesNow() > 0;
+        for (int i = 0; i < nev && !need; ++i) need = (ev[i].status & 0xF0) == 0x90 && ev[i].d2 > 0;
+        engine.setSource(src == 0 ? nullptr : need ? freezewarm::get(src) : freezewarm::ready(src));
+        engine.setTransport(tr);
+        engine.process(l, r, n, ev, nev); outLimit.process(l, r, n);
+        tr.ppq += n * tr.bpm / 60.0 / sr;
+    }
+
+private:
+    int src = 6;
+    pump::zip::Engine engine;
+    pump::SafetyLimiter outLimit;
+    pump::Transport tr;
+};
+
+// ---------------------------------------------------------------- BREAK's built-in breaks (BreakSounds.hpp's renderBreak,
+// at its own 44.1 kHz), the ones a BREAK plays, a slice of work at a time (BreakJob: a unit is a hit, or 4096 samples of the room
+// and the tape). No threads: psyn_warm_type(BREAK, units) does a bounded slice; a note on a break that is not ready yet
+// makes that one there and then.
+namespace breakwarm {
+constexpr int kIds = pump::brk::kNumBreaks;
+struct Slot { std::unique_ptr<pump::brk::BreakJob> job; std::shared_ptr<pump::brk::Source> done; };
+inline Slot* slots() { static Slot s[kIds]; return s; }
+inline unsigned& wanted() { static unsigned w = 0; return w; }   // bit id: a BREAK plays this break
+inline bool valid(int id) { return id >= 0 && id < kIds; }
+inline void want(int id) { if (valid(id)) wanted() |= 1u << id; }
+inline int stepOne(int id, int units)
+{
+    Slot& z = slots()[id];
+    if (z.done || units <= 0) return 0;
+    if (!z.job) z.job = std::make_unique<pump::brk::BreakJob>(id);
+    const int before = z.job->unitsLeft();
+    const bool fin = z.job->step(units);
+    const int used = std::max(1, before - z.job->unitsLeft());
+    if (fin) { z.done = z.job->take(); z.job.reset(); }
+    return used;
+}
+inline const pump::brk::Source* get(int id)   // finishes `id` now if it is not ready
+{
+    if (!valid(id)) return nullptr;
+    while (!slots()[id].done) stepOne(id, 1 << 20);
+    return slots()[id].done.get();
+}
+inline const pump::brk::Source* ready(int id) { return valid(id) ? slots()[id].done.get() : nullptr; }
+inline int left() { int n = 0; for (int id = 0; id < kIds; ++id) if ((wanted() >> id & 1u) && !slots()[id].done) ++n; return n; }
+// only the breaks a BREAK plays are made
+inline int warm(int units)
+{
+    for (int id = 0; id < kIds && units > 0; ++id) if (wanted() >> id & 1u) units -= stepOne(id, units);
+    return left();
+}
+} // namespace breakwarm
+
+// ---------------------------------------------------------------- BREAK (PluginBreak.hpp's sync() and run() body: keep in step).
+// The slices play from MIDI note 48 (Renoise's C-4) up the white keys, the effects while the white keys up from note 24 are
+// held; the step sequencer (SEQ MODE Song / Free) is left to the host, Thunder Plus holds it Off. The tempo is the host's.
+class SynthBreak : public SynthBase {
+public:
+    explicit SynthBreak(double rate) : SynthBase(kTBreak, rate) {}
+    static constexpr float kTrimDb = -4.0f;   // PluginBreak::kTrimDb
+    void activate() override { sync(); engine.prepare(sr, kMaxBlock); outLimit.prepare(sr); sync(); anyChanged = false; }
+    void tempo(double bpm) override { if (bpm > 1.0 && bpm < 1000.0) tr.bpm = bpm; }
+    void sync() override
+    {
+        using namespace pump::brk;
+        Settings s;
+        s.fit = pv(kFit) >= 0.5f; s.fileBars = (int)pv(kFileBars); s.transpose = pv(kTranspose); s.tone = pv(kTone) * 0.01; s.drive = pv(kDrive) * 0.01;
+        s.volumeDb = pv(kVolume) + kTrimDb; s.seqMode = (int)pv(kSeqMode); s.length = (int)pv(kSeqLength); s.rate = (int)pv(kSeqRate); s.swing = pv(kSwing) * 0.01;
+        for (int k = 0; k < kFx; ++k) { s.fxAmount[k] = pv((uint32_t)(kFxAmount1 + k)) * 0.01; s.fxHold[k] = pv((uint32_t)(kFxHold1 + k)) >= 0.5f; }
+        s.pattern = patternFrom([this](int i) { return pv((uint32_t)i); });
+        engine.setSettings(s);
+        src = (int)pv(kSource);
+        breakwarm::want(src);   // made by psyn_warm_type
+    }
+    void render(float* l, float* r, int n, const pump::synth::Midi* ev, int nev) override
+    {
+        engine.setPreview(false);
+        // the break is made when a slice is about to play (a note on in this block) or one is sounding; a silent block leaves it to psyn_warm_type
+        bool need = false;
+        for (int i = 0; i < nev && !need; ++i) need = (ev[i].status & 0xF0) == 0x90 && ev[i].d2 > 0;
+        engine.setSource(src == pump::brk::kSourceFile ? nullptr : (need || engine.playPos() >= 0.0f) ? breakwarm::get(src) : breakwarm::ready(src));
+        engine.setTransport(tr);
+        engine.process(l, r, n, ev, nev); outLimit.process(l, r, n);
+        tr.ppq += n * tr.bpm / 60.0 / sr;
+    }
+
+private:
+    int src = 0;
+    pump::brk::Engine engine;
+    pump::SafetyLimiter outLimit;
+    pump::Transport tr;
+};
+
 inline SynthBase* make(int type, double sr)
 {
     switch (type)
@@ -628,6 +1023,14 @@ inline SynthBase* make(int type, double sr)
     case kTLife: return new SynthLife(sr);
     case kTFreeze: return new SynthFreeze(sr);
     case kTWob: return new SynthWob(sr);
+    case kTAcid: return new SynthAcid(sr);
+    case kTKit: return new SynthKit(sr);
+    case kTModal: return new SynthModal(sr);
+    case kTPhase: return new SynthPhase(sr);
+    case kTPrism: return new SynthPrism(sr);
+    case kTVector: return new SynthVector(sr);
+    case kTZip: return new SynthZip(sr);
+    case kTBreak: return new SynthBreak(sr);
     default: return nullptr;
     }
 }
@@ -672,6 +1075,7 @@ PUMP_API void psyn_process(int h, int n)
 PUMP_API int psyn_latency(int h) { SynthBase* s = at(h); return s ? s->latency() : 0; }
 PUMP_API void psyn_tempo(int h, double bpm) { if (SynthBase* s = at(h)) s->tempo(bpm); }
 namespace pumpsynth { std::vector<float> fileBuf; }
-PUMP_API int psyn_warm(int units) { return freezewarm::warm(units); }   // FREEZE's built-in spectra, a slice at a time (above): sources still to make
+PUMP_API int psyn_warm(int units) { return freezewarm::warm(units); }
+PUMP_API int psyn_warm_type(int type, int units) { return type == kTFreeze || type == kTZip ? freezewarm::warm(units) : type == kTPrism ? prismwarm::warm(units) : type == kTBreak ? breakwarm::warm(units) : 0; }   // the sources still to make (see the interface above)
 PUMP_API float* psyn_buf(int n) { if (n < 1 || n > 192000 * 40) return nullptr; pumpsynth::fileBuf.assign((size_t)n, 0.0f); return pumpsynth::fileBuf.data(); }
 PUMP_API void psyn_file(int h, int n, double sr) { if (SynthBase* s = at(h)) s->file(n > 0 && n <= (int)pumpsynth::fileBuf.size() ? pumpsynth::fileBuf.data() : nullptr, n, sr, "File"); }

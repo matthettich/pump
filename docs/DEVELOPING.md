@@ -67,7 +67,7 @@ tests/wasm_wrapper.cpp   the WebAssembly wrapper built natively (every effect th
 wasm/                    the nine mastering engines for Thunder Plus (see "WebAssembly" below; the creative effects
                          aren't in it yet)
   pump_wasm.cpp          one C interface over the engines; Host<Name> = each Plugin<Name>.hpp's DSP side without DPF
-  pump_synth.cpp         the same for the instruments MONO, POLY and COIL (MIDI in, audio out): Thunder Plus's synth engines
+  pump_synth.cpp         the same for the 21 instruments MONO to BREAK (MIDI in, audio out): Thunder Plus's synth engines
   pump_meta.cpp          writes the parameter tables and factory presets as JSON (from the Params.hpp tables; `synth`:
                          the instruments')
   build.sh               pump.wasm + pump-meta.js, pump-synth.wasm + pump-synth-meta.js (wasi-sdk 25)
@@ -181,7 +181,8 @@ the list is at the top of the file). Each `Host<Name>` there runs the plugin's o
 a change to the web build too: rebuild `pump.wasm` and vendor it into Thunder Plus. `Plugin<Name>.hpp` keeps only what
 DPF needs (label, description, audio ports). `make tests` runs `tests/parity.cpp`, which checks every effect's web
 build against its plugin, sample for sample, over every factory preset. The instruments in `wasm/pump_synth.cpp` (MONO, POLY,
-COIL) work the same way (`plugins/<name>/<Name>Dsp.hpp`, checked by `tests/parity_synth.cpp`).
+COIL, and the 18 after them) work the same way (`plugins/<name>/<Name>Dsp.hpp` or the `Synth<Name>`'s copy of the plugin's `sync()`,
+checked by `tests/parity_synth.cpp`).
 Handles from `pump_new` / `psyn_new` are opaque (slot and generation, wasm/Handles.hpp): JavaScript must not treat
 them as small array indices, and a handle used after `pump_free` is ignored. Staged values that aren't written before
 `pump_new` take the parameter's default.
@@ -197,14 +198,19 @@ Thunder Plus vendors `pump.wasm` and `pump-meta.js` in its `pump/` folder (bump 
 `docs/PUMP-FX.md` describes how it uses them. `pump-meta.js` is generated from the Params.hpp tables, so its parameter
 ranges and factory presets always match the plugins.
 
-**The instruments** (`wasm/pump_synth.cpp`, built into `pump-synth.wasm` with `pump-synth-meta.js`): MONO, POLY and
-COIL behind `psyn_new(type, sr)`, `psyn_values` / `psyn_commit`, `psyn_midi(h, frame, status, d1, d2)` (queued for the
+**The instruments** (`wasm/pump_synth.cpp`, built into `pump-synth.wasm` with `pump-synth-meta.js`): the 21 (MONO, POLY, COIL,
+ORBIT, FOLD, GLOSS, TRACT, STRIKE, BOING, X0X, LIFE, FREEZE, WOB, ACID, KIT, MODAL, PHASE, PRISM, VECTOR, ZIP, BREAK) behind `psyn_new(type, sr)`, `psyn_values` / `psyn_commit`, `psyn_midi(h, frame, status, d1, d2)` (queued for the
 next call, at that sample) and `psyn_process(h, n)` into `psyn_out(0/1)`; `psyn_latency` is MONO's oversampler. Each
 `Synth<Name>` is its `Plugin<Name>.hpp` without DPF: the same `sync()` from the values to the engine's `Settings` and
 the same 256-sample chunks with the MIDI in each (no on-screen keyboard, no COIL KICK key). **When a `Plugin<Name>.hpp`'s
 `sync()` or `run()` changes, change its `Synth<Name>` the same way.** Thunder Plus vendors both files in `pump/synth/`
 (`pump-synth-engine.js` there renders a pad's note with them); to add an instrument, add a `Synth<Name>`, its `Type`, a
-`dump()` line in `pump_meta.cpp`'s `synth` mode, and its entry in that glue file.
+`dump()` line in `pump_meta.cpp`'s `synth` mode, and its entry in that glue file. ACID's and BREAK's step sequencers are
+not ported (the tracker is the sequencer: Thunder Plus holds SEQ MODE off) and neither are the File sources of ZIP, PRISM and BREAK.
+An instrument with sounds of its own to make (FREEZE and ZIP's spectra, PRISM's analysed sources, BREAK's breaks) makes them
+without threads, a slice at a time: `psyn_warm` / `psyn_warm_type(type, units)`; a note on a source that is not ready finishes
+that one source there and then. `BreakJob` (BreakSounds.hpp) and `AnalysisJob` (PrismAnalysis.hpp) are the plugins' own
+`renderBreak` and `analyse` as steppable jobs: the same arithmetic in the same order, so the plugins sound as before.
 
 An AudioWorklet has no threads, so the wasm build sets **`PUMP_SYNC_KERNELS=1`** (`common/dsp/Util.hpp`): the kernels
 the plugins design on a worker thread are designed on the calling thread instead, at the point the worker would have

@@ -18,6 +18,7 @@ public:
     PluginBreak() : PumpPlugin(params().data(), kNumParams, &presets(), 1)
     {
         Breaks::get().retain();
+        if (pump::testEnv("PUMP_WAIT_SOURCES")) Breaks::get().renderAllNow();   // the web build's parity test (wasm/pump_synth.cpp): the breaks are there from the first note
         sync();
         engine.prepare(getSampleRate(), (int)getBufferSize()); outLimit.prepare(getSampleRate());
         if (pump::testEnv("PUMP_TEST_NOTES")) preview.store(true);   // headless screenshots: the pattern runs from the start
