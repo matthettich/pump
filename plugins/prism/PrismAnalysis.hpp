@@ -33,37 +33,56 @@ struct Analysis {
     float maxAmp = 1e-6f;
 };
 
-inline std::shared_ptr<Analysis> analyse(const std::vector<float>& x, double sr, const std::string& name)
-{
-    auto A = std::make_shared<Analysis>();
-    A->name = name; A->sr = sr;
-    const int N = sr > 60000.0 ? 8192 : 4096, hop = N / 16;
-    A->hopS = hop / sr;
-    const int n = (int)x.size();
-    A->seconds = n / sr;
-    A->frames = std::max(1, (n + hop - 1) / hop);
-    const int F = A->frames;
-    A->amp.assign((size_t)F * kK, 0.0f); A->ratio.assign((size_t)F * kK, 1.0f);
-    A->f0.assign((size_t)F, 0.0f); A->noise.assign((size_t)F * kBands, 0.0f); A->energy.assign((size_t)F, 0.0f);
-    // the overview
-    A->overview.assign(1024, 0.0f);
-    for (int i = 0; i < n; ++i) { float& o = A->overview[(size_t)std::min(1023, (int)((int64_t)i * 1024 / std::max(1, n)))]; o = std::max(o, std::fabs(x[(size_t)i])); }
-
-    RealFFT fft(N);
-    AlignedBuffer in((size_t)N), out((size_t)N);
-    std::vector<float> win((size_t)N), mag((size_t)N / 2 + 1);
-    double wsum = 0.0;
-    for (int i = 0; i < N; ++i)
+// The analysis a step at a time (AnalysisJob: a host without threads, the web build's audio thread: wasm/pump_synth.cpp, a
+// unit is one frame's FFT or one frame's harmonics) or all at once (analyse): the same arithmetic in the same order either way.
+class AnalysisJob {
+public:
+    AnalysisJob(std::vector<float> samples, double rate, const std::string& name)
+        : x(std::move(samples)), sr(rate), N(rate > 60000.0 ? 8192 : 4096), hop(N / 16), fft(N), in((size_t)N), out((size_t)N)
     {
-        const double t = kTwoPi * i / N;
-        win[(size_t)i] = (float)(0.35875 - 0.48829 * std::cos(t) + 0.14128 * std::cos(2 * t) - 0.01168 * std::cos(3 * t));
-        wsum += win[(size_t)i];
+        A = std::make_shared<Analysis>();
+        A->name = name; A->sr = sr;
+        A->hopS = hop / sr;
+        n = (int)x.size();
+        A->seconds = n / sr;
+        A->frames = std::max(1, (n + hop - 1) / hop);
+        F = A->frames;
+        A->amp.assign((size_t)F * kK, 0.0f); A->ratio.assign((size_t)F * kK, 1.0f);
+        A->f0.assign((size_t)F, 0.0f); A->noise.assign((size_t)F * kBands, 0.0f); A->energy.assign((size_t)F, 0.0f);
+        // the overview
+        A->overview.assign(1024, 0.0f);
+        for (int i = 0; i < n; ++i) { float& o = A->overview[(size_t)std::min(1023, (int)((int64_t)i * 1024 / std::max(1, n)))]; o = std::max(o, std::fabs(x[(size_t)i])); }
+
+        win.resize((size_t)N); mag.resize((size_t)N / 2 + 1);
+        double wsum = 0.0;
+        for (int i = 0; i < N; ++i)
+        {
+            const double t = kTwoPi * i / N;
+            win[(size_t)i] = (float)(0.35875 - 0.48829 * std::cos(t) + 0.14128 * std::cos(2 * t) - 0.01168 * std::cos(3 * t));
+            wsum += win[(size_t)i];
+        }
+        magScale = 2.0 / wsum; binHz = sr / N;
+        rawF0.assign((size_t)F, 0.0f); frameLv.assign((size_t)F, 0.0f);
+        mags.resize((size_t)F);
     }
-    const double magScale = 2.0 / wsum, binHz = sr / N;
-    std::vector<float> rawF0((size_t)F, 0.0f), frameLv((size_t)F, 0.0f);
-    std::vector<std::vector<float>> mags((size_t)F);
+    // up to `units` of work; true when it is all done
+    bool step(int units)
+    {
+        while (units-- > 0 && stage < 4)
+        {
+            if (stage == 0) { pass1(f); if (++f >= F) { stage = 1; f = 0; } }
+            else if (stage == 1) { smooth(); stage = 2; f = 0; }
+            else if (stage == 2) { pass2(f); if (++f >= F) stage = 3; }
+            else { finish(); stage = 4; }
+        }
+        return stage >= 4;
+    }
+    int unitsLeft() const { return stage == 0 ? (F - f) * 2 + 2 : stage == 1 ? F + 2 : stage == 2 ? F - f + 1 : stage == 3 ? 1 : 0; }
+    std::shared_ptr<Analysis> take() { mags.clear(); mags.shrink_to_fit(); return std::move(A); }
+
+private:
     // pass 1: spectra and a pitch per frame
-    for (int f = 0; f < F; ++f)
+    void pass1(int f)
     {
         const int c = f * hop - N / 2;
         double e = 0.0;
@@ -99,19 +118,22 @@ inline std::shared_ptr<Analysis> analyse(const std::vector<float>& x, double sr,
         rawF0[(size_t)f] = (float)bf;
     }
     // smooth the pitch track (a 7-frame median), and quiet frames take the overall pitch
-    std::vector<float> sorted;
-    for (int f = 0; f < F; ++f) if (frameLv[(size_t)f] > 1e-4f) sorted.push_back(rawF0[(size_t)f]);
-    std::sort(sorted.begin(), sorted.end());
-    A->f0med = sorted.empty() ? 220.0 : sorted[sorted.size() / 2];
-    for (int f = 0; f < F; ++f)
+    void smooth()
     {
-        float w[7]; int c = 0;
-        for (int d = -3; d <= 3; ++d) { const int g = clampv(f + d, 0, F - 1); w[c++] = frameLv[(size_t)g] > 1e-4f ? rawF0[(size_t)g] : (float)A->f0med; }
-        std::sort(w, w + 7);
-        A->f0[(size_t)f] = w[3];
+        std::vector<float> sorted;
+        for (int f = 0; f < F; ++f) if (frameLv[(size_t)f] > 1e-4f) sorted.push_back(rawF0[(size_t)f]);
+        std::sort(sorted.begin(), sorted.end());
+        A->f0med = sorted.empty() ? 220.0 : sorted[sorted.size() / 2];
+        for (int f = 0; f < F; ++f)
+        {
+            float w[7]; int c = 0;
+            for (int d = -3; d <= 3; ++d) { const int g = clampv(f + d, 0, F - 1); w[c++] = frameLv[(size_t)g] > 1e-4f ? rawF0[(size_t)g] : (float)A->f0med; }
+            std::sort(w, w + 7);
+            A->f0[(size_t)f] = w[3];
+        }
     }
     // pass 2: the harmonics and the noise
-    for (int f = 0; f < F; ++f)
+    void pass2(int f)
     {
         const auto& m = mags[(size_t)f];
         const double f0 = A->f0[(size_t)f];
@@ -158,13 +180,30 @@ inline std::shared_ptr<Analysis> analyse(const std::vector<float>& x, double sr,
             A->noise[(size_t)f * kBands + b] = c > 0 ? (float)std::sqrt(e / c * (hi - lo) / (N * 0.5) * 1.5) : 0.0f;
         }
     }
-    // the overall pitch, from the refined track
+    void finish()
     {
+        // the overall pitch, from the refined track
         std::vector<float> v;
         for (int f = 0; f < F; ++f) if (frameLv[(size_t)f] > 1e-4f) v.push_back(A->f0[(size_t)f]);
         if (!v.empty()) { std::sort(v.begin(), v.end()); A->f0med = v[v.size() / 2]; }
     }
-    return A;
+    std::vector<float> x;
+    double sr;
+    int N, hop;
+    RealFFT fft;
+    AlignedBuffer in, out;
+    std::shared_ptr<Analysis> A;
+    int n = 0, F = 0, f = 0, stage = 0;
+    std::vector<float> win, mag, rawF0, frameLv;
+    double magScale = 1.0, binHz = 1.0;
+    std::vector<std::vector<float>> mags;
+};
+
+inline std::shared_ptr<Analysis> analyse(const std::vector<float>& x, double sr, const std::string& name)
+{
+    AnalysisJob j(x, sr, name);
+    while (!j.step(1 << 20)) {}
+    return j.take();
 }
 
 }} // namespace pump::prism

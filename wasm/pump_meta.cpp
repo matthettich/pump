@@ -49,6 +49,14 @@
 #include "../plugins/life/LifeParams.hpp"
 #include "../plugins/freeze/FreezeParams.hpp"
 #include "../plugins/wob/WobParams.hpp"
+#include "../plugins/acid/AcidParams.hpp"
+#include "../plugins/kit/KitParams.hpp"
+#include "../plugins/modal/ModalParams.hpp"
+#include "../plugins/phase/PhaseParams.hpp"
+#include "../plugins/prism/PrismParams.hpp"
+#include "../plugins/vector/VectorParams.hpp"
+#include "../plugins/zip/ZipParams.hpp"
+#include "../plugins/break/BreakParams.hpp"
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -125,7 +133,7 @@ int main(int argc, char** argv)
 {
     if (argc > 1 && std::strcmp(argv[1], "synth") == 0)
     {
-        std::printf("{\"version\":1,\"types\":[\"mono\",\"poly\",\"coil\",\"orbit\",\"fold\",\"gloss\",\"tract\",\"strike\",\"boing\",\"x0x\",\"life\",\"freeze\",\"wob\"],\"synth\":{\n");
+        std::printf("{\"version\":1,\"types\":[\"mono\",\"poly\",\"coil\",\"orbit\",\"fold\",\"gloss\",\"tract\",\"strike\",\"boing\",\"x0x\",\"life\",\"freeze\",\"wob\",\"acid\",\"kit\",\"modal\",\"phase\",\"prism\",\"vector\",\"zip\",\"break\"],\"synth\":{\n");
         dump("mono", "MONO", "Analog Mono Synth", mono::params(), mono::presets(), false);
         dump("poly", "POLY", "Vintage Poly Synth", poly::params(), poly::presets(), false);
         dump("coil", "COIL", "Spring Synth", coil::params(), coil::presets(), false);
@@ -138,7 +146,15 @@ int main(int argc, char** argv)
         dump("x0x", "X0X", "Rhythm Machine", x0x::params(), x0x::presets(), false);
         dump("life", "LIFE", "Groovebox", life::params(), life::presets(), false);
         dump("freeze", "FREEZE", "Spectral Synth", freeze::params(), freeze::presets(), false);
-        dump("wob", "WOB", "Additive Bass", wob::params(), wob::presets(), true);
+        dump("wob", "WOB", "Additive Bass", wob::params(), wob::presets(), false);
+        dump("acid", "ACID", "Acid Bass Synth", acid::params(), acid::presets(), false);
+        dump("kit", "KIT", "Drum Synth", kit::params(), kit::presets(), false);
+        dump("modal", "MODAL", "Physical Synth", modal::params(), modal::presets(), false);
+        dump("phase", "PHASE", "FM Synth", phase::params(), phase::presets(), false);
+        dump("prism", "PRISM", "Resynthesis Synth", prism::params(), prism::presets(), false);
+        dump("vector", "VECTOR", "Vector Synth", vector::params(), vector::presets(), false);
+        dump("zip", "ZIP", "Zipper Synth", zip::params(), zip::presets(), false);
+        dump("break", "BREAK", "Break Chopper", brk::params(), brk::presets(), true);
         std::printf("}}\n");
         return 0;
     }

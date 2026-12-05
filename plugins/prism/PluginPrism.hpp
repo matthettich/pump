@@ -19,6 +19,7 @@ public:
     PluginPrism() : PumpPlugin(params().data(), kNumParams, &presets(), 2)
     {
         Builtins::get().retain();
+        if (pump::testEnv("PUMP_WAIT_SOURCES")) { Builtins::get().start(); Builtins::get().waitReady(); }   // the web build's parity test (wasm/pump_synth.cpp): the sounds are there from the first note
         sync();
         engine.prepare(getSampleRate(), (int)getBufferSize()); outLimit.prepare(getSampleRate());
         if (const char* n = pump::testEnv("PUMP_TEST_NOTES")) testNotes = n;

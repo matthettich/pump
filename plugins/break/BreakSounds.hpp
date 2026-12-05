@@ -177,91 +177,133 @@ struct Room {
 
 } // namespace kitsynth
 
-// Render built-in break `i` at `sr`: one bar, looping.
+// Render built-in break `i` at `sr`: one bar, looping. BreakJob makes it a step at a time (a host without threads, the web
+// build's audio thread: wasm/pump_synth.cpp), renderBreak all at once; the same arithmetic in the same order either way.
+class BreakJob {
+public:
+    explicit BreakJob(int i, double rate = 44100.0) : sr(rate), b(kBreaks[clampv(i, 0, kNumBreaks - 1)]), rng((uint32_t)(0xB4EAu + 131u * (uint32_t)i))
+    {
+        using namespace kitsynth;
+        src = std::make_shared<Source>();
+        src->sr = sr; src->bpm = b.bpm; src->bars = 1; src->name = b.name;
+        const double bar = 240.0 / b.bpm, six = bar / 16.0;
+        barN = (size_t)std::lround(bar * sr);
+        L.assign(barN * 3 + (size_t)(sr * 2), 0.0f); R.assign(L.size(), 0.0f);
+        // the score, three times over (the second bar is kept), each bar played the same way: swing pushes the off
+        // sixteenths, the drummer drifts
+        for (int rep = 0; rep < 3; ++rep)
+        {
+            fx::Rng feel((uint32_t)(0x5EE1u + 977u * (uint32_t)i));
+            for (int k = 0; k < 16; ++k)
+            {
+                const double base = rep * bar + k * six + ((k & 1) ? b.swing * six : 0.0);
+                auto when = [&](double spread) { return base + feel.bi() * (1.0 - b.tight) * spread + 0.004; };
+                const double beat = (k % 4 == 0) ? 1.0 : ((k % 2 == 0) ? 0.85 : 0.72);
+                if (b.k[k] == 'x') hits.push_back({ kKick, when(0.006), 0.95 + 0.08 * feel.bi(), 0, 0.0 });
+                if (b.s[k] == 'X' || b.s[k] == 'x' || b.s[k] == 'g')
+                {
+                    const int var = b.s[k] == 'g' ? 1 : (b.s[k] == 'X' ? 2 : 0);
+                    const double vel = var == 1 ? 0.22 + 0.06 * feel.uni() : (var == 2 ? 1.05 : 0.8) + 0.05 * feel.bi();
+                    hits.push_back({ kSnare, when(var == 1 ? 0.010 : 0.005) + (var == 2 ? 0.003 : 0.0), vel, var, 0.05 });
+                }
+                if (b.h[k] == 'x' || b.h[k] == 'o')
+                    hits.push_back({ b.h[k] == 'o' ? kHatOpen : kHatClosed, when(0.008), (0.55 + 0.35 * beat) + 0.08 * feel.bi(), 0, 0.3 });
+                if (b.r[k] == 'x') hits.push_back({ kRide, when(0.008), (0.6 + 0.3 * beat) + 0.06 * feel.bi(), 0, -0.35 });
+                if (b.t[k] >= '1' && b.t[k] <= '3') hits.push_back({ kTom, when(0.006), 0.9 + 0.06 * feel.bi(), b.t[k] - '0', b.t[k] == '1' ? 0.35 : (b.t[k] == '2' ? 0.0 : -0.35) });
+            }
+        }
+        // open hats are choked by the next closed hat
+        for (size_t a = 0; a < hits.size(); ++a)
+        {
+            if (hits[a].kind != kHatOpen) continue;
+            double next = 1e9;
+            for (const Hit& o : hits) if (o.kind == kHatClosed && o.time > hits[a].time && o.time < next) next = o.time;
+            if (next < 1e8) hits[a].variant = (int)((next - hits[a].time) * sr);
+        }
+        // the room and the tape, over both bars
+        room.setup(sr, b.room);
+        tapeL.set(7000.0 + 9000.0 * b.bright, sr); tapeR.set(7000.0 + 9000.0 * b.bright, sr);
+        hpL.set(28.0, sr); hpR.set(28.0, sr);
+        wet = 0.10 + 0.32 * b.room; drive = 1.0 + 2.5 * b.tape;
+        roomHp.set(250.0, sr);   // the room hears little of the bass
+        outL.assign(L.size(), 0.0f); outR.assign(L.size(), 0.0f);
+        dl.setMax(256); dr.setMax(256);
+    }
+    // up to `units` of work (a hit, or 4096 samples of the room and the tape, is one unit); true when it is all done
+    bool step(int units)
+    {
+        using namespace kitsynth;
+        while (units-- > 0 && !done)
+        {
+            if (hit < hits.size()) { renderHit(L, R, sr, hits[hit++], b, rng); continue; }
+            if (n < L.size())
+            {
+                const size_t e = std::min(L.size(), n + 4096);
+                for (; n < e; ++n)
+                {
+                    const double inL = L[n], inR = R[n];
+                    const double send = roomHp.hp(0.5 * (inL + inR));
+                    double l = inL + wet * room.process(0, send);
+                    double r = inR + wet * room.process(1, send);
+                    l = std::tanh(l * drive) / drive * 1.25; r = std::tanh(r * drive) / drive * 1.25;
+                    l = tapeL.lp(hpL.hp(l)); r = tapeR.lp(hpR.hp(r));
+                    // the wobble: a slowly moving short delay (wow and flutter)
+                    wob = 30.0 + b.tape * (6.0 * std::sin(kTwoPi * 2.0 * n / barN) + 1.5 * std::sin(kTwoPi * 29.0 * n / barN));   // whole cycles per bar: the loop stays seamless
+                    dl.push((float)l); dr.push((float)r);
+                    l = dl.read(wob); r = dr.read(wob);
+                    l += b.tape * 0.0015 * rng.bi(); r += b.tape * 0.0015 * rng.bi();
+                    outL[n] = (float)l; outR[n] = (float)r;
+                }
+                continue;
+            }
+            finish(); done = true;
+        }
+        return done;
+    }
+    // work left, in units (about)
+    int unitsLeft() const { return done ? 0 : (int)(hits.size() - hit) + (int)((L.size() - n + 4095) / 4096) + 1; }
+    std::shared_ptr<Source> take() { return std::move(src); }
+
+private:
+    void finish()
+    {
+        // the second bar (its start carries the first bar's tails), aligned for the delay; its first few milliseconds
+        // crossfade in from what follows its end (the third bar's start), so the loop point joins without a step
+        const size_t off = barN + 30;
+        src->L.assign(outL.begin() + (long)off, outL.begin() + (long)(off + barN));
+        src->R.assign(outR.begin() + (long)off, outR.begin() + (long)(off + barN));
+        const size_t xf = (size_t)(0.003 * sr);
+        for (size_t j = 0; j < xf; ++j)
+        {
+            const double t = (double)j / xf;
+            src->L[j] = (float)(outL[off + barN + j] * (1.0 - t) + src->L[j] * t);
+            src->R[j] = (float)(outR[off + barN + j] * (1.0 - t) + src->R[j] * t);
+        }
+        // level: about -14 dBFS RMS
+        double e = 0.0; for (size_t k = 0; k < barN; ++k) e += 0.5 * ((double)src->L[k] * src->L[k] + (double)src->R[k] * src->R[k]);
+        const double g = 0.2 / std::sqrt(e / (double)barN + 1e-12);
+        for (size_t k = 0; k < barN; ++k) { src->L[k] = (float)(src->L[k] * g); src->R[k] = (float)(src->R[k] * g); }
+        L.clear(); L.shrink_to_fit(); R.clear(); R.shrink_to_fit(); outL.clear(); outL.shrink_to_fit(); outR.clear(); outR.shrink_to_fit();
+    }
+    double sr;
+    const BreakScore& b;
+    fx::Rng rng;
+    std::shared_ptr<Source> src;
+    size_t barN = 0, hit = 0, n = 0;
+    bool done = false;
+    std::vector<float> L, R, outL, outR;
+    std::vector<kitsynth::Hit> hits;
+    kitsynth::Room room;
+    fx::OnePole tapeL, tapeR, hpL, hpR, roomHp;
+    fx::FracDelay dl, dr;
+    double wet = 0.0, drive = 1.0, wob = 0.0;
+};
+
 inline std::shared_ptr<Source> renderBreak(int i, double sr = 44100.0)
 {
-    using namespace kitsynth;
-    const BreakScore& b = kBreaks[clampv(i, 0, kNumBreaks - 1)];
-    auto src = std::make_shared<Source>();
-    src->sr = sr; src->bpm = b.bpm; src->bars = 1; src->name = b.name;
-    const double bar = 240.0 / b.bpm, six = bar / 16.0;
-    const size_t barN = (size_t)std::lround(bar * sr);
-    std::vector<float> L(barN * 3 + (size_t)(sr * 2), 0.0f), R(L.size(), 0.0f);
-    fx::Rng rng((uint32_t)(0xB4EAu + 131u * (uint32_t)i));
-    std::vector<Hit> hits;
-    // the score, three times over (the second bar is kept), each bar played the same way: swing pushes the off
-    // sixteenths, the drummer drifts
-    for (int rep = 0; rep < 3; ++rep)
-    {
-        fx::Rng feel((uint32_t)(0x5EE1u + 977u * (uint32_t)i));
-        for (int k = 0; k < 16; ++k)
-        {
-            const double base = rep * bar + k * six + ((k & 1) ? b.swing * six : 0.0);
-            auto when = [&](double spread) { return base + feel.bi() * (1.0 - b.tight) * spread + 0.004; };
-            const double beat = (k % 4 == 0) ? 1.0 : ((k % 2 == 0) ? 0.85 : 0.72);
-            if (b.k[k] == 'x') hits.push_back({ kKick, when(0.006), 0.95 + 0.08 * feel.bi(), 0, 0.0 });
-            if (b.s[k] == 'X' || b.s[k] == 'x' || b.s[k] == 'g')
-            {
-                const int var = b.s[k] == 'g' ? 1 : (b.s[k] == 'X' ? 2 : 0);
-                const double vel = var == 1 ? 0.22 + 0.06 * feel.uni() : (var == 2 ? 1.05 : 0.8) + 0.05 * feel.bi();
-                hits.push_back({ kSnare, when(var == 1 ? 0.010 : 0.005) + (var == 2 ? 0.003 : 0.0), vel, var, 0.05 });
-            }
-            if (b.h[k] == 'x' || b.h[k] == 'o')
-                hits.push_back({ b.h[k] == 'o' ? kHatOpen : kHatClosed, when(0.008), (0.55 + 0.35 * beat) + 0.08 * feel.bi(), 0, 0.3 });
-            if (b.r[k] == 'x') hits.push_back({ kRide, when(0.008), (0.6 + 0.3 * beat) + 0.06 * feel.bi(), 0, -0.35 });
-            if (b.t[k] >= '1' && b.t[k] <= '3') hits.push_back({ kTom, when(0.006), 0.9 + 0.06 * feel.bi(), b.t[k] - '0', b.t[k] == '1' ? 0.35 : (b.t[k] == '2' ? 0.0 : -0.35) });
-        }
-    }
-    // open hats are choked by the next closed hat
-    for (size_t a = 0; a < hits.size(); ++a)
-    {
-        if (hits[a].kind != kHatOpen) continue;
-        double next = 1e9;
-        for (const Hit& o : hits) if (o.kind == kHatClosed && o.time > hits[a].time && o.time < next) next = o.time;
-        if (next < 1e8) hits[a].variant = (int)((next - hits[a].time) * sr);
-    }
-    for (const Hit& h : hits) renderHit(L, R, sr, h, b, rng);
-    // the room and the tape, over both bars
-    Room room; room.setup(sr, b.room);
-    fx::OnePole tapeL, tapeR, hpL, hpR; tapeL.set(7000.0 + 9000.0 * b.bright, sr); tapeR.set(7000.0 + 9000.0 * b.bright, sr);
-    hpL.set(28.0, sr); hpR.set(28.0, sr);
-    const double wet = 0.10 + 0.32 * b.room, drive = 1.0 + 2.5 * b.tape;
-    double wob = 0.0;
-    fx::OnePole roomHp; roomHp.set(250.0, sr);   // the room hears little of the bass
-    std::vector<float> outL(L.size()), outR(L.size());
-    fx::FracDelay dl, dr; dl.setMax(256); dr.setMax(256);
-    for (size_t n = 0; n < L.size(); ++n)
-    {
-        const double inL = L[n], inR = R[n];
-        const double send = roomHp.hp(0.5 * (inL + inR));
-        double l = inL + wet * room.process(0, send);
-        double r = inR + wet * room.process(1, send);
-        l = std::tanh(l * drive) / drive * 1.25; r = std::tanh(r * drive) / drive * 1.25;
-        l = tapeL.lp(hpL.hp(l)); r = tapeR.lp(hpR.hp(r));
-        // the wobble: a slowly moving short delay (wow and flutter)
-        wob = 30.0 + b.tape * (6.0 * std::sin(kTwoPi * 2.0 * n / barN) + 1.5 * std::sin(kTwoPi * 29.0 * n / barN));   // whole cycles per bar: the loop stays seamless
-        dl.push((float)l); dr.push((float)r);
-        l = dl.read(wob); r = dr.read(wob);
-        l += b.tape * 0.0015 * rng.bi(); r += b.tape * 0.0015 * rng.bi();
-        outL[n] = (float)l; outR[n] = (float)r;
-    }
-    // the second bar (its start carries the first bar's tails), aligned for the delay; its first few milliseconds
-    // crossfade in from what follows its end (the third bar's start), so the loop point joins without a step
-    const size_t off = barN + 30;
-    src->L.assign(outL.begin() + (long)off, outL.begin() + (long)(off + barN));
-    src->R.assign(outR.begin() + (long)off, outR.begin() + (long)(off + barN));
-    const size_t xf = (size_t)(0.003 * sr);
-    for (size_t j = 0; j < xf; ++j)
-    {
-        const double t = (double)j / xf;
-        src->L[j] = (float)(outL[off + barN + j] * (1.0 - t) + src->L[j] * t);
-        src->R[j] = (float)(outR[off + barN + j] * (1.0 - t) + src->R[j] * t);
-    }
-    // level: about -14 dBFS RMS
-    double e = 0.0; for (size_t n = 0; n < barN; ++n) e += 0.5 * ((double)src->L[n] * src->L[n] + (double)src->R[n] * src->R[n]);
-    const double g = 0.2 / std::sqrt(e / (double)barN + 1e-12);
-    for (size_t n = 0; n < barN; ++n) { src->L[n] = (float)(src->L[n] * g); src->R[n] = (float)(src->R[n] * g); }
-    return src;
+    BreakJob j(i, sr);
+    while (!j.step(1 << 20)) {}
+    return j.take();
 }
 
 // The built-in breaks, rendered once per process on a worker thread (a second or two for all of them), started when a

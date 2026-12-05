@@ -5,6 +5,7 @@
 #include "PrismAudio.hpp"
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -43,6 +44,8 @@ public:
         if (id < 1 || id > kBuiltins || !ready[(size_t)id].load(std::memory_order_acquire)) return nullptr;
         return set[(size_t)id].get();
     }
+    // tests and offline renders: wait until they are all made
+    void waitReady() const { for (int id = 1; id <= kBuiltins; ++id) while (!ready[(size_t)id].load(std::memory_order_acquire)) std::this_thread::sleep_for(std::chrono::milliseconds(5)); }
     ~Builtins() { std::lock_guard<std::mutex> g(m); stopLocked(); }
 
 private:

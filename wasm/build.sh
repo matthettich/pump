@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds pump.wasm (the nine mastering engines and the creative effects behind wasm/pump_wasm.cpp's C interface, for Thunder Plus's track effects) and
 # pump-meta.js (every plugin's parameter table and factory presets, from the same Params.hpp tables), into OUT; and
-# pump-synth.wasm (the instruments MONO, POLY, COIL and ORBIT behind wasm/pump_synth.cpp, for Thunder Plus's synth engines)
+# pump-synth.wasm (the 21 instruments behind wasm/pump_synth.cpp, MONO to BREAK, for Thunder Plus's synth engines)
 # with pump-synth-meta.js (their parameters and factory presets).
 #
 # Toolchain: wasi-sdk 25 (https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-25/
@@ -37,7 +37,7 @@ for f in pump_types pump_nparams pump_stage pump_new pump_free pump_values pump_
 # the instruments: no input audio, MIDI in (pump_synth.cpp); COIL's tanks are SPRING's (its own SIMD); FREEZE needs pffft
 "$WASI_SDK/bin/clang++" $FLAGS -std=c++17 -fno-exceptions -fno-rtti -Wall -Wno-unused-parameter -Wno-unused-private-field -I"$H/common" -c "$H/wasm/pump_synth.cpp" -o "$O/synth.o"
 SEXPORTS=""
-for f in psyn_types psyn_nparams psyn_stage psyn_new psyn_free psyn_values psyn_commit psyn_midi psyn_out psyn_process psyn_latency psyn_tempo psyn_buf psyn_file psyn_warm; do SEXPORTS="$SEXPORTS -Wl,--export=$f"; done
+for f in psyn_types psyn_nparams psyn_stage psyn_new psyn_free psyn_values psyn_commit psyn_midi psyn_out psyn_process psyn_latency psyn_tempo psyn_buf psyn_file psyn_warm psyn_warm_type; do SEXPORTS="$SEXPORTS -Wl,--export=$f"; done
 "$WASI_SDK/bin/clang++" $FLAGS -mexec-model=reactor -Wl,--export=_initialize $SEXPORTS -Wl,--strip-all -Wl,-z,stack-size=1048576 \
   -Wl,--initial-memory=16777216 "$O/synth.o" "$O/pffft.o" -o "$OUT/pump-synth.wasm"
 # the parameter and preset tables, from the plugins' own headers
