@@ -30,7 +30,8 @@
 //   pump_ring_read(h, k, from, count)  float[count] (count <= 32768): feed k's samples from position `from`
 //   pump_hold(h, kind, a, b, c, d)     momentary listening, never saved: kind 0 = listen band / EQ solo (a = band,
 //                                      -1 off), 1 = audition filter (a = on, b = Hz, c = Q, d = region, CALM),
-//                                      2 = LIMIT: reset loudness, 3 = MASTER: LEARN (a = 1 start, 2 finish, 3 cancel)
+//                                      2 = LIMIT: reset loudness, 3 = MASTER: LEARN (a = 1 start, 2 finish, 3 cancel;
+//                                      a = 4: LOW LATENCY, b = on, c = RESONANCE kept in the path: right after pump_new)
 #include <limits>
 #include "Handles.hpp"
 #include "../plugins/eq/EQDsp.hpp"
