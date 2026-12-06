@@ -34,6 +34,15 @@ public:
     void learnFinish() { engine.learnCmd.store(2); }
     void learnCancel() { engine.learnCmd.store(3); }
 
+    // LOW LATENCY (Engine::setLowLatency): a host's real-time mode, never saved and never a parameter. Reports the new latency
+    // at once (a host reads it before the first block). Call right after activation or while the host is silent.
+    void setLowLatency(bool on, bool withResonance)
+    {
+        engine.setLowLatency(on, withResonance);
+        const int lat = engine.latency();
+        if (lat != lastLatency) { setLatency((uint32_t)lat); bypass.setLatency(lat); lastLatency = lat; }
+    }
+
     // Alt-solo of a free EQ band, driven by the editor's mouse hold (never a host parameter: not saved with the
     // session, not automated, not undone). -1 = off, else the band index.
     std::atomic<int> soloHold { -1 };
@@ -92,15 +101,6 @@ protected:
         soloAud.prepare(sr);
     }
     void activate() override { prepareAll(); }
-
-    // LOW LATENCY (Engine::setLowLatency): a host's real-time mode, never saved and never a parameter. Reports the new latency
-    // at once (a host reads it before the first block). Call right after activation or while the host is silent.
-    void setLowLatency(bool on, bool withResonance)
-    {
-        engine.setLowLatency(on, withResonance);
-        const int lat = engine.latency();
-        if (lat != lastLatency) { setLatency((uint32_t)lat); bypass.setLatency(lat); lastLatency = lat; }
-    }
 
     void sync()
     {

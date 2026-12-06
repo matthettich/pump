@@ -55,6 +55,16 @@ int main()
         CHECK(h >= 0 && std::isfinite(pk) && pk > 0.05f, "BOUNCE (type 25): sound passes at defaults (out peak %.1f dB)", db(pk));
         pump_free(h);
     }
+    {   // MASTER's LOW LATENCY (pump_hold kind 3, a = 4): reported at once, before the first block; off again gives the full latency back
+        const int h = make(kMaster, {});
+        const int full = pump_latency(h);
+        pump_hold(h, 3, 4, 1, 0, 0); const int low = pump_latency(h);
+        pump_hold(h, 3, 4, 1, 1, 0); const int withRes = pump_latency(h);
+        pump_hold(h, 3, 4, 0, 0, 0); const int back = pump_latency(h);
+        const float pk = run(h, 1.0, -12.0f);
+        CHECK(full == 4454 && low == 166 && withRes == 4262 && back == full && std::isfinite(pk), "MASTER low latency: %d -> %d samples (RESONANCE kept: %d; off: %d)", full, low, withRes, back);
+        pump_free(h);
+    }
     {   // WARBLE (type 26, appended last): it makes and passes sound at its defaults, and reports the latency of its base delay
         const int h = make(26, {});
         const float pk = run(h, 2.0, -12.0f);
