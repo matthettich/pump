@@ -470,6 +470,7 @@ public:
         calmEng.set(calmSettings(0.0, false));
         calmEng.prepare(sr);
         lat = calmEng.latency() + limLat;
+        fullLat = lat;   // the longest latency this rate can report (LOW LATENCY off): what a host sizes its bypass delay for
         for (int c = 0; c < 2; ++c)
         {
             limDly[c].setMaxDelay(limLat + 8); dryDly[c].setMaxDelay(lat + 8);
@@ -521,6 +522,7 @@ public:
     }
 
     int latency() const { return lat; }
+    int maxLatency() const { return fullLat; }   // the full chain's latency at this rate, whatever setLowLatency says (prepare() sets it)
 
     // LOW LATENCY (a host's real-time mode, never saved, OFF by default: nothing below runs and nothing changes while it is off).
     // on: LOUDNESS's limiter uses kLowLatLookMs of lookahead instead of 5 ms (true peak and its safety stage stay, and the
@@ -1309,7 +1311,7 @@ private:
     // loudness
     limit::Engine lim;
     bool lowLat = false, resPath = true;   // LOW LATENCY (setLowLatency): resPath = RESONANCE's STFT is in the chain and the latency
-    int lat = 0, limLat = 0;   // lat: the whole chain (RESONANCE's STFT + the limiter's lookahead)
+    int lat = 0, limLat = 0, fullLat = 0;   // lat: the whole chain (RESONANCE's STFT + the limiter's lookahead)
     calm::Engine calmEng;
     bool resWanted = false;
     DelayLine limDly[2], dryDly[2];

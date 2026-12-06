@@ -94,7 +94,7 @@ protected:
         const double sr = getSampleRate() > 0 ? getSampleRate() : 48000.0;
         sync();
         engine.prepare(sr);
-        bypass.prepare(sr, engine.latency() + 16, Engine::kMaxChunk);
+        bypass.prepare(sr, engine.maxLatency() + 16, Engine::kMaxChunk);   // (sized for the full latency even while LOW LATENCY is latched, so switching it off fits)
         lastLatency = engine.latency();
         setLatency((uint32_t)lastLatency);
         bypass.setLatency(lastLatency);

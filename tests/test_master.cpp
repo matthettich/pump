@@ -446,6 +446,9 @@ int main()
             const Loud lo = measure(o1, sr, mix.L.size()), lr = measure(o0, sr, mix.L.size());
             CHECK(std::fabs(lo.I - lr.I) < 0.4 && lo.tp < lr.tp + 0.3 && peak(o1, 0) <= 1.0, "low latency at the defaults: %.2f LUFS (full latency %.2f), true peak %.2f dBTP (%.2f)", lo.I, lr.I, lo.tp, lr.tp);
         }
+        // prepared again while latched: the mode is kept, and maxLatency (what PluginMaster sizes its bypass delay for) is still the full chain's
+        { Engine q; q.prepare(sr); q.setLowLatency(true, false); q.prepare(sr);
+          CHECK(q.latency() == on.first && q.maxLatency() == ref.first, "prepare() while latched keeps %d samples; maxLatency %d (the full chain: the bypass fits when it is switched off)", q.latency(), q.maxLatency()); }
         // before LEARN the chain is the delayed input, exactly, at the new latency too
         Engine z; z.prepare(sr); z.setLowLatency(true, false);
         const Stereo oz = run(z, mix);
