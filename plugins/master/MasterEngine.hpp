@@ -470,6 +470,7 @@ public:
         calmEng.set(calmSettings(0.0, false));
         calmEng.prepare(sr);
         lat = calmEng.latency() + limLat;
+        fullLat = lat;   // the longest latency this rate can report (LOW LATENCY off): what a host sizes its bypass delay for
         for (int c = 0; c < 2; ++c)
         {
             limDly[c].setMaxDelay(limLat + 8); dryDly[c].setMaxDelay(lat + 8);
@@ -490,6 +491,7 @@ public:
         resetLearn();
         planDirty = true;
         applyPlan(true);
+        if (lowLat) applyLatencyMode();   // LOW LATENCY (setLowLatency) is kept: the delays were sized for the full chain above, the shorter one fits in them
     }
 
     void set(const Settings& s)
@@ -520,6 +522,26 @@ public:
     }
 
     int latency() const { return lat; }
+    int maxLatency() const { return fullLat; }   // the full chain's latency at this rate, whatever setLowLatency says (prepare() sets it)
+
+    // LOW LATENCY (a host's real-time mode, never saved, OFF by default: nothing below runs and nothing changes while it is off).
+    // on: LOUDNESS's limiter uses kLowLatLookMs of lookahead instead of 5 ms (true peak and its safety stage stay, and the
+    // limiter's own clip at the ceiling still holds every sample at or under it), and RESONANCE's STFT leaves the chain
+    // (and the latency) unless withResonance: RESONANCE then cannot be heard until the next call.
+    // THE PATH IS LATCHED HERE AND ONLY HERE (and kept by prepare()): set() never changes the latency, so switching RESONANCE
+    // on or off while playing never moves the timing; the host decides when the path is chosen again (by calling this).
+    // Call it right after prepare() / activation or while the host is silent (stopped): it reconfigures the limiter and clears
+    // the delay lines and CALM's state at once (no fade), so the latency changes in one step. Allocates nothing.
+    // on = false restores exactly what prepare() makes (the same delays, lookahead and path).
+    static constexpr float kLowLatLookMs = 1.0f;
+    void setLowLatency(bool on, bool withResonance)
+    {
+        if (on == lowLat && (!on || withResonance == resPath)) return;
+        lowLat = on; resPath = !on || withResonance;
+        applyLatencyMode();
+    }
+    bool lowLatency() const { return lowLat; }
+    bool resonanceInPath() const { return resPath; }
     // Calibration tools only: plan with this style instead of the table's (nullptr = the table)
     const StyleDef* styleOverride = nullptr;
     const float* targetOverride = nullptr;   // and this base target (kBands values) instead of the table's
@@ -1016,6 +1038,24 @@ private:
         p.peakOverDb = cur.loudOn ? std::max(0.0, ana.truePeak + (pre - ana.lufs) + p.makeupDb - cur.ceiling) : 0.0;
     }
 
+    // the limiter's lookahead, the latency and the delays for lowLat / resPath (setLowLatency, prepare); allocation-free
+    void applyLatencyMode()
+    {
+        lim.setLookahead(lowLat ? kLowLatLookMs : 5.0f);
+        lim.reconfigureNow();
+        limLat = lim.latency();
+        lat = (resPath ? calmEng.latency() : 0) + limLat;
+        for (int c = 0; c < 2; ++c)
+        {
+            limDly[c].setDelay(limLat); dryDly[c].setDelay(lat);
+            limDly[c].clear(); dryDly[c].clear();
+        }
+        calmEng.set(calmSettings(0.0, false));
+        calmEng.reset();
+        planDirty = true;
+        applyPlan(true);
+    }
+
     void applyPlan(bool immediate)
     {
         if (!planDirty) return;
@@ -1026,7 +1066,7 @@ private:
         const bool dynActive = pl.valid && (pl.ratio > 1.0001 || pl.lift > 1e-4);
         const bool stActive = pl.valid && (std::fabs(pl.sideLo - 1.0) > 1e-4 || std::fabs(pl.sideHi - 1.0) > 1e-4);
         const bool limActive = pl.valid && cur.loudOn;
-        resWanted = pl.valid && pl.resDepth > 1e-3;
+        resWanted = resPath && pl.valid && pl.resDepth > 1e-3;   // (LOW LATENCY without RESONANCE in the path: it waits for setLowLatency)
         calmEng.set(calmSettings(pl.resDepth, resWanted));   // its mix glides (20 ms) between the processed and the delayed input
         auto setS = [&](LinearSmoother& s, double v) { if (immediate) s.reset(v); else s.setTarget(v); };
         setS(dynMix, dynActive ? 1.0 : 0.0);
@@ -1096,7 +1136,7 @@ private:
         for (int i = 0; i < n; ++i) { dryBuf[0][i] = L[i]; dryBuf[1][i] = R[i]; }
 
         // RESONANCE: first in the chain (before TONE); delayed input when off
-        calmEng.process(L, R, n);
+        if (resPath) calmEng.process(L, R, n);   // (LOW LATENCY: out of the chain unless it was latched in)
         {
             const float g = calmEng.grMax.exchange(0.0f);
             if (resWanted) resGR.setMax(g);
@@ -1195,6 +1235,13 @@ private:
             L[i] = (float)(L[i] + (dl - L[i]) * m);
             R[i] = (float)(R[i] + (dr - R[i]) * m);
         }
+        // LOW LATENCY's safety clip: with the short lookahead (and without RESONANCE's 4096 samples of silence at the start to
+        // hide the limiter's 30 ms fade-in under), a sample can get past LOUDNESS: nothing leaves above the ceiling
+        if (lowLat)
+        {
+            const float c = (float)dbToGain(clampv(cur.ceiling, -3.0f, 0.0f));
+            for (int i = 0; i < n; ++i) { L[i] = clampv(L[i], -c, c); R[i] = clampv(R[i], -c, c); }
+        }
     }
 
     // ---- state
@@ -1263,7 +1310,8 @@ private:
 
     // loudness
     limit::Engine lim;
-    int lat = 0, limLat = 0;   // lat: the whole chain (RESONANCE's STFT + the limiter's lookahead)
+    bool lowLat = false, resPath = true;   // LOW LATENCY (setLowLatency): resPath = RESONANCE's STFT is in the chain and the latency
+    int lat = 0, limLat = 0, fullLat = 0;   // lat: the whole chain (RESONANCE's STFT + the limiter's lookahead)
     calm::Engine calmEng;
     bool resWanted = false;
     DelayLine limDly[2], dryDly[2];

@@ -15,7 +15,7 @@
 #include "Runner.hpp"
 
 namespace pumpshim_master {
-// The window (Thunder Plus's pump/ui/master.js). Command (pump_hold kind 3) a = 1 LEARN, 2 finish, 3 cancel.
+// The window (Thunder Plus's pump/ui/master.js). Command (pump_hold kind 3) a = 1 LEARN, 2 finish, 3 cancel; a = 4 LOW LATENCY (b on, c RESONANCE kept).
 // Feeds after the common five (t[5 + i]): 0 learning, 1 learned (an analysis in use), 2 its LUFS, 3 seconds learned so far,
 // 4 plan valid, 5 analysis seconds, 6 its LRA, 7 its true peak; 8..103 the tone curve (dB, 96 points 20 Hz..20 kHz),
 // 104..199 the free bands' curve, 200..230 target, 231..261 measured (31 third octaves), 262..270 tone EQ gains,
@@ -24,7 +24,13 @@ namespace pumpshim_master {
 // compGR, limGR (max since the last read), outI, then (303) resGR (RESONANCE's reduction, max since the last read). Rings: 0 input, 1 output (mono sums: the spectra).
 template <> struct RunnerExtra<PluginMaster> {
     static constexpr int kTel = 304;
-    static void command(PluginMaster& p, int c, float, float) { if (c == 1) p.learnStart(); else if (c == 2) p.learnFinish(); else if (c == 3) p.learnCancel(); }
+    // c = 4: LOW LATENCY (a host's real-time mode, never saved): b = on (>= 0.5), the second value = RESONANCE kept in the path
+    // (>= 0.5). Thunder Plus sends it right after pump_new, before the first block (Engine::setLowLatency says when else it may).
+    static void command(PluginMaster& p, int c, float b, float d)
+    {
+        if (c == 1) p.learnStart(); else if (c == 2) p.learnFinish(); else if (c == 3) p.learnCancel();
+        else if (c == 4) p.setLowLatency(b >= 0.5f, d >= 0.5f);
+    }
     static int status(PluginMaster& p, float* t)
     {
         using namespace pump::master;

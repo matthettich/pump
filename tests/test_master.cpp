@@ -9,6 +9,8 @@
 #include "dsp/Loudness.hpp"
 #include <cstdio>
 #include <random>
+#include <cstring>
+#include <utility>
 
 using namespace pump;
 using namespace pump::master;
@@ -399,6 +401,58 @@ int main()
             for (size_t i = 0; i < o2.L.size(); ++i) { refStep = std::max(refStep, (double)std::max(std::fabs(o2.L[i] - ql), std::fabs(o2.R[i] - qr))); ql = o2.L[i]; qr = o2.R[i]; }
         }
         CHECK(finite && maxStep < 1.3 * refStep, "random settings every 200 ms: finite, largest step %.3f (steady at the loudest settings %.3f)", maxStep, refStep);
+    }
+
+    // ---- LOW LATENCY (a host's real-time mode): off changes nothing; on drops RESONANCE's STFT (when it is not latched in) and
+    //      most of the limiter's lookahead, the path never moves with set(), and no sample passes the ceiling on loud material
+    {
+        Settings ls; ls.loudMode = kToTarget; ls.target = -6.0f; ls.intensity = 100.0f;
+        const Stereo loud = scaled(mix2, 4.0f);   // +12 dB: peaks far over full scale
+        auto render = [&](int mode, bool resOn) {   // 0 never called, 1 setLowLatency(false) only, 2 on then off, 3 on, 4 on with RESONANCE kept
+            Engine x; x.prepare(sr);
+            if (mode == 1) x.setLowLatency(false, false);
+            if (mode == 2) { x.setLowLatency(true, false); x.setLowLatency(false, false); }
+            if (mode == 3) x.setLowLatency(true, false);
+            if (mode == 4) x.setLowLatency(true, true);
+            Settings t = ls; t.resOn = resOn; x.set(t);
+            x.learnBuffer(loud.L.data(), loud.R.data(), (int)loud.L.size());
+            Stereo o = run(x, loud);
+            return std::make_pair(x.latency(), o);
+        };
+        const auto ref = render(0, false), off1 = render(1, false), off2 = render(2, false), on = render(3, false), onRes = render(4, true), onResLate = render(3, true);
+        auto same = [](const Stereo& a, const Stereo& b) { return a.L.size() == b.L.size() && std::memcmp(a.L.data(), b.L.data(), a.L.size() * 4) == 0 && std::memcmp(a.R.data(), b.R.data(), a.R.size() * 4) == 0; };
+        CHECK(same(ref.second, off1.second) && off1.first == ref.first, "low latency off (never switched on): bit-identical output, latency %d", off1.first);
+        CHECK(same(ref.second, off2.second) && off2.first == ref.first, "low latency on then off before the first block: bit-identical output");
+        const int calmLat = calm::fftSizeFor(2, sr);
+        limit::Engine l5, l1;
+        for (auto* l : { &l5, &l1 }) { l->setStyle(limit::kDynamic); l->setOversampling(1); l->setTruePeak(true); l->setDC(false); }
+        l5.setLookahead(5.0f); l1.setLookahead(Engine::kLowLatLookMs); l5.prepare(sr, Engine::kMaxChunk); l1.prepare(sr, Engine::kMaxChunk);
+        const int expect = ref.first - calmLat - (l5.latency() - l1.latency());
+        CHECK(on.first == expect && on.first < 200, "low latency on: %d samples (%.1f ms; off: %d), RESONANCE's %d and %d of the limiter's lookahead gone",
+              on.first, on.first * 1000.0 / sr, ref.first, calmLat, l5.latency() - l1.latency());
+        CHECK(onRes.first == expect + calmLat, "low latency with RESONANCE latched in: %d samples (its STFT stays)", onRes.first);
+        CHECK(onResLate.first == on.first, "RESONANCE switched on after the path was latched without it: the latency stays %d (set() never moves it)", onResLate.first);
+        auto peak = [](const Stereo& o, size_t from) { double m = 0.0; for (size_t i = from; i < o.L.size(); ++i) m = std::max(m, (double)std::max(std::fabs(o.L[i]), std::fabs(o.R[i]))); return m; };
+        const double ceil = dbToGain(ls.ceiling);
+        const double pkOn = peak(on.second, 0), pkRes = peak(onRes.second, 0), pkRef = peak(ref.second, 0);
+        CHECK(pkOn <= ceil * (1.0 + 1e-6) && pkOn <= 1.0, "low latency, +12 dB input: sample peak %.4f (ceiling %.4f, full latency %.4f)", pkOn, ceil, pkRef);
+        CHECK(pkRes <= ceil * (1.0 + 1e-6), "low latency with RESONANCE, +12 dB input: sample peak %.4f", pkRes);
+        // at the defaults on the test mix the master sounds nearly the same: loudness within 0.4 dB (1 ms of lookahead lets the limiter
+        // reduce a little less: +0.28 dB on the test mix, measured; 2 ms would give +0.19), the same true-peak ceiling
+        {
+            Engine a0, a1; a0.prepare(sr); a1.prepare(sr); a1.setLowLatency(true, false);
+            for (Engine* x : { &a0, &a1 }) x->learnBuffer(mix.L.data(), mix.R.data(), (int)mix.L.size());
+            const Stereo o0 = run(a0, mix2), o1 = run(a1, mix2);
+            const Loud lo = measure(o1, sr, mix.L.size()), lr = measure(o0, sr, mix.L.size());
+            CHECK(std::fabs(lo.I - lr.I) < 0.4 && lo.tp < lr.tp + 0.3 && peak(o1, 0) <= 1.0, "low latency at the defaults: %.2f LUFS (full latency %.2f), true peak %.2f dBTP (%.2f)", lo.I, lr.I, lo.tp, lr.tp);
+        }
+        // prepared again while latched: the mode is kept, and maxLatency (what PluginMaster sizes its bypass delay for) is still the full chain's
+        { Engine q; q.prepare(sr); q.setLowLatency(true, false); q.prepare(sr);
+          CHECK(q.latency() == on.first && q.maxLatency() == ref.first, "prepare() while latched keeps %d samples; maxLatency %d (the full chain: the bypass fits when it is switched off)", q.latency(), q.maxLatency()); }
+        // before LEARN the chain is the delayed input, exactly, at the new latency too
+        Engine z; z.prepare(sr); z.setLowLatency(true, false);
+        const Stereo oz = run(z, mix);
+        CHECK(nullDiff(mix, oz, z.latency()) == 0.0, "low latency, no analysis: the input delayed by %d samples, exactly", z.latency());
     }
 
     // ---- other rates

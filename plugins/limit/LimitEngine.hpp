@@ -147,6 +147,9 @@ public:
     // While audio runs a change is applied after a 5 ms fade-out (then a mute for the new latency and a fade-in),
     // and not at all when the rounded lookahead, the factor and the detector stay the same.
     void setLookahead(float ms) { if (ms != lookMs) { lookMs = ms; requestConfigure(); } }
+    // A pending latency change applied at once, without the fade and mute (MASTER's LOW LATENCY switch, made while the
+    // host is silent): the delay lines and detectors start empty. Allocates nothing.
+    void reconfigureNow() { pendingCfg = false; configure(false); muteLeft = 0; fade.reset(1.0); }
     void setTruePeak(bool on) { if (on != truePeak) { truePeak = on; requestConfigure(); } }
     void setOversampling(int idx) { idx = clampv(idx, 0, 3); if (idx != osIdx) { osIdx = idx; requestConfigure(); } }
 
