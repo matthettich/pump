@@ -206,7 +206,10 @@ the same 256-sample chunks with the MIDI in each (no on-screen keyboard, no COIL
 `sync()` or `run()` changes, change its `Synth<Name>` the same way.** Thunder Plus vendors both files in `pump/synth/`
 (`pump-synth-engine.js` there renders a pad's note with them); to add an instrument, add a `Synth<Name>`, its `Type`, a
 `dump()` line in `pump_meta.cpp`'s `synth` mode, and its entry in that glue file. ACID's and BREAK's step sequencers are
-not ported (the tracker is the sequencer: Thunder Plus holds SEQ MODE off) and neither are the File sources of ZIP, PRISM and BREAK.
+not ported (the tracker is the sequencer: Thunder Plus holds SEQ MODE off). The File sources take the host's sound through
+`psyn_buf(n)` then `psyn_file_slot(h, slot, n, sr)` (`psyn_file(h, n, sr)` is slot 0): FREEZE and ZIP cut it into spectra
+(`makeSpectra`), PRISM analyses it as File A (slot 0) or File B (slot 1), BREAK plays it as its break (FILE LENGTH gives the
+bars, so the 16 slices), each as its plugin's `setState` does; the analysis runs in that call, on the caller's thread.
 An instrument with sounds of its own to make (FREEZE and ZIP's spectra, PRISM's analysed sources, BREAK's breaks) makes them
 without threads, a slice at a time: `psyn_warm` / `psyn_warm_type(type, units)`; a note on a source that is not ready finishes
 that one source there and then. `BreakJob` (BreakSounds.hpp) and `AnalysisJob` (PrismAnalysis.hpp) are the plugins' own
