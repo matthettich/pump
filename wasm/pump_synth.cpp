@@ -33,11 +33,27 @@
 //   psyn_warm_type(type, units)          the same for the instruments with sounds of their own to make: FREEZE and ZIP (their spectra:
 //                                        psyn_warm), PRISM (the analysed built-in sources one plays) and BREAK (the breaks one plays), a slice
 //                                        of work a call; returns how many are not ready (0: all are). Other types: 0
-//   psyn_buf(n)                          float[n] to write a sound into (mono), then psyn_file(h, n, sr): FREEZE's File source
+//   psyn_buf(n)                          float[n] to write a sound into (mono, at most 192000 * 40 samples), then:
+//   psyn_file_slot(h, slot, n, sr)       hands the first n samples of psyn_buf (at sample rate sr) to instance h's File source, as
+//                                        the plugin does with a loaded file (n <= 0 clears it: the File source is silent again):
+//                                          FREEZE (slot 0)    cut into spectra (PluginFreeze::setState: its first 20 s, ROOT its note)
+//                                          ZIP (slot 0)       the same spectra (PluginZip::setState); SOURCE 0 (File) plays them
+//                                          PRISM (slot 0, 1)  analysed (PluginPrism::setState's analyse(), first 20 s) as File A
+//                                                             (slot 0: SOURCE A 0) or File B (slot 1: SOURCE B 1)
+//                                          BREAK (slot 0)     the break (PluginBreak::setState: first 30 s, mono on both sides, fewer
+//                                                             than 64 samples is no sound); FILE LENGTH (file_bars) says how many bars it is,
+//                                                             so its tempo, and the engine cuts it into its 16 slices from that
+//                                        Other types, or a slot a type has not got: ignored. The analysis runs here, on the calling
+//                                        thread, before it returns (the plugins run it in setState, off the audio thread): FREEZE's and
+//                                        ZIP's spectra and PRISM's analysis cost about as much as one built-in source (tens to a few
+//                                        hundred ms for 20 s of sound); BREAK's is a copy. So call it from the host's loader, not
+//                                        between psyn_process calls on a live audio thread. The sound is kept until the next call
+//                                        (or psyn_free); instances do not share it. Not thread-safe against psyn_process on h.
+//   psyn_file(h, n, sr)                  psyn_file_slot(h, 0, n, sr) (the first interface, FREEZE's File source; still works)
 //
 // ACID, KIT, MODAL, PHASE, PRISM, VECTOR, ZIP and BREAK (added for Thunder Plus) are the plugins' own DSP the same way. Left out
 // of the web side on purpose: ACID's and BREAK's step sequencers (their pattern parameters are staged and read as the plugin does,
-// the sequencer is off, the tracker plays them) and the File sources of ZIP, PRISM (A and B) and BREAK (a file reads as no sound).
+// the sequencer is off, the tracker plays them). BREAK's File source takes a mono sound (psyn_buf is mono).
 #include <limits>
 #include <mutex>
 #if defined(__wasm__) && !defined(__wasm_threads__)
@@ -151,7 +167,7 @@ public:
     virtual void render(float* l, float* r, int n, const pump::synth::Midi* ev, int nev) = 0;
     virtual int latency() const { return 0; }
     virtual void tempo(double) {}   // the host's tempo (WOB's wobble); the rest ignore it
-    virtual void file(const float*, int, double, const char*) {}   // a sound of the host's (FREEZE's File source); the rest ignore it
+    virtual void file(int, const float*, int, double, const char*) {}   // a sound of the host's for File source `slot` (FREEZE, ZIP, PRISM A/B, BREAK); the rest ignore it
 
     void commit()
     {
@@ -581,8 +597,9 @@ public:
     }
     // FILE (owner, 1 Nov): a sound of the host's, cut into spectra as PluginFreeze::setState does (mono, its first 20 s,
     // ROOT the note it is at); SOURCE 0 (File) plays it
-    void file(const float* x, int n, double rate, const char* name) override
+    void file(int slot, const float* x, int n, double rate, const char* name) override
     {
+        if (slot != 0) return;
         if (!x || n <= 0 || !(rate > 1000.0)) { fileSp.reset(); return; }
         const size_t m = std::min((size_t)n, (size_t)(rate * 20.0));
         fileSp = pump::freeze::makeSpectra(std::vector<float>(x, x + m), rate, name ? name : "File", (int)pv(pump::freeze::kRoot));
@@ -859,7 +876,8 @@ inline int warm(int units)
 } // namespace prismwarm
 
 // ---------------------------------------------------------------- PRISM (PluginPrism.hpp's sync() and run() body: keep in step).
-// SOURCE A / B are the built-in sounds; a File (A 0, B 1) reads as nothing, as a PRISM with no file loaded does.
+// SOURCE A / B are the built-in sounds or the host's sounds (File A: SOURCE A 0, psyn_file_slot slot 0; File B: SOURCE B 1,
+// slot 1), analysed as PluginPrism::setState does; a File with no sound handed over reads as nothing, as in the plugin.
 class SynthPrism : public SynthBase {
 public:
     explicit SynthPrism(double rate) : SynthBase(kTPrism, rate) {}
@@ -885,20 +903,34 @@ public:
         // a silent block leaves it to psyn_warm_type, so a PRISM that only exists costs nothing on the audio thread
         bool need = engine.voicesNow() > 0;
         for (int i = 0; i < nev && !need; ++i) need = (ev[i].status & 0xF0) == 0x90 && ev[i].d2 > 0;
-        const pump::prism::Analysis* A = a == 0 ? nullptr : need ? prismwarm::get(a) : prismwarm::ready(a);
-        const pump::prism::Analysis* B = b < 2 ? nullptr : need ? prismwarm::get(b - 1) : prismwarm::ready(b - 1);
+        const pump::prism::Analysis* A = a == 0 ? fileA.get() : need ? prismwarm::get(a) : prismwarm::ready(a);
+        const pump::prism::Analysis* B = b == 0 ? nullptr : b == 1 ? fileB.get() : need ? prismwarm::get(b - 1) : prismwarm::ready(b - 1);
         engine.setSources(A, B);
+        // the files the engine was given stay alive until it is given others (a new file is never at an old one's address)
+        if (inUseA.get() != A) inUseA = A && A == fileA.get() ? fileA : nullptr;
+        if (inUseB.get() != B) inUseB = B && B == fileB.get() ? fileB : nullptr;
         engine.process(l, r, n, ev, nev); outLimit.process(l, r, n);
+    }
+    // FILE A / B: a sound of the host's, analysed as PluginPrism::setState does (mono, its first 20 s)
+    void file(int slot, const float* x, int n, double rate, const char* name) override
+    {
+        if (slot != 0 && slot != 1) return;
+        std::shared_ptr<pump::prism::Analysis>& f = slot ? fileB : fileA;
+        if (!x || n <= 0 || !(rate > 1000.0)) { f.reset(); return; }
+        const size_t m = std::min((size_t)n, (size_t)(rate * 20.0));
+        f = pump::prism::analyse(std::vector<float>(x, x + m), rate, name ? name : (slot ? "File B" : "File A"));
     }
 
 private:
     int a = 1, b = 0;
+    std::shared_ptr<pump::prism::Analysis> fileA, fileB, inUseA, inUseB;
     pump::prism::Engine engine;
     pump::SafetyLimiter outLimit;
 };
 
 // ---------------------------------------------------------------- ZIP (PluginZip.hpp's sync() and run() body: keep in step).
-// Its built-in sources are FREEZE's spectra (freezewarm); SOURCE 0 (File) reads as nothing.
+// Its built-in sources are FREEZE's spectra (freezewarm); SOURCE 0 (File) is the host's sound (psyn_file_slot slot 0), cut into
+// spectra as PluginZip::setState does; with none handed over it reads as nothing, as in the plugin.
 class SynthZip : public SynthBase {
 public:
     explicit SynthZip(double rate) : SynthBase(kTZip, rate) {}
@@ -915,14 +947,26 @@ public:
     {
         bool need = engine.voicesNow() > 0;
         for (int i = 0; i < nev && !need; ++i) need = (ev[i].status & 0xF0) == 0x90 && ev[i].d2 > 0;
-        engine.setSource(src == 0 ? nullptr : need ? freezewarm::get(src) : freezewarm::ready(src));
+        if (src == 0 && fileSp && fileSp->root != (int)pv(pump::zip::kRoot)) fileSp->root = (int)pv(pump::zip::kRoot);   // ROOT is read again (the plugin's rootNow)
+        const pump::freeze::Spectra* S = src == 0 ? fileSp.get() : need ? freezewarm::get(src) : freezewarm::ready(src);
+        engine.setSource(S);
+        if (inUse.get() != S) inUse = S && S == fileSp.get() ? fileSp : nullptr;   // kept while the engine has it
         engine.setTransport(tr);
         engine.process(l, r, n, ev, nev); outLimit.process(l, r, n);
         tr.ppq += n * tr.bpm / 60.0 / sr;
     }
+    // FILE: a sound of the host's, cut into spectra as PluginZip::setState does (mono, its first 20 s, ROOT the note it is at)
+    void file(int slot, const float* x, int n, double rate, const char* name) override
+    {
+        if (slot != 0) return;
+        if (!x || n <= 0 || !(rate > 1000.0)) { fileSp.reset(); return; }
+        const size_t m = std::min((size_t)n, (size_t)(rate * 20.0));
+        fileSp = pump::freeze::makeSpectra(std::vector<float>(x, x + m), rate, name ? name : "File", (int)pv(pump::zip::kRoot));
+    }
 
 private:
     int src = 6;
+    std::shared_ptr<pump::freeze::Spectra> fileSp, inUse;
     pump::zip::Engine engine;
     pump::SafetyLimiter outLimit;
     pump::Transport tr;
@@ -969,6 +1013,7 @@ inline int warm(int units)
 // ---------------------------------------------------------------- BREAK (PluginBreak.hpp's sync() and run() body: keep in step).
 // The slices play from MIDI note 48 (Renoise's C-4) up the white keys, the effects while the white keys up from note 24 are
 // held; the step sequencer (SEQ MODE Song / Free) is left to the host, Thunder Plus holds it Off. The tempo is the host's.
+// BREAK File is the host's sound (psyn_file_slot slot 0), as PluginBreak::setState loads one: FILE LENGTH gives its bars.
 class SynthBreak : public SynthBase {
 public:
     explicit SynthBreak(double rate) : SynthBase(kTBreak, rate) {}
@@ -993,14 +1038,30 @@ public:
         // the break is made when a slice is about to play (a note on in this block) or one is sounding; a silent block leaves it to psyn_warm_type
         bool need = false;
         for (int i = 0; i < nev && !need; ++i) need = (ev[i].status & 0xF0) == 0x90 && ev[i].d2 > 0;
-        engine.setSource(src == pump::brk::kSourceFile ? nullptr : (need || engine.playPos() >= 0.0f) ? breakwarm::get(src) : breakwarm::ready(src));
+        const pump::brk::Source* S = src == pump::brk::kSourceFile ? fileSrc.get() : (need || engine.playPos() >= 0.0f) ? breakwarm::get(src) : breakwarm::ready(src);
+        engine.setSource(S);
+        if (inUse.get() != S) inUse = S && S == fileSrc.get() ? fileSrc : nullptr;   // kept while the engine has it
         engine.setTransport(tr);
         engine.process(l, r, n, ev, nev); outLimit.process(l, r, n);
         tr.ppq += n * tr.bpm / 60.0 / sr;
     }
+    // BREAK FILE: a sound of the host's, as PluginBreak::setState loads one (its first 30 s; mono, so on both sides; bars 0: its
+    // tempo comes from FILE LENGTH; under 64 samples it is no sound)
+    void file(int slot, const float* x, int n, double rate, const char* name) override
+    {
+        if (slot != 0) return;
+        if (!x || n <= 0 || !(rate > 1000.0)) { fileSrc.reset(); return; }
+        const size_t m = std::min((size_t)n, (size_t)(rate * 30.0));
+        if (m < 64) { fileSrc.reset(); return; }
+        auto s = std::make_shared<pump::brk::Source>();
+        s->L.assign(x, x + m); s->R = s->L;
+        s->sr = rate; s->bars = 0; s->name = name ? name : "File";
+        fileSrc = std::move(s);
+    }
 
 private:
     int src = 0;
+    std::shared_ptr<pump::brk::Source> fileSrc, inUse;
     pump::brk::Engine engine;
     pump::SafetyLimiter outLimit;
     pump::Transport tr;
@@ -1078,4 +1139,5 @@ namespace pumpsynth { std::vector<float> fileBuf; }
 PUMP_API int psyn_warm(int units) { return freezewarm::warm(units); }
 PUMP_API int psyn_warm_type(int type, int units) { return type == kTFreeze || type == kTZip ? freezewarm::warm(units) : type == kTPrism ? prismwarm::warm(units) : type == kTBreak ? breakwarm::warm(units) : 0; }   // the sources still to make (see the interface above)
 PUMP_API float* psyn_buf(int n) { if (n < 1 || n > 192000 * 40) return nullptr; pumpsynth::fileBuf.assign((size_t)n, 0.0f); return pumpsynth::fileBuf.data(); }
-PUMP_API void psyn_file(int h, int n, double sr) { if (SynthBase* s = at(h)) s->file(n > 0 && n <= (int)pumpsynth::fileBuf.size() ? pumpsynth::fileBuf.data() : nullptr, n, sr, "File"); }
+PUMP_API void psyn_file_slot(int h, int slot, int n, double sr) { if (SynthBase* s = at(h)) s->file(slot, n > 0 && n <= (int)pumpsynth::fileBuf.size() ? pumpsynth::fileBuf.data() : nullptr, n, sr, nullptr); }
+PUMP_API void psyn_file(int h, int n, double sr) { psyn_file_slot(h, 0, n, sr); }
