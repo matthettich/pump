@@ -2,7 +2,7 @@
 
 The pick-up doc: where things stand, what is verified and what is not, and what is open. Conventions and the layout
 are in [DEVELOPING.md](DEVELOPING.md) and the plan is in [ROADMAP.md](ROADMAP.md); this file does not repeat them.
-Last updated 2026-12-10 (pump BLUR; before it 2026-11-08: pump STRETCH; before it 2026-11-02: pump STRIP; pump MASTER; pump ROOM PHONE MIC; before it: ACID, X0X, GLOSS; pump ROOM, GUI pass, COIL modulation, LIFE sound, AU crash fix).
+Last updated 2026-12-10 (pump MIST; before it: pump BLUR; before it 2026-11-08: pump STRETCH; before it 2026-11-02: pump STRIP; pump MASTER; pump ROOM PHONE MIC; before it: ACID, X0X, GLOSS; pump ROOM, GUI pass, COIL modulation, LIFE sound, AU crash fix).
 
 ## State
 
@@ -61,6 +61,48 @@ the test mix; ASan + UBSan clean (`blur` is in `SAN_TESTS`). About 4 ms of CPU p
 
 **Not yet:** heard in a host (the owner should try "Scattered Shimmer", "Frozen Pad", "Stepped Rhythm" and "Runaway" and say what to
 change); the macOS and Windows builds come from CI.
+## pump MIST, chorus haze (2026-12-10)
+
+`plugins/mist`: an immersive chorus layer. A bank of eight chorus voices (9 .. 29 ms times the scale factor, swept by a
+slow sine plus a smooth random drift each, at its own rate and phase, read from the left or right input line and placed
+across the stereo field) feeds a phaser and dispersion chain (six swept first-order all-passes, whose sum with the input
+gives the notches, and four Schroeder all-passes of 1.7 .. 6.1 ms whose delays drift) and, from there, two diffusing
+all-passes and an eight-line feedback delay network (a Hadamard matrix, lines of 23 .. 84 ms times the scale factor,
+each modulated by its own sine and drift). RESONANCE feeds the chain back to the chorus lines. `MistEngine.hpp` (DSP),
+`MistParams.hpp` (15 parameters, 19 presets), `PluginMist.*`, `UIMist.cpp` (900 x 448). Not in the wasm build.
+
+Decisions: DECAY is the time to -60 dB (50 ms .. 60 s, INF = 10 minutes: a lossless loop would grow for ever under a
+sustained input, so INF keeps a tiny loss); the network's input is scaled by the loop's loss (sqrt(1 - g^2)), so the
+level is the same at any DECAY, and the network's share of the wash rises with DECAY (nothing at 50 ms: the chorus alone).
+SCALE (0..100 %) is a factor of 0.15 .. 3 on the network and its 0.6th power on the voices, and glides over 0.25 s so a
+moved SCALE slides like tape. DENSITY fades the voices in from two (a wide pair) to eight and raises the diffusers.
+SPREAD is the voices' pan, the L/R mixing of the network's lines (even / odd lines in, M +- S out) and the offsets of the
+phaser LFO and the dispersive delays: at 0 a mono source gives identical channels. MOTION sets the rate (0.03 .. 2.4 Hz)
+and the depth together; with SYNC the rate is the division of the host tempo (all LFOs at one rate, phase-locked to the
+song position while the host plays) and MOTION is the depth only. FREEZE closes the input, sets every loop gain to 1,
+opens the damping and mutes the live chorus (the wash held is the network's alone). LOW CUT is a 12 dB/oct high-pass on the
+wet path; at 20 Hz it is a DC blocker, still running. MIX is SPRING's (dry full up to 50 %, wet full from 50 %; 0 passes
+the dry exactly at OUTPUT 0 dB). Bounded by a soft limit (slope 1 to the knee, asymptote 2) in the chorus feedback and in every network
+line, and by a limiter on the wet path (clean below 2, at most 4); non-finite state resets. The loop damping (1.8 .. 18 kHz
+by TONE) makes the measured -60 dB time about 0.83 of DECAY (the test accepts 0.6 .. 1.5).
+
+Verified: `tests/test_mist.cpp` (table and 19 presets; silence in, silence out at the extremes; MIX 0 with OUTPUT at 0 dB is the input exactly,
+also with every other setting turned up; no latency; full-scale noise at the maximum, with FREEZE and with INF on 40 s of
+noise: bounded, finite, no denormals, the level settling; 60 s of random settings changed every 512 samples and NaN /
+infinity input; mono and stereo input, SPREAD 0 gives identical channels, SPREAD 100 a correlation of about 0; the
+correlation falls with each step of SPREAD; the time to -60 dB (Schroeder, from 60 ms) follows DECAY 0.5 .. 8 s and holds at
+SCALE 10 / 80 and at 44.1 / 96 / 192 kHz; the level stays within about -5 .. 0 dB of the input over DECAY, DENSITY, SCALE and
+DISPERSE; SCALE lengthens the build-up and a SCALE sweep has no jump; DISPERSE smears an impulse (peak-to-energy 0.51 to
+0.04); MOTION moves a held tone; the SYNC rate is the division at the host tempo and two synced runs 4 bars apart match;
+FREEZE holds and closes the input; LOW CUT; TONE; blocks of 1 .. 4096 render the same samples; 22.05 .. 192 kHz and a
+sample-rate change on a running engine; every preset finite and 0 dB to +2 dB of a noise input; about 2.8 % of one core at
+48 kHz with the dense settings); ASan + UBSan clean (`mist` is in `SAN_TESTS`). The window was screenshotted in both themes
+with `tools/shot.sh`.
+
+**Not yet:** heard in a host (nobody has listened to it here: the owner should try "Silk Chorus", "Dusk Plate", "Endless
+Mist" and "Slow Swirl" on a pad, a guitar and a full mix, and say what to change: the level trims, the DENSITY range, how
+far RESONANCE can go); the VST3 / CLAP / AU builds were made on Linux only (the standalone was run); macOS and Windows
+builds come from CI.
 
 ## pump STRETCH, extreme time stretch (2026-11-08)
 
