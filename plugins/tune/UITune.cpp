@@ -88,13 +88,17 @@ public:
 
         // ---- OUTPUT ----
         leadDial = addDial(kLead, "LEAD", Dial::Small);
-        leadDial->tip = "The corrected lead's level";
+        leadDial->tip = "The lead's level (the corrected voice, or the dry stereo input)";
         harmLvlDial = addDial(kHarmLevel, "HARMONY", Dial::Small, true);
         harmLvlDial->tip = "All harmonies' level";
         harmFormDial = addDial(kHarmFormant, "H FORMANT", Dial::Small, true);
         harmFormDial->tip = "Harmonies' formant shift (other singers: down for deeper voices, up for lighter ones)";
         harmHumDial = addDial(kHarmHumanize, "H HUMAN", Dial::Small);
         harmHumDial->tip = "Harmony humanize: each voice drifts by a few cents and a few ms, like separate singers";
+        leadSeg = addSegmented(kLeadMode, { "CORR", "DRY" });
+        leadSeg->tip = "Lead: Corrected = the re-pitched voice, mono, in the centre · Dry stereo = your original stereo input (delayed to line up with the harmonies; no correction on the lead, the harmonies still follow the tracked pitch)";
+        widthDial = addDial(kHarmWidth, "WIDTH", Dial::Small);
+        widthDial->tip = "Harmony width: scales all the harmonies' pans (0 = all in the centre, 100 = as set, 200 = twice as far out)";
         outDial = addDial(kOutGain, "OUTPUT", Dial::Small, true);
         outDial->tip = "Output gain";
 
@@ -225,7 +229,9 @@ protected:
         harmLvlDial->r = Rect(1008, y0 + 30, 72, sh);
         harmFormDial->r = Rect(936, y0 + 98, 72, sh);
         harmHumDial->r = Rect(1008, y0 + 98, 72, sh);
-        outDial->r = Rect(972, y0 + 166, 72, sh);
+        widthDial->r = Rect(936, y0 + 166, 72, sh);
+        outDial->r = Rect(1008, y0 + 166, 72, sh);
+        leadSeg->r = Rect(outPanel.x + 62, y0 + 6, 88, 20);
         updateVisibility();
     }
     bool graphMode() const { return (int)value(kMode) == kGraph; }
@@ -235,6 +241,7 @@ protected:
         for (Control* c : std::initializer_list<Control*>{ captureBtn, followViewBtn, snapBtn, resetBtn, clearBtn, straightSl, vibSl, formSl, gainSl }) c->visible = g;
         const bool harm = (int)value(kHarmMode) != kHarmOff || (int)value(kMidi) == kMidiHarmony;
         for (int h = 0; h < kVoices; ++h) { intDial[h]->enabled = harm && (int)value(kMidi) != kMidiHarmony; lvlDial[h]->enabled = panDial[h]->enabled = harm; }
+        widthDial->enabled = harm;
         const bool live = !g;
         for (Control* c : std::initializer_list<Control*>{ retuneDial, amountDial, humanDial, flexDial }) c->enabled = live;
     }
@@ -878,10 +885,11 @@ private:
     bool capturing = false, playing = false, followView = true, passOpen = false, dragNotes = false, marquee = false;
     bool notesDirty = false, curveDirty = false, fitWhenLoaded = false, testLoaded = false;
 
-    Segmented *modeSeg, *rangeSeg, *harmSeg;
+    Segmented *modeSeg, *rangeSeg, *harmSeg, *leadSeg;
     MenuButton *keyMenu, *scaleMenu, *midiMenu;
     Dial *retuneDial, *amountDial, *humanDial, *flexDial, *vibDial, *rateDial, *transDial, *formDial;
     Dial *intDial[kVoices], *lvlDial[kVoices], *panDial[kVoices];
+    Dial *widthDial;
     Dial *leadDial, *harmLvlDial, *harmFormDial, *harmHumDial, *outDial;
     Button *followBtn, *captureBtn, *followViewBtn, *snapBtn, *resetBtn, *clearBtn;
     NoteSlider *straightSl, *vibSl, *formSl, *gainSl;

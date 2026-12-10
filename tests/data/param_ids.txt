@@ -2946,3 +2946,5 @@ CATCH 6 mix
 CATCH 7 out_gain
 CATCH 8 tail
 CATCH 9 bypass
+TUNE 33 lead_mode
+TUNE 34 harm_width

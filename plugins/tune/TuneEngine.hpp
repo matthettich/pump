@@ -52,6 +52,8 @@ struct Settings {
     int interval[kVoices] = { 2, -3, 4, 7 };
     double level[kVoices] = { 70, 60, 0, 0 }, pan[kVoices] = { -45, 45, -80, 80 };
     double harmFormant = 0.0, harmHumanize = 30.0, lead = 100.0, harmLevelDb = 0.0, outDb = 0.0;
+    int leadMode = kLeadCorrected;     // kLeadDry: the input's own stereo, delayed by the latency, in place of the corrected mono lead
+    double harmWidth = 100.0;          // % of the harmonies' pans (0 = all centred, 200 = twice as far out, clamped)
 };
 
 struct MidiMsg { uint32_t frame; uint8_t status, d1, d2; };
@@ -263,6 +265,7 @@ public:
     void reset()
     {
         tracker.reset(); psola.reset();
+        std::fill(dryL.begin(), dryL.end(), 0.0f); std::fill(dryR.begin(), dryR.end(), 0.0f); dryPos = 0;
         for (auto& h : held) h = 0;
         heldOrder = 0;
         jumpCand = -100.0; holdLast = false; voicing = prevFair = false; lowCount = 0;
@@ -318,6 +321,15 @@ public:
             while (e < numEv && (int)ev[e].frame <= i) { midiIn(ev[e]); ++e; }
             float x = 0.5f * (inL[i] + inR[i]);
             if (!(std::fabs(x) < 1e6f)) x = 0.0f;
+            // the dry stereo input, kept to be played back at the latency (in place, so inL / outL may alias)
+            float dl = inL[i], dr = inR[i];
+            if (!(std::fabs(dl) < 1e6f)) dl = 0.0f;
+            if (!(std::fabs(dr) < 1e6f)) dr = 0.0f;
+            dryL[(size_t)(dryPos & dryMask)] = dl; dryR[(size_t)(dryPos & dryMask)] = dr;
+            const size_t di = (size_t)((dryPos - (int64_t)psola.latencySamples()) & dryMask);
+            const bool dryLead = cur.leadMode == kLeadDry && dryPos >= psola.latencySamples();
+            const float dryOutL = dryLead ? dryL[di] : 0.0f, dryOutR = dryLead ? dryR[di] : 0.0f;
+            ++dryPos;
             // pitch
             if (tracker.push(x))
             {
@@ -386,10 +398,12 @@ public:
             float y[Psola::kMaxVoices];
             psola.render(vp, nv, y);
             double l = y[0] * lv, r = y[0] * lv;
+            if (cur.leadMode == kLeadDry) { l = dryOutL * lv; r = dryOutR * lv; }
+            const double wd = clampv(cur.harmWidth * 0.01, 0.0, 2.0);
             for (int h = 0; h < kVoices; ++h)
             {
                 const double g = voiceLevel(h) * hl;
-                const double pn = clampv(cur.pan[h] * 0.01, -1.0, 1.0);
+                const double pn = clampv(cur.pan[h] * 0.01 * wd, -1.0, 1.0);
                 l += y[1 + h] * g * std::sqrt(0.5 * (1.0 - pn));
                 r += y[1 + h] * g * std::sqrt(0.5 * (1.0 + pn));
             }
@@ -423,6 +437,10 @@ private:
         minHz = rangeMinHz(cur.range); maxHz = rangeMaxHz(cur.range);
         tracker.prepare(sr, minHz, maxHz, 24000.0, 0.0053);
         psola.prepare(sr, sr / minHz);
+        int size = 1;
+        while (size < psola.latencySamples() + 8) size <<= 1;
+        dryL.assign((size_t)size, 0.0f); dryR.assign((size_t)size, 0.0f);
+        dryMask = size - 1; dryPos = 0;
     }
     double voiceLevel(int h) const { return clampv(cur.level[h] * 0.01, 0.0, 1.0); }
     void pushCapture(const CaptureFrame& f)
@@ -605,6 +623,8 @@ private:
     uint32_t heldOrder = 0;
     double graphShift = 0.0, graphFormantT = 0.0, graphGainT = 1.0, graphFormant = 0.0, graphGain = 1.0;
     double sm[3] = { 0.0, 0.0, 1.0 };
+    std::vector<float> dryL, dryR;   // the input, delayed by the latency for the dry lead
+    int dryMask = 0; int64_t dryPos = 0;
     static constexpr int kCtlRing = 64;   // ~0.34 s of estimates: far more than the latency
     CtlSnap ctlRing[kCtlRing], ctlEmpty;
     uint32_t ctlW = 0;
