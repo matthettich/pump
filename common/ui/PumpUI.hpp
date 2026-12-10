@@ -1411,6 +1411,7 @@ protected:
         const size_t sep = all.find('\x1E');
         const std::string s = sep == std::string::npos ? all : all.substr(0, sep);
         beginGroup();
+        std::vector<char> seen(fNum, 0);
         size_t p = 0;
         while (p < s.size())
         {
@@ -1422,9 +1423,12 @@ protected:
             const float v = (float)pump::parseNumber(num.c_str(), &end);   // '.' or ',' whatever the locale
             if (end != num.c_str())
                 for (uint32_t i = 0; i < fNum; ++i)
-                    if (key == fSpecs[i].symbol) { if (!(fSpecs[i].flags & (pump::kPNoUndo | pump::kPHidden | pump::kPOutput))) setParamGesture((int)i, v); break; }
+                    if (key == fSpecs[i].symbol) { seen[i] = 1; if (!(fSpecs[i].flags & (pump::kPNoUndo | pump::kPHidden | pump::kPOutput))) setParamGesture((int)i, v); break; }
             p = sc + 1;
         }
+        // a snapshot saved before a parameter existed doesn't mention it: that one starts at its default (as presets do)
+        for (uint32_t i = 0; i < fNum; ++i)
+            if (!seen[i] && !(fSpecs[i].flags & (pump::kPOutput | pump::kPBypass | pump::kPNoUndo | pump::kPHidden))) setParamGesture((int)i, fSpecs[i].def);
         if (sep != std::string::npos) deserializeExtra(all.substr(sep + 1));
         endGroup();
     }

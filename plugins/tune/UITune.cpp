@@ -145,7 +145,7 @@ public:
                           "Level of the selected notes");
 
         if (auto* p = static_cast<PluginTune*>(pluginPtr())) plug = p;
-        for (int i = 0; i < kHist; ++i) { hIn[i] = hOut[i] = hTgt[i] = -1.0f; for (int h = 0; h < kVoices; ++h) hHarm[h][i] = -1.0f; }
+        for (int i = 0; i < kHist; ++i) { hIn[i] = hOut[i] = hBase[i] = hTgt[i] = -1.0f; for (int h = 0; h < kVoices; ++h) hHarm[h][i] = -1.0f; }
     }
 
 protected:
@@ -432,11 +432,12 @@ protected:
             histT -= 1.0f / 60.0f;
             hIn[hPos] = e.inMidi.load(std::memory_order_relaxed);
             hOut[hPos] = e.outMidi.load(std::memory_order_relaxed);
+            hBase[hPos] = e.baseMidi.load(std::memory_order_relaxed);
             hTgt[hPos] = e.targetMidi.load(std::memory_order_relaxed);
             for (int h = 0; h < kVoices; ++h)
             {
                 const float hn = e.harmNoteNow[h].load(std::memory_order_relaxed);
-                hHarm[h][hPos] = hn > 0.0f && hOut[hPos] > 0.0f ? hOut[hPos] + (hn - hTgt[hPos]) : -1.0f;
+                hHarm[h][hPos] = hn > 0.0f && hBase[hPos] > 0.0f ? hBase[hPos] + (hn - hTgt[hPos]) : -1.0f;
             }
             hPos = (hPos + 1) % kHist;
         }
@@ -870,7 +871,7 @@ private:
     PluginTune* plug = nullptr;
     Rect screenR, corrPanel, pitchPanel, harmPanel, outPanel;
     // live history
-    float hIn[kHist], hOut[kHist], hTgt[kHist], hHarm[kVoices][kHist];
+    float hIn[kHist], hOut[kHist], hBase[kHist], hTgt[kHist], hHarm[kVoices][kHist];
     int hPos = 0;
     float histT = 0.0f, liveLo = 50.0f, liveHi = 66.0f;
     uint32_t held[4] = {};

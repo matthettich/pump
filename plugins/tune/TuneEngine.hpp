@@ -417,7 +417,7 @@ public:
     }
 
     // ---- feeds ----
-    std::atomic<float> inMidi { -1.0f }, outMidi { -1.0f }, targetMidi { -1.0f };
+    std::atomic<float> inMidi { -1.0f }, outMidi { -1.0f }, baseMidi { -1.0f }, targetMidi { -1.0f };
     std::atomic<float> harmNoteNow[kVoices];
     std::atomic<bool> voicedNow { false }, playingNow { false };
     std::atomic<double> playheadNow { 0.0 };
@@ -598,7 +598,9 @@ private:
     void publish()
     {
         inMidi.store((float)midiNow, std::memory_order_relaxed);
-        outMidi.store(midiNow > 0.0 ? (float)(midiNow + leadShiftLast) : -1.0f, std::memory_order_relaxed);
+        baseMidi.store(midiNow > 0.0 ? (float)(midiNow + leadShiftLast) : -1.0f, std::memory_order_relaxed);   // the corrected pitch the harmonies follow
+        // the lead as heard: the dry input carries no correction
+        outMidi.store(midiNow > 0.0 ? (float)(cur.leadMode == kLeadDry ? midiNow : midiNow + leadShiftLast) : -1.0f, std::memory_order_relaxed);
         targetMidi.store(midiNow > 0.0 ? (float)leadTargetNow : -1.0f, std::memory_order_relaxed);
         voicedNow.store(midiNow > 0.0, std::memory_order_relaxed);
         for (int h = 0; h < kVoices; ++h) harmNoteNow[h].store(voiceLevel(h) > 0.0005 ? (float)harmTarget[h] : -1.0f, std::memory_order_relaxed);
