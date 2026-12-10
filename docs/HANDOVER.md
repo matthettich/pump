@@ -2,7 +2,7 @@
 
 The pick-up doc: where things stand, what is verified and what is not, and what is open. Conventions and the layout
 are in [DEVELOPING.md](DEVELOPING.md) and the plan is in [ROADMAP.md](ROADMAP.md); this file does not repeat them.
-Last updated 2026-11-08 (pump STRETCH; before it 2026-11-02: pump STRIP; pump MASTER; pump ROOM PHONE MIC; before it: ACID, X0X, GLOSS; pump ROOM, GUI pass, COIL modulation, LIFE sound, AU crash fix).
+Last updated 2026-12-10 (pump BLUR; before it 2026-11-08: pump STRETCH; before it 2026-11-02: pump STRIP; pump MASTER; pump ROOM PHONE MIC; before it: ACID, X0X, GLOSS; pump ROOM, GUI pass, COIL modulation, LIFE sound, AU crash fix).
 
 ## State
 
@@ -24,6 +24,43 @@ Last updated 2026-11-08 (pump STRETCH; before it 2026-11-02: pump STRIP; pump MA
   It ignores comments that merely mention MACHINE. Negative-tested against six injected violations.
 - DPF prints `Unknown license string 'All rights reserved (c) wake'` while generating the AU plist. Harmless: DPF only
   knows SPDX names, "Proprietary" hit the same warning, and the string is not written into the plist.
+
+## pump BLUR, spectral delay (2026-12-10)
+
+`plugins/blur`: an STFT (sqrt-Hann, 75 % overlap, hop N/4, latency N, five sizes 512 .. 8192 at 44.1 / 48 kHz, doubled from 88.2 kHz
+and quadrupled from 176.4 kHz as in HUSH) with a delay line of complex frames for every bin. `BlurEngine.hpp` (DSP, framework-free),
+`BlurParams.hpp` (23 parameters, 13 presets), `PluginBlur.*`, `UIBlur.cpp` (888 x 404, indigo with saffron curves: Accent `blur`).
+
+How it works: bin k of the output frame is bin k of the frame written d_k hops ago. A frame of the delayed signal is exactly the STFT
+of that signal, so whole-hop delays are coherent (the first repeat is the input delayed by whole hops, sample for sample). d_k = TIME x
+the SHAPE curve (`curveAt`: Flat, Tilt, Scatter from a seeded hash of the bin's frequency so the same seed gives the same delays at every
+size, Steps, Zigzag) x the WIDTH factor, at least one hop; each bin's d slews towards its target frame by frame and a change of the
+rounded index crossfades two reads, so TIME / SHAPE / WIDTH changes glide (a glide is a Doppler, like a tape delay). The loop: the read
+value x (FEEDBACK x FB TILT x DAMP; FREEZE takes it to 1 and fades the input out over 50 ms), then SHIFT (a phase vocoder: each bin's true
+frequency from its frame-to-frame phase, moved to the bin nearest k x ratio, the output phase accumulated; peak wins when bins collide),
+BLUR (one-pole on the magnitudes), PHASE (Keep; Drift: a random walk of 0.35 rad a frame; Random: a new phase every pass, with 1.6x to make
+up what the overlap-add of unrelated phases takes), a soft limit per bin (knee 0.4 N, ceiling 0.9 N) and a limit on the loop's whole energy
+(its rms stays under 0.3 full scale): 110 % self-oscillates but is bounded. The wet is soft-clipped past +-2 towards +-4. Everything is
+allocated in `prepare()`; the five sizes share one delay-line store sized for 4 s at the longest. A size switch fades out, switches,
+fades back in, and fades the input in over 30 ms (the lines start empty).
+
+Design decisions: (1) BLUR, PHASE and SHIFT act on the repeats (the loop), as asked; with FEEDBACK 0 they do nothing. (2) The shortest
+delay is one hop, so at FFT 8192 the shortest TIME is 43 ms (the window shows the effective delay). (3) MIX is a plain crossfade of the
+latency-aligned dry and the wet (like HUSH); the wet has no direct sound, only the delayed one, and outside LOW..HIGH the wet carries the
+input (PASS) so the part outside the range is unchanged at any MIX. (4) The scatter seed is the "seed" state, never a host parameter. (5)
+Not in the wasm build.
+
+Verified: `tests/test_blur.cpp` (the table; the latency is where the dry comes out at every size and at 44.1 / 48 / 96 / 192 kHz; MIX 0 is the
+aligned input exactly, any block size; an impulse returns at TIME in whole hops in every size and rate, level 1.0000; the shortest
+and longest times; each shape puts a frequency at the delay its curve says, tilt both ways, steps, zigzag, scatter spread and seeds;
+FEEDBACK 50 % is -6.0 dB a repeat and 100 % keeps its level; FB TILT and DAMP; 110 % with SHIFT +-12, every PHASE, BLUR, shape and size is
+finite and under +4; FREEZE holds a texture for 10 s and lets go, with no click; SHIFT +-12 is an octave; PHASE Random washes; LOW / HIGH
+with PASS and MUTE; WIDTH; blocks of 1 to 4096 render the same samples; silence in is silence out; sweeps of TIME, SYNC, SHAPE, FEEDBACK,
+SHIFT, WIDTH / LOW / HIGH, FREEZE / BLUR / PHASE and FFT size switches are finite and click-free; 20 s of random settings; every preset on
+the test mix; ASan + UBSan clean (`blur` is in `SAN_TESTS`). About 4 ms of CPU per 100 ms of audio at 48 kHz with everything on.
+
+**Not yet:** heard in a host (the owner should try "Scattered Shimmer", "Frozen Pad", "Stepped Rhythm" and "Runaway" and say what to
+change); the macOS and Windows builds come from CI.
 
 ## pump STRETCH, extreme time stretch (2026-11-08)
 
