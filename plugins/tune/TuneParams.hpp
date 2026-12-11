@@ -15,6 +15,7 @@ enum Param : int {
     kHarmMode, kH1, kH2, kH3, kH4, kH1Level, kH2Level, kH3Level, kH4Level, kH1Pan, kH2Pan, kH3Pan, kH4Pan,
     kHarmFormant, kHarmHumanize,
     kLead, kHarmLevel, kOutGain, kBypass,
+    kLeadMode, kHarmWidth,   // appended later: indices above never move
     kNumParams
 };
 
@@ -32,6 +33,9 @@ inline double rangeMaxHz(int r) { return r == kRangeHigh ? 1200.0 : (r == kRange
 // Harmony: intervals in scale steps (Scale), in semitones (Fixed), or the MIDI notes held
 enum Harm : int { kHarmOff = 0, kHarmScale, kHarmFixed, kNumHarm };
 static const char* const kHarmNames[] = { "Off", "Scale", "Fixed" };
+// The lead: the corrected mono voice, or the original stereo input, delayed to line up with the harmonies
+enum LeadMode : int { kLeadCorrected = 0, kLeadDry, kNumLeadModes };
+static const char* const kLeadModeNames[] = { "Corrected", "Dry stereo" };
 constexpr int kVoices = 4;
 
 inline const std::vector<ParamSpec>& params()
@@ -73,6 +77,8 @@ inline const std::vector<ParamSpec>& params()
     v.push_back({ "harm_level", "Harmony Level", "Harmony", -24, 12, 0, PUnit::dB, PScale::Linear, A, nullptr, 1 });
     v.push_back({ "out_gain", "Output Gain", "Output", -24, 24, 0, PUnit::dB, PScale::Linear, A, nullptr, 1 });
     v.push_back({ "bypass", "Bypass", "Bypass", 0, 1, 0, PUnit::None, PScale::Linear, A | kPBoolean | kPBypass, nullptr, 1 });
+    v.push_back({ "lead_mode", "Lead Source", "Source", 0, kNumLeadModes - 1, kLeadCorrected, PUnit::None, PScale::Linear, A | kPInteger, kLeadModeNames, 1 });
+    v.push_back({ "harm_width", "Harmony Width", "Width", 0, 200, 100, PUnit::Percent, PScale::Linear, A, nullptr, 1 });
     return v;
     }();
     return v;
@@ -101,6 +107,8 @@ inline const std::vector<Preset>& presets()
     H("Octave doubles", { { "harm_mode", 2 }, { "h1", 12 }, { "h2", -12 }, { "h1_level", 45 }, { "h2_level", 55 }, { "h1_pan", -30 }, { "h2_pan", 30 } });
     H("Power fifths", { { "harm_mode", 2 }, { "h1", 7 }, { "h2", -5 }, { "h1_level", 60 }, { "h2_level", 50 } });
     H("Choir from MIDI", { { "midi", 2 }, { "harm_mode", 1 }, { "h1_level", 70 }, { "h2_level", 70 }, { "h3_level", 70 }, { "h4_level", 70 }, { "harm_humanize", 60 }, { "harm_level", -6 } });
+    H("Stereo thirds", { { "scale", 1 }, { "harm_mode", 1 }, { "lead_mode", 1 }, { "h1", 2 }, { "h2", -3 }, { "h1_level", 60 }, { "h2_level", 50 }, { "h1_pan", -60 }, { "h2_pan", 60 }, { "harm_width", 100 } });
+    H("Wide octaves", { { "harm_mode", 2 }, { "lead_mode", 1 }, { "h1", 12 }, { "h2", -12 }, { "h1_level", 40 }, { "h2_level", 50 }, { "h1_pan", -50 }, { "h2_pan", 50 }, { "harm_width", 160 } });
     C("Robot", { { "retune", 0 }, { "humanize", 0 }, { "scale", 13 }, { "formant", -2 } });
     C("Chipmunk", { { "transpose", 12 }, { "formant_follow", 1 } });
     C("Giant", { { "transpose", -7 }, { "formant", -5 } });

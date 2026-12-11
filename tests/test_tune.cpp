@@ -396,7 +396,7 @@ static void testPresets()
         s.retuneMs = v[kRetune]; s.amount = v[kAmount]; s.humanize = v[kHumanize]; s.flexCents = v[kFlex]; s.vibDepth = v[kVibDepth]; s.vibRate = v[kVibRate];
         s.transpose = (int)v[kTranspose]; s.formant = v[kFormant]; s.formantFollow = v[kFormantFollow] >= 0.5f; s.harmMode = (int)v[kHarmMode];
         for (int h = 0; h < kVoices; ++h) { s.interval[h] = (int)v[kH1 + h]; s.level[h] = v[kH1Level + h]; s.pan[h] = v[kH1Pan + h]; }
-        s.harmFormant = v[kHarmFormant]; s.harmHumanize = v[kHarmHumanize]; s.lead = v[kLead]; s.harmLevelDb = v[kHarmLevel]; s.outDb = v[kOutGain];
+        s.harmFormant = v[kHarmFormant]; s.harmHumanize = v[kHarmHumanize]; s.leadMode = (int)v[kLeadMode]; s.harmWidth = v[kHarmWidth]; s.lead = v[kLead]; s.harmLevelDb = v[kHarmLevel]; s.outDb = v[kOutGain];
         Engine e; e.setSettings(s); e.prepare(sr, 256);
         const MidiMsg ev[3] = { { 0, 0x90, 57, 100 }, { 0, 0x90, 60, 100 }, { 0, 0x90, 64, 100 } };
         std::vector<float> L, R; run(e, x, L, R, 256, ev, 3);
@@ -406,6 +406,91 @@ static void testPresets()
     }
 }
 
+
+
+// ---- stereo: the dry lead, the harmonies' width, the corrected lead as it was ------------------------------------------
+static void runSt(Engine& e, const std::vector<float>& xl, const std::vector<float>& xr, std::vector<float>& L, std::vector<float>& R, int block = 256)
+{
+    L.assign(xl.size(), 0); R.assign(xl.size(), 0);
+    for (size_t off = 0; off < xl.size(); off += (size_t)block)
+    {
+        const int k = (int)std::min<size_t>((size_t)block, xl.size() - off);
+        e.process(xl.data() + off, xr.data() + off, L.data() + off, R.data() + off, k);
+    }
+}
+static void testStereo(double sr)
+{
+    printf("Stereo lead and harmony width (%.0f Hz)\n", sr);
+    const size_t n = (size_t)(sr * 2);
+    const auto v = sing(sr, steady(220.0, n));
+    std::vector<float> xl(n), xr(n);
+    for (size_t i = 0; i < n; ++i) { xl[i] = v[i]; xr[i] = 0.5f * v[(i * 7 + 3) % n] + 0.3f * (float)std::sin(0.01 * (double)i); }
+    std::vector<float> L, R;
+    // dry stereo, harmonies off: the input, per channel, delayed by exactly the latency
+    {
+        Settings s = base(); s.leadMode = kLeadDry;
+        Engine e; e.setSettings(s); e.prepare(sr, 256);
+        runSt(e, xl, xr, L, R, 200);
+        const size_t lat = (size_t)e.latency();
+        double dl = 0, dr = 0, diff = 0, ref = 0;
+        for (size_t i = lat; i < n; ++i) { dl = std::max(dl, (double)std::fabs(L[i] - xl[i - lat])); dr = std::max(dr, (double)std::fabs(R[i] - xr[i - lat])); }
+        for (size_t i = 0; i < lat; ++i) dl = std::max(dl, (double)std::max(std::fabs(L[i]), std::fabs(R[i])));
+        for (size_t i = lat; i < n; ++i) { diff += std::fabs(L[i] - R[i]); ref += std::fabs(xl[i - lat] - xr[i - lat]); }
+        CHECK(dl == 0.0 && dr == 0.0, "dry stereo = the input delayed by %zu samples exactly (max error L %.3g R %.3g)", lat, dl, dr);
+        CHECK(diff > 0.5 * ref && diff > 1.0, "L and R stay different (sum |L-R| %.1f)", diff);
+        // lead level scales it
+        s.lead = 50.0; e.setSettings(s);
+        runSt(e, xl, xr, L, R, 200);
+        CHECK(std::fabs(L[n - 1] - 0.5f * xl[n - 1 - lat]) < 1e-6f, "lead level scales the dry lead");
+    }
+    // corrected mode: still the mono lead, dead centre, whatever the stereo input
+    {
+        Settings s = base();
+        Engine e; e.setSettings(s); e.prepare(sr, 256);
+        runSt(e, xl, xr, L, R);
+        double d = 0; for (size_t i = 0; i < n; ++i) d = std::max(d, (double)std::fabs(L[i] - R[i]));
+        CHECK(d == 0.0, "corrected lead stays mono and centred");
+        // on a mono input the dry lead and the corrected lead have the same level
+        Engine e2; Settings s2 = base(); s2.leadMode = kLeadDry; e2.setSettings(s2); e2.prepare(sr, 256);
+        std::vector<float> L2, R2; runSt(e, v, v, L, R); runSt(e2, v, v, L2, R2);
+        CHECK(std::fabs(rmsDb(L, (size_t)sr, n) - rmsDb(L2, (size_t)sr, n)) < 0.5, "dry and corrected leads match in level");
+    }
+    // width: harmonies hard-panned, then 0 centres them, 100 leaves them, 200 pushes them out
+    bool finiteOk = true;
+    auto sides = [&](double width, double pan, double& lAbs, double& rAbs, bool dry) {
+        Settings s = base(); s.harmMode = kHarmFixed; s.leadMode = dry ? kLeadDry : kLeadCorrected;
+        s.lead = 0.0; s.harmHumanize = 0.0;
+        s.interval[0] = 7; s.level[0] = 100; s.pan[0] = pan; s.level[1] = s.level[2] = s.level[3] = 0;
+        s.harmWidth = width;
+        Engine e; e.setSettings(s); e.prepare(sr, 256);
+        std::vector<float> A, B; runSt(e, v, v, A, B);
+        lAbs = rAbs = 0; for (size_t i = n / 2; i < n; ++i) { lAbs += A[i] * (double)A[i]; rAbs += B[i] * (double)B[i]; }
+        for (size_t i = 0; i < n; ++i) if (!std::isfinite(A[i]) || !std::isfinite(B[i])) { finiteOk = false; break; }
+    };
+    double l, r;
+    sides(0.0, -60.0, l, r, true);
+    CHECK(std::fabs(10 * std::log10(l / r)) < 0.1, "width 0 centres a harmony panned L60 (L %.3g R %.3g)", l, r);
+    sides(100.0, -60.0, l, r, true);
+    const double bal100 = 10 * std::log10(l / r);
+    CHECK(bal100 > 3.0, "width 100 leaves the pan: %.1f dB to the left", bal100);
+    sides(200.0, -60.0, l, r, true);
+    const double bal200 = 10 * std::log10(l / r);
+    CHECK(bal200 > bal100 + 3.0, "width 200 widens it: %.1f dB to the left", bal200);
+    sides(200.0, 80.0, l, r, false);
+    CHECK(finiteOk, "no NaN or inf in any of the stereo runs");
+    CHECK(r > 0.0 && l < 1e-9 * r, "width 200 clamps at hard right (L %.3g R %.3g)", l, r);
+    // the dry lead lines up with the harmonies: a unison Fixed +0 isn't allowed, so check the lead stays aligned with an
+    // octave-up harmony's own onset: both begin after the same latency
+    {
+        Settings s = base(); s.harmMode = kHarmFixed; s.interval[0] = 12; s.level[0] = 100; s.level[1] = s.level[2] = s.level[3] = 0; s.pan[0] = 0;
+        s.leadMode = kLeadDry; s.harmLevelDb = -60.0;
+        Engine e; e.setSettings(s); e.prepare(sr, 256);
+        runSt(e, v, v, L, R);
+        const size_t lat = (size_t)e.latency();
+        double err = 0; for (size_t i = lat + 1000; i < n; ++i) err = std::max(err, (double)std::fabs(L[i] - v[i - lat]));
+        CHECK(err < 0.01, "dry lead stays at the reported latency with a harmony running (error %.4f)", err);
+    }
+}
 
 // ---- non-vocal material must not click --------------------------------------------------------------------------------
 // Clicks = isolated spikes in the second difference (a high-pass of ~6 kHz and up) that stand far above the signal's own
@@ -592,6 +677,7 @@ int main()
         testGraph(sr);
         testNotes(sr);
         testFuzz(sr);
+        testStereo(sr);
     }
     testPresets();
     testNonVocal(48000.0, std::getenv("PUMP_TEST_VERBOSE") != nullptr);
