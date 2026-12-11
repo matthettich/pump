@@ -99,6 +99,8 @@ sample-rate change on a running engine; every preset finite and 0 dB to +2 dB of
 48 kHz with the dense settings); ASan + UBSan clean (`mist` is in `SAN_TESTS`). The window was screenshotted in both themes
 with `tools/shot.sh`.
 
+**Known limit:** a frozen wash slowly loses its highest frequencies: the modulated lines are read through a cubic interpolator, a mild low-pass at fractional delays, which each recirculation repeats (the loop gain and damping are at unity).
+
 **Not yet:** heard in a host (nobody has listened to it here: the owner should try "Silk Chorus", "Dusk Plate", "Endless
 Mist" and "Slow Swirl" on a pad, a guitar and a full mix, and say what to change: the level trims, the DENSITY range, how
 far RESONANCE can go); the VST3 / CLAP / AU builds were made on Linux only (the standalone was run); macOS and Windows
