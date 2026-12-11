@@ -25,6 +25,23 @@ Last updated 2026-12-10 (pump VAULT; pump BLUR; before them 2026-11-08: pump STR
 - DPF prints `Unknown license string 'All rights reserved (c) wake'` while generating the AU plist. Harmless: DPF only
   knows SPDX names, "Proprietary" hit the same warning, and the string is not written into the plist.
 
+## pump TUNE, stereo harmonizer (2026-12-10)
+
+TUNE summed L+R to mono for tracking and PSOLA and played the re-pitched mono lead dead centre, so a stereo track
+collapsed to mono. Two parameters, appended at the end (indices 33 and 34; `tests/data/param_ids.txt` updated, no session
+version bump: the defaults reproduce the old sound bit for bit, so an old session loads as it was):
+- `lead_mode` (LEAD SOURCE: Corrected | Dry stereo, default Corrected). Dry stereo plays the input's own L and R, each
+  delayed by exactly `Engine::latency()` (the latency reported to the host; a per-channel ring in `TuneEngine.hpp`,
+  resized with the range), in place of the corrected mono lead. LEAD level still scales it; the lead is not pitch
+  corrected in this mode (the harmonies still follow the tracked, corrected pitch). The harmonies are PSOLA grains, so
+  their phase against the dry lead is within a pitch period (the marks sit on waveform peaks), the same as the corrected
+  lead's: the dry lead is aligned to the reported latency, not to a grain.
+- `harm_width` (WIDTH 0-200 %, default 100): scales every harmony's pan before the clamp (0 = all centred).
+UI: a CORR / DRY switch on the OUTPUT panel's caption line and a WIDTH dial in the free corner (OUTPUT moved right);
+the window is the same size. Presets: "Stereo thirds", "Wide octaves" (HARMONY group). Tests: `test_tune` "Stereo lead
+and harmony width" (dry stereo = the input delayed by the latency with zero error per channel, L and R kept apart, lead
+level, corrected lead still mono and centred, width 0 / 100 / 200 and the clamp, finite).
+
 ## pump BLUR, spectral delay (2026-12-10)
 
 `plugins/blur`: an STFT (sqrt-Hann, 75 % overlap, hop N/4, latency N, five sizes 512 .. 8192 at 44.1 / 48 kHz, doubled from 88.2 kHz

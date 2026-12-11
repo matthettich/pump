@@ -80,6 +80,7 @@ protected:
             s.interval[h] = (int)pv(kH1 + h); s.level[h] = pv(kH1Level + h); s.pan[h] = pv(kH1Pan + h);
         }
         s.harmFormant = pv(kHarmFormant); s.harmHumanize = pv(kHarmHumanize);
+        s.leadMode = (int)pv(kLeadMode); s.harmWidth = pv(kHarmWidth);
         s.lead = pv(kLead); s.harmLevelDb = pv(kHarmLevel); s.outDb = pv(kOutGain);
         return s;
     }
