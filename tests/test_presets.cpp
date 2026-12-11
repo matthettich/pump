@@ -67,6 +67,7 @@
 #include "../plugins/zip/ZipParams.hpp"
 #include "../plugins/catch/CatchParams.hpp"
 #include "../plugins/blur/BlurParams.hpp"
+#include "../plugins/vault/VaultParams.hpp"
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -261,6 +262,7 @@ int main()
         { "ZIP", zip::params(), zip::presets(), zip::kNumParams },
         { "CATCH", catchfx::params(), catchfx::presets(), catchfx::kNumParams },
         { "BLUR", blur::params(), blur::presets(), blur::kNumParams },
+        { "VAULT", vault::params(), vault::presets(), vault::kNumParams },
     };
     std::map<std::string, int> sections;
     std::vector<std::vector<std::string>> chains;

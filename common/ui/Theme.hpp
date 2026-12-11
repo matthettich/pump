@@ -136,6 +136,8 @@ namespace accents {
     inline Accent catchfx(){ return { "catch",  hexColor(0xA3CFA9), hexColor(0x2B4A31), hexColor(0xFF5A3D) }; }   // sage, the held loop in vermilion
     // spectral delay
     inline Accent blur()   { return { "blur",   hexColor(0x6657FF), hexColor(0x1A1073), hexColor(0xFFD43D) }; }   // indigo, the curves in saffron
+    // convolution reverb
+    inline Accent vault()  { return { "vault",  hexColor(0x74E85F), hexColor(0x1D6310), hexColor(0xE63D8F) }; }   // fern, the response in raspberry
 }
 
 struct Theme {
