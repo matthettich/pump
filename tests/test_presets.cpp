@@ -68,6 +68,7 @@
 #include "../plugins/catch/CatchParams.hpp"
 #include "../plugins/blur/BlurParams.hpp"
 #include "../plugins/mist/MistParams.hpp"
+#include "../plugins/vault/VaultParams.hpp"
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -263,6 +264,7 @@ int main()
         { "CATCH", catchfx::params(), catchfx::presets(), catchfx::kNumParams },
         { "BLUR", blur::params(), blur::presets(), blur::kNumParams },
         { "MIST", mist::params(), mist::presets(), mist::kNumParams },
+        { "VAULT", vault::params(), vault::presets(), vault::kNumParams },
     };
     std::map<std::string, int> sections;
     std::vector<std::vector<std::string>> chains;

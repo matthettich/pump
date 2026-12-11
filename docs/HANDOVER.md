@@ -2,11 +2,11 @@
 
 The pick-up doc: where things stand, what is verified and what is not, and what is open. Conventions and the layout
 are in [DEVELOPING.md](DEVELOPING.md) and the plan is in [ROADMAP.md](ROADMAP.md); this file does not repeat them.
-Last updated 2026-12-10 (pump MIST; before it: pump BLUR; before it 2026-11-08: pump STRETCH; before it 2026-11-02: pump STRIP; pump MASTER; pump ROOM PHONE MIC; before it: ACID, X0X, GLOSS; pump ROOM, GUI pass, COIL modulation, LIFE sound, AU crash fix).
+Last updated 2026-12-10 (pump MIST; pump VAULT; pump BLUR; before them 2026-11-08: pump STRETCH; before it 2026-11-02: pump STRIP; pump MASTER; pump ROOM PHONE MIC; before it: ACID, X0X, GLOSS; pump ROOM, GUI pass, COIL modulation, LIFE sound, AU crash fix).
 
 ## State
 
-- 53 plugins (effects, mastering, instruments, and ROOM room correction), VST3 + CLAP everywhere, AU on macOS. All build on macOS with
+- 55 plugins (effects, mastering, instruments, and ROOM room correction), VST3 + CLAP everywhere, AU on macOS. All build on macOS with
   `make -C plugins/<name> MACOS=true` (serial per plugin, see "Build gotchas").
 - CI (`.github/workflows/build.yml`) builds Windows x64 (MinGW cross-compile), macOS universal, Linux, runs the DSP
   tests and the licence-boundary check, and refreshes the `latest` pre-release on every push to `main`.
@@ -105,6 +105,30 @@ with `tools/shot.sh`.
 Mist" and "Slow Swirl" on a pad, a guitar and a full mix, and say what to change: the level trims, the DENSITY range, how
 far RESONANCE can go); the VST3 / CLAP / AU builds were made on Linux only (the standalone was run); macOS and Windows
 builds come from CI.
+
+## pump VAULT, convolution reverb (2026-12-10)
+
+`plugins/vault`: a convolution reverb with no latency. `VaultConv.hpp` is the convolver: a 128-tap direct FIR head, then five
+FFT stages (blocks 64, 256, 1024, 4096, 16384; each starts at lag 2B, so a stage has a whole block to compute and its work is
+spread over 64-sample ticks: no single call does a big FFT), true stereo (2 x 2), up to 20 s (at most 2^21 taps: 11 s at
+192 kHz). A response change crossfades per stage (each stage swaps at its own block edge and fades over max(B, 2048)
+samples; the input history is shared, so the new response sounds as if it had always been loaded). `VaultIr.hpp` reads WAV
+and AIFF / AIFF-C (1, 2 or 4 channels; 4 = L>L, L>R, R>L, R>R), resamples, and shapes (STRETCH by resampling, START,
+LENGTH, REVERSE, ATTACK, DECAY, cuts, TILT, then a fixed energy), and makes the window's pictures. `VaultLibrary.hpp` renders
+the 32 built-in spaces deterministically at the host rate (banded noise with per-band decay, early reflections, modes, combs,
+a dispersive spring loop, a tone swarm): no recordings anywhere. `VaultEngine.hpp`: the effect (PRE-DELAY, FREEZE, MOD, GATE,
+DUCK, WIDTH, MIX) and `IrManager`, the response thread (polls the shaping parameters' atomics, waits for them to settle,
+builds, hands over; the audio thread takes no lock). The file is the state `ir`; a missing or damaged file leaves the
+LIBRARY space in use and the window says why. 24 parameters, 19 presets, 900 x 524. Accent: fern (0x74E85F), the response in raspberry.
+
+Decisions: width, pre-delay, mod, freeze, gate and duck run on the output rather than in the response (same result, instant);
+the cuts and tilt are in the response so the pictures show them. Drag-and-drop of files is not offered (no other pump plugin
+has it: DPF here has no drop event); LOAD and < > do it.
+Verified: `tests/test_vault.cpp` (direct form reference for mono / stereo / true stereo up to 40000 taps; unit arrivals at every
+stage edge up to lag 150000 land exactly; no discontinuity across response changes in every stage; MIX 0 bit exact; shapes;
+WAV / AIFF; fallbacks; any block size gives the same samples; GATE, DUCK, FREEZE, MOD, PRE-DELAY and sync; sweeps with NaN
+input and the response thread; in `SAN_TESTS`). About 2-3 % of one core for a 10 s stereo response at 48 kHz.
+Not yet: heard in a host; macOS / Windows builds come from CI; not in the wasm build.
 
 ## pump STRETCH, extreme time stretch (2026-11-08)
 

@@ -138,6 +138,8 @@ namespace accents {
     inline Accent blur()   { return { "blur",   hexColor(0x6657FF), hexColor(0x1A1073), hexColor(0xFFD43D) }; }   // indigo, the curves in saffron
     // chorus haze
     inline Accent mist()   { return { "mist",   hexColor(0xB8F2E6), hexColor(0x1F5A52), hexColor(0xE8457C) }; }   // opal, the output line in raspberry
+    // convolution reverb
+    inline Accent vault()  { return { "vault",  hexColor(0x74E85F), hexColor(0x1D6310), hexColor(0xE63D8F) }; }   // fern, the response in raspberry
 }
 
 struct Theme {
