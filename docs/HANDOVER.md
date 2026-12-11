@@ -25,6 +25,14 @@ Last updated 2026-12-10 (pump MIST; pump VAULT; pump BLUR; before them 2026-11-0
 - DPF prints `Unknown license string 'All rights reserved (c) wake'` while generating the AU plist. Harmless: DPF only
   knows SPDX names, "Proprietary" hit the same warning, and the string is not written into the plist.
 
+## ORBIT note-on click (2026-12-10)
+
+With the cutoff fully open ORBIT clicked on notes. Cause: a key struck again on a sounding voice (a retrigger, a stolen voice, a mono / legato-off note) reset the chaotic state to the calibration's start point while the amp envelope was still up, a step of up to 27 times the normal sample-to-sample movement that a low cutoff hides; a fresh voice with a very fast attack also opened on the orbit's first value, and a new velocity stepped the voice gain.
+
+- Fix in `plugins/orbit/OrbitEngine.hpp`: a voice that still sounds (amp level above 0.001) keeps its orbit and only retunes; a voice that starts from silence fades in over 2 ms (smoothstep); the velocity gain glides over 2 ms.
+- Test: `tests/test_orbit.cpp` "note-on clicks (cutoff fully open)": fresh, retrigger, steal and mono retrigger across all six systems, three CHAOS values, attacks of 0.5 and 4 ms; fails before the fix (4x, 27x, 12x, 27x), passes after (at most 1.4x the sustained sound's own jump).
+- The other synths (POLY, MONO, GLOSS, FREEZE, TABLE, ZIP, PHASE, PRISM, TRACT, VECTOR, WOB, ACID) only reset oscillator state when the voice was silent, so they do not share this bug. A hard `Kill` (all-sound-off) still cuts instantly in all of them.
+
 ## pump TUNE, stereo harmonizer (2026-12-10)
 
 TUNE summed L+R to mono for tracking and PSOLA and played the re-pitched mono lead dead centre, so a stereo track

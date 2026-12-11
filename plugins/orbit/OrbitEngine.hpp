@@ -43,6 +43,7 @@ public:
     void prepare(double sampleRate, int /*maxBlock*/)
     {
         sr = sampleRate;
+        fadeLen = std::max(1, (int)(0.002 * sr)); gainK = 1.0 - std::exp(-1.0 / (0.002 * sr));
         (void)calTable();
         for (int i = 0; i < kMaxVoices; ++i)
         {
@@ -112,7 +113,12 @@ public:
                 }
                 double xl = 0.32 * (wl[0] * nx + wl[1] * ny + wl[2] * nz), xr = 0.32 * (wr[0] * nx + wr[1] * ny + wr[2] * nz);
                 xl = v.dcL.process(xl); xr = v.dcR.process(xr);
-                const double a = v.amp.next() * v.gain;
+                // the velocity gain glides (a new velocity on a sounding voice must not step the signal) and a voice that
+                // starts from silence is eased in over 2 ms, so a fast attack never opens on the orbit's first value
+                v.gainS += (v.gain - v.gainS) * gainK;
+                double fg = 1.0;
+                if (v.fade < fadeLen) { const double t = (double)++v.fade / fadeLen; fg = t * t * (3.0 - 2.0 * t); }
+                const double a = v.amp.next() * v.gainS * fg;
                 v.mod.next();
                 l += v.fL.process(xl, 0, dg) * dcomp * a;
                 r += v.fR.process(xr, 0, dg) * dcomp * a;
@@ -142,7 +148,7 @@ private:
         int note = 60, pullLeft = 0;
         uint64_t age = 0;
         double vel = 1.0, pitch = 60.0, target = 60.0, gain = 1.0, f = 261.6, chaos = 0.25, refChaos = -1.0, ph = 0.0, pullQ = 1.0, param = 2.5;
-        double h = 0.0; int sub = 1;
+        double h = 0.0, gainS = 1.0; int sub = 1, fade = 0;   // gainS: the velocity gain, smoothed; fade: samples into the start declick
         State s, ref, drift;
         Cal cal {};
         synth::Adsr amp, mod;
@@ -175,6 +181,9 @@ private:
             case synth::VoiceCmd::Start:
             {
                 const bool was = v.active;
+                // a key struck again (or a voice stolen) while it still sounds carries on from where it is: resetting the
+                // orbit there would be a step in the signal, which the open filter lets through as a click
+                const bool sounding = was && v.amp.level() > 1e-3;
                 v.active = true; v.note = c.note; v.target = c.note; v.age = ++counter;
                 newest = vi;
                 if (c.velocity >= 0.0f) v.vel = c.velocity;
@@ -184,7 +193,7 @@ private:
                 {
                     v.amp.gate(true); v.mod.gate(true);
                     if (!was) { v.fL.reset(); v.fR.reset(); v.dcL.reset(); v.dcR.reset(); v.mod.kill(); v.mod.gate(true); }
-                    restart(v);
+                    if (!sounding) { v.gainS = v.gain; v.fade = 0; restart(v); }
                     tune(v);
                 }
                 break;
@@ -274,6 +283,8 @@ private:
     std::array<Voice, kMaxVoices> voices {};
     synth::VoiceManager vm;
     uint64_t ctl = 0, counter = 0;
+    int fadeLen = 96;
+    double gainK = 0.01;
     int newest = 0, trailDec = 0, trailEvery = 2;
     LinearSmoother volS;
     std::atomic<int> activeFeed { 0 };

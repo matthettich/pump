@@ -142,6 +142,79 @@ int main()
         CHECK(e->voicesNow() == 0, "the voice frees itself after the release (%d on)", e->voicesNow());
         delete e;
     }
+    printf("== note-on clicks (cutoff fully open)\n");
+    {
+        // the largest sample-to-sample jump (either channel) in [a, b) of a stereo render
+        auto maxJump = [](const std::vector<float>& L, const std::vector<float>& R, size_t a, size_t b) {
+            double m = 0.0;
+            for (size_t i = std::max<size_t>(a, 1); i < b && i < L.size(); ++i) m = std::max(m, std::max(std::fabs((double)L[i] - L[i - 1]), std::fabs((double)R[i] - R[i - 1])));
+            return m;
+        };
+        auto render = [&](Engine& e, const std::vector<std::pair<int, synth::Midi>>& evs, int total, std::vector<float>& L, std::vector<float>& R) {
+            L.assign((size_t)total, 0.0f); R.assign((size_t)total, 0.0f);
+            size_t k = 0;
+            for (int o = 0; o < total; o += 64)
+            {
+                std::vector<synth::Midi> ev;
+                while (k < evs.size() && evs[k].first < o + 64) { synth::Midi m = evs[k].second; m.offset = (uint32_t)(evs[k].first - o); ev.push_back(m); ++k; }
+                e.process(L.data() + o, R.data() + o, 64, ev.data(), (int)ev.size());
+            }
+        };
+        const int ms3 = (int)(0.003 * kSr);
+        double worstFresh = 0.0, worstRetrig = 0.0, worstSteal = 0.0, worstLegato = 0.0, worstDc = 0.0;
+        const char* whereF = ""; const char* whereR = ""; const char* whereS = ""; const char* whereL = "";
+        for (int sys = 0; sys < kNumSystems; ++sys) for (double chaos : { 0.0, 0.5, 1.0 }) for (double atk : { 0.0005, 0.004 })
+        {
+            Settings s; s.system = sys; s.chaos = chaos; s.cutoff = 18000.0; s.reso = 0.0; s.keytrack = 0.0; s.attack = atk; s.sustain = 1.0; s.release = 0.2; s.drive = 0.0;
+            const synth::Midi on60 { 0, 0x90, 60, 110 }, on64 { 0, 0x90, 64, 110 }, off60 { 0, 0x80, 60, 0 };
+            std::vector<float> L, R;
+            const int t1 = (int)(0.3 * kSr);
+            // a fresh voice, and a fresh voice after a note that has gone: the start never jumps more than the sustained sound does
+            {
+                Engine e; e.prepare(kSr, 64); e.setSettings(s);
+                render(e, { { t1, on60 }, { t1 + (int)(0.4 * kSr), off60 }, { t1 + (int)(1.2 * kSr), on60 } }, t1 + (int)(1.6 * kSr), L, R);
+                const double steady = maxJump(L, R, t1 + (int)(0.2 * kSr), t1 + (int)(0.4 * kSr));
+                for (int at : { t1, t1 + (int)(1.2 * kSr) })
+                {
+                    const double r = maxJump(L, R, (size_t)at, (size_t)at + ms3) / std::max(1e-9, steady);
+                    if (r > worstFresh) { worstFresh = r; whereF = kSystemNames[sys]; }
+                }
+            }
+            // the same key struck again while it sounds (poly retrigger) and a voice stolen at full polyphony
+            {
+                Engine e; e.prepare(kSr, 64); Settings sp = s; sp.voices = 1; e.setSettings(sp);
+                render(e, { { t1, on60 }, { t1 + (int)(0.3 * kSr), on60 } }, t1 + (int)(0.6 * kSr), L, R);
+                const double steady = maxJump(L, R, t1 + (int)(0.15 * kSr), t1 + (int)(0.3 * kSr));
+                const double r = maxJump(L, R, (size_t)(t1 + (int)(0.3 * kSr)), (size_t)(t1 + (int)(0.3 * kSr)) + ms3) / std::max(1e-9, steady);
+                if (r > worstRetrig) { worstRetrig = r; whereR = kSystemNames[sys]; }
+                // DC: the sustained sound has no offset (a mean far from zero would be a step at every note-on)
+                double mean = 0, rms = 0; const size_t a0 = (size_t)(t1 + (int)(0.1 * kSr)), n0 = (size_t)(0.2 * kSr);
+                for (size_t i = a0; i < a0 + n0; ++i) { mean += L[i]; rms += (double)L[i] * L[i]; }
+                worstDc = std::max(worstDc, std::fabs(mean / n0) / std::max(1e-9, std::sqrt(rms / n0)));
+            }
+            {
+                Engine e; e.prepare(kSr, 64); Settings sp = s; sp.voices = 2; e.setSettings(sp);
+                const synth::Midi on67 { 0, 0x90, 67, 110 };
+                render(e, { { t1, on60 }, { t1 + 2000, on64 }, { t1 + (int)(0.3 * kSr), on67 } }, t1 + (int)(0.6 * kSr), L, R);
+                const double steady = maxJump(L, R, t1 + (int)(0.15 * kSr), t1 + (int)(0.3 * kSr));
+                const double r = maxJump(L, R, (size_t)(t1 + (int)(0.3 * kSr)), (size_t)(t1 + (int)(0.3 * kSr)) + ms3) / std::max(1e-9, steady);
+                if (r > worstSteal) { worstSteal = r; whereS = kSystemNames[sys]; }
+            }
+            // mono: a new note while the old one is held (no gap)
+            {
+                Engine e; e.prepare(kSr, 64); Settings sp = s; sp.voiceMode = 1; e.setSettings(sp);
+                render(e, { { t1, on60 }, { t1 + (int)(0.3 * kSr), on64 } }, t1 + (int)(0.6 * kSr), L, R);
+                const double steady = maxJump(L, R, t1 + (int)(0.15 * kSr), t1 + (int)(0.3 * kSr));
+                const double r = maxJump(L, R, (size_t)(t1 + (int)(0.3 * kSr)), (size_t)(t1 + (int)(0.3 * kSr)) + ms3) / std::max(1e-9, steady);
+                if (r > worstLegato) { worstLegato = r; whereL = kSystemNames[sys]; }
+            }
+        }
+        CHECK(worstFresh < 1.5, "a fresh voice starts no harder than the sustained sound (worst %.2f x, %s)", worstFresh, whereF);
+        CHECK(worstRetrig < 1.3, "a retriggered sounding voice does not jump (worst %.2f x, %s)", worstRetrig, whereR);
+        CHECK(worstSteal < 1.3, "a stolen voice does not jump (worst %.2f x, %s)", worstSteal, whereS);
+        CHECK(worstLegato < 1.3, "a mono retrigger does not jump (worst %.2f x, %s)", worstLegato, whereL);
+        CHECK(worstDc < 0.35, "no DC offset in the sustained sound (worst mean %.2f of its rms)", worstDc);
+    }
     printf("== random settings\n");
     {
         std::mt19937 rng(11);
