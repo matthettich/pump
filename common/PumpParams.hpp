@@ -222,6 +222,7 @@ struct ParamSpec {
         while (*end == ' ') ++end;
         if ((*end == 'x' || *end == 'X') && unit == PUnit::dB) v = 20.0 * std::log10(std::max(v, 1e-6));   // "2x" = +6 dB
         else if (*end == 'k' || *end == 'K') v *= 1000.0;
+        else if (unit == PUnit::Seconds && (end[0] == 'm' || end[0] == 'M') && (end[1] == 's' || end[1] == 'S')) v *= 0.001;   // "250 ms" on a time in seconds
         else if (unit == PUnit::ms && (*end == 's' || *end == 'S') && end[1] != 'm') v *= 1000.0;
         out = clamp((float)v);
         return true;
