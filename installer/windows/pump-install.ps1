@@ -102,6 +102,16 @@ if ($locked.Count -gt 0) {
 
 # ---- move the old ones into the backup (the last version only) ----------------------------------------------------
 $created = @()   # everything this run newly puts in place: taken out again if something goes wrong
+$leftover = @()  # new items that could not be taken out again (reported)
+$lgplMoved = $null   # where the previous pump-CHIP-nuked folder lived, once it is moved into the backup
+function Backup-Lgpl([string]$dir) {   # the installed licence / source folder joins the previous-version backup instead of being deleted
+    if (-not (Test-Path -LiteralPath $dir)) { return }
+    $lk = Join-Path $backup 'pump-CHIP-nuked'
+    if (-not (Test-Path -LiteralPath $backup)) { New-Item -ItemType Directory -Path $backup -Force | Out-Null }
+    if (Test-Path -LiteralPath $lk) { Remove-Item -LiteralPath $lk -Recurse -Force }
+    Move-Item -LiteralPath $dir -Destination $lk -Force
+    $script:lgplMoved = $dir
+}
 try {
     if ($old.Count -gt 0) {
         if (Test-Path -LiteralPath $backup) { Remove-Item -LiteralPath $backup -Recurse -Force }
@@ -120,7 +130,7 @@ try {
         $lic = Join-Path $From 'pump-CHIP-nuked-LICENSE-LGPL-2.1.txt'
         $src = Join-Path $From 'pump-CHIP-nuked-source'
         if ((Test-Path -LiteralPath $lic) -or (Test-Path -LiteralPath $src)) {
-            if (Test-Path -LiteralPath $lgplDir) { Remove-Item -LiteralPath $lgplDir -Recurse -Force }
+            Backup-Lgpl $lgplDir
             $created += $lgplDir
             New-Item -ItemType Directory -Path $lgplDir -Force | Out-Null
             if (Test-Path -LiteralPath $lic) { Copy-Item -LiteralPath $lic -Destination $lgplDir -Force }
@@ -129,7 +139,7 @@ try {
     }
     else {
         $lgplDir = Join-Path $common 'pump-CHIP-nuked'
-        if (Test-Path -LiteralPath $lgplDir) { Remove-Item -LiteralPath $lgplDir -Recurse -Force }
+        Backup-Lgpl $lgplDir
     }
     $ordered = @($new | Where-Object { $_.Place.Pattern -like 'pump_nuked_*' }) + @($new | Where-Object { $_.Place.Pattern -notlike 'pump_nuked_*' })
     foreach ($n in $ordered) {
@@ -147,14 +157,25 @@ catch {
     Write-Host "Something went wrong: $($_.Exception.Message)"
     # take out what this run put in (newest first), then put the previous version back from the backup
     for ($i = $created.Count - 1; $i -ge 0; $i--) {
-        try { if (Test-Path -LiteralPath $created[$i]) { Remove-Item -LiteralPath $created[$i] -Recurse -Force } } catch { }
+        try { if (Test-Path -LiteralPath $created[$i]) { Remove-Item -LiteralPath $created[$i] -Recurse -Force } }
+        catch { $leftover += $created[$i] }
     }
-    $restored = $true
+    $restored = ($leftover.Count -eq 0)
+    if ($lgplMoved) {   # the previous licence / source folder goes back with the previous plugins
+        try {
+            $lk = Join-Path $backup 'pump-CHIP-nuked'
+            if ((Test-Path -LiteralPath $lk) -and -not (Test-Path -LiteralPath $lgplMoved)) { Move-Item -LiteralPath $lk -Destination $lgplMoved -Force }
+        } catch { $restored = $false }
+    }
     foreach ($o in $old) {
         try {
             $bk = Join-Path (Join-Path $backup $o.Place.Name) $o.Item.Name
             if (Test-Path -LiteralPath $bk) { Move-Item -LiteralPath $bk -Destination $o.Place.Dir -Force }
         } catch { $restored = $false }
+    }
+    if ($leftover.Count -gt 0) {
+        Write-Host 'These new files could not be removed (a host may have them open). Close the host and delete them:'
+        foreach ($l in $leftover) { Write-Host "  $l" }
     }
     if ($restored) { Write-Host 'The previous plugins were put back; nothing is changed.' }
     elseif (Test-Path -LiteralPath $backup) { Write-Host "The previous plugins are in $backup (copy them back into the VST3 / CLAP folders to undo)." }

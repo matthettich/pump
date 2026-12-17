@@ -62,7 +62,12 @@ inline std::string moduleDir()   // the folder of the binary this code is in
    #else
     Dl_info i;
     if (!dladdr((void*)&moduleDir, &i) || !i.dli_fname) return "";
-    std::string s = i.dli_fname; const size_t k = s.find_last_of('/');
+    // dladdr gives the name the module was loaded by, which can be relative (a host started as ./bin/host): resolve it to the real
+    // absolute path, so the adjacent libraries are found by absolute path (relative candidates are never tried)
+    char* abs = realpath(i.dli_fname, nullptr);
+    if (!abs) return "";
+    std::string s = abs; free(abs);
+    const size_t k = s.find_last_of('/');
     return k == std::string::npos ? "" : s.substr(0, k);
    #endif
 }
