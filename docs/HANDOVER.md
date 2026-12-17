@@ -53,7 +53,7 @@ one voice, ms per second of audio: Nuked OPL3 36, OPN2 80, OPM 273 (heavy); ymfm
 
 **Not verified / open.**
 - macOS and Windows builds not run (Makefile rules for .dylib / .dll written, not built); wasm not built (no wasi-sdk here; compiled natively only).
-- Windows installer (`installer/windows/pump-install.ps1`) copies only `pump-*.clap`: it must also copy `pump_nuked_*.dll` beside the CLAP, or the NUKED chips are silent in the CLAP.
+- Windows installer (`installer/windows/pump-install.ps1`): now also copies `pump_nuked_*.dll` beside the CLAP (lead, 17 Dec); not yet run on Windows.
 - Multi-timbral not done. Shared modulation matrix not used (only COIL has one; TABLE its own).
 - Nuked OPN2's chip type is a library global: two instances in different DAC modes on two threads can mix modes.
 - Nuked OPN2 / OPM writes cost chip time (frames flushed): a faint tick is possible. Nuked OPM is heavy.

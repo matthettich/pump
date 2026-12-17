@@ -47,7 +47,9 @@ if ($testRoot) {
 $places = @(
     @{ Name = 'VST3';        Dir = (Join-Path $common 'VST3');     Pattern = 'pump-*.vst3'; Source = $From },
     @{ Name = 'CLAP';        Dir = (Join-Path $common 'CLAP');     Pattern = 'pump-*.clap'; Source = (Join-Path $From 'CLAP') },
+    @{ Name = 'CLAP';        Dir = (Join-Path $common 'CLAP');     Pattern = 'pump_nuked_*.dll'; Source = (Join-Path $From 'CLAP') },   # pump CHIP: the LGPL Nuked chip libraries sit beside the .clap
     @{ Name = 'VST3 (user)'; Dir = (Join-Path $userCommon 'VST3'); Pattern = 'pump-*.vst3'; Source = $null },
+    @{ Name = 'CLAP (user)'; Dir = (Join-Path $userCommon 'CLAP'); Pattern = 'pump_nuked_*.dll'; Source = $null },
     @{ Name = 'CLAP (user)'; Dir = (Join-Path $userCommon 'CLAP'); Pattern = 'pump-*.clap'; Source = $null }
 )
 $backup = Join-Path $common 'pump-previous'
