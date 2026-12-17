@@ -41,7 +41,7 @@ loader, `nuked/` the three wrappers, `ChipParams.hpp`, `ChipDsp.hpp` shared with
 (`SynthChip`), `wasm/pump_meta.cpp`, `wasm/build.sh`, parity test `build/tests/parity_chip` (all 38 settings identical).
 
 **Licensing.** ymfm (BSD-3) is compiled into the plugin. The Nuked cores (LGPL-2.1+) are NOT linked in: each is its own shared library
-(`libpump_nuked_{opl3,opn2,opm}` .so / .dylib / .dll) loaded at start (env `PUMP_CHIP_NUKED_DIR`, then beside the binary, mac `Contents/Frameworks`).
+(`libpump_nuked_{opl3,opn2,opm}` .so / .dylib / .dll) loaded at start (env `PUMP_CHIP_NUKED_DIR` if absolute, then beside the binary, mac `Contents/Frameworks`; absolute paths only, no parent folders; OPN2 interface version 2, OPL3 / OPM 1).
 A missing library = silent chip + a message in the window. Placement: VST3 on every OS (and the mac .clap / .component) carries them inside the
 bundle; Windows / Linux CLAP is a single file, so the libraries sit BESIDE it in `bin/` (CI copies them into the zips). Notices in
 THIRD_PARTY_NOTICES.md; `tools/check-licence-boundary.sh` rule 3 keeps Nuked sources out of everything but `plugins/chip/nuked/`. The Thunder Plus

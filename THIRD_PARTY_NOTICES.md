@@ -98,7 +98,9 @@ build of your own changed Nuked source that has the same interface; nothing else
 Every release download carries the LGPL-2.1 text (pump-CHIP-nuked-LICENSE-LGPL-2.1.txt) and the corresponding source of the libraries
 (pump-CHIP-nuked-source/: the cores, the wrappers and the build line) beside them. The libraries are only ever loaded from the folders
 above, never from the system's search path.
-Setting the environment variable PUMP_CHIP_NUKED_DIR to a folder makes pump CHIP look there first. The pump wrappers are pump's code;
+Setting the environment variable PUMP_CHIP_NUKED_DIR to a folder (an absolute path; a relative one is ignored) makes pump CHIP look there first.
+A replacement must report the interface version pump CHIP expects from `pumpnk_abi()` (pump_nuked.h): 1 for OPL3 and OPM, 2 for OPN2 (a per-instance
+DAC mode); a library with another version is not loaded and its chip stays silent. On Windows the library's own dependencies resolve only from its folder and System32. The pump wrappers are pump's code;
 build the three libraries from the release's pump-CHIP-nuked-source/ folder with only make and a C compiler:
 `make -C plugins/chip/nuked -f Makefile.libs` (result in plugins/chip/nuked/build/); in the full repository `make -C plugins/chip` (`nuked-vst3` / `nuked-clap` rules) builds them into the plugin bundles. The web build (Thunder Plus) contains ymfm only, no Nuked code.
 

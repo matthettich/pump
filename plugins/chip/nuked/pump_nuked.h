@@ -1,7 +1,7 @@
 /* pump CHIP: the C interface of the three Nuked chip libraries (libpump_nuked_opl3 / _opn2 / _opm).
  *
  * Each Nuked emulator (Nuke.YKT, LGPL-2.1-or-later) is built as its OWN shared library, unmodified sources plus the thin wrapper in this folder, and the plugin
- * loads it at run time (ChipNukedLoader.hpp), so a user can replace the library with one built from changed Nuked sources (same interface). The wrapper
+ * loads it at run time (ChipNuked.hpp), so a user can replace the library with one built from changed Nuked sources (same interface). The wrapper
  * files are licensed LGPL-2.1-or-later like the library they are linked into; the rest of pump CHIP (the resampler, voices, UI) is NOT in the library and
  * only calls this interface.
  *
@@ -9,7 +9,8 @@
  * plugin instances can share one library. All sample values are float, 1.0 = 32768, interleaved left / right, at the chip's own frame rate (pumpnk_rate):
  * the chip -> its DAC stage; the sinc resampler to the host rate is the plugin's.
  *
- *   pumpnk_abi()                  interface version (1)
+ *   pumpnk_abi()                  interface version: 1 for OPL3 and OPM, 2 for OPN2 (its DAC mode is per instance; version 1 kept it process-wide).
+ *                                 The plugin loads a library only if it reports the version expected for its chip.
  *   pumpnk_name()                 "Nuked OPL3 1.8" ...
  *   pumpnk_rate()                 the chip's frame rate in Hz
  *   pumpnk_create() / _destroy    allocate / free an instance (not real-time: call from the plugin's constructor)

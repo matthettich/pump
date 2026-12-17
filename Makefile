@@ -59,7 +59,11 @@ CHIP_NK := opl3:nuked-opl3/opl3.c opn2:nuked-opn2/ym3438.c opm:nuked-opm/opm.c
 build/tests/nuked/libpump_nuked_%$(CHIP_NK_EXT): plugins/chip/nuked/pump_nuked_%.c plugins/chip/nuked/pump_nuked.h
 	@mkdir -p build/tests/nuked
 	$(CC) -O2 -fPIC -fvisibility=hidden -w -Iplugins/chip/nuked -Ithird_party/$(dir $(word 2,$(subst :, ,$(filter $*:%,$(CHIP_NK))))) $(CHIP_NK_FLAGS) -o $@ $< third_party/$(word 2,$(subst :, ,$(filter $*:%,$(CHIP_NK))))
-CHIP_NK_LIBS := $(foreach c,opl3 opn2 opm,build/tests/nuked/libpump_nuked_$(c)$(CHIP_NK_EXT))
+# an old (interface 1) OPN2 stand-in the loader must refuse (test_chip)
+build/tests/nuked_old/libpump_nuked_opn2$(CHIP_NK_EXT): tests/nuked_opn2_abi1.c plugins/chip/nuked/pump_nuked.h
+	@mkdir -p build/tests/nuked_old
+	$(CC) -O2 -fPIC -w -Iplugins/chip/nuked $(CHIP_NK_FLAGS) -o $@ $<
+CHIP_NK_LIBS := build/tests/nuked_old/libpump_nuked_opn2$(CHIP_NK_EXT) $(foreach c,opl3 opn2 opm,build/tests/nuked/libpump_nuked_$(c)$(CHIP_NK_EXT))
 # each test library also depends on its core's .c and .h (the pattern rule above names only the wrapper)
 build/tests/nuked/libpump_nuked_opl3$(CHIP_NK_EXT): third_party/nuked-opl3/opl3.c third_party/nuked-opl3/opl3.h
 build/tests/nuked/libpump_nuked_opn2$(CHIP_NK_EXT): third_party/nuked-opn2/ym3438.c third_party/nuked-opn2/ym3438.h

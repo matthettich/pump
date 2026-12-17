@@ -101,6 +101,7 @@ if ($locked.Count -gt 0) {
 }
 
 # ---- move the old ones into the backup (the last version only) ----------------------------------------------------
+$created = @()   # everything this run newly puts in place: taken out again if something goes wrong
 try {
     if ($old.Count -gt 0) {
         if (Test-Path -LiteralPath $backup) { Remove-Item -LiteralPath $backup -Recurse -Force }
@@ -111,31 +112,52 @@ try {
         }
     }
 
-    # ---- copy the new ones in -------------------------------------------------------------------------------------
-    foreach ($n in $new) {
-        $dir = $n.Place.Dir
-        if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
-        Copy-Item -LiteralPath $n.Item.FullName -Destination $dir -Recurse -Force
-        # downloaded files carry a "came from the internet" mark: the copies don't need it
-        try { Get-ChildItem -LiteralPath (Join-Path $dir $n.Item.Name) -Recurse -File | Unblock-File } catch { }
-    }
-    # pump CHIP's Nuked libraries are LGPL: the licence text and the corresponding source are installed beside them
-    $lgplDir = Join-Path $common 'pump-CHIP-nuked'
-    if (Test-Path -LiteralPath $lgplDir) { Remove-Item -LiteralPath $lgplDir -Recurse -Force }
+    # ---- copy the new ones in: the companions first (pump CHIP's Nuked libraries, licence and source), then the plugins that need them,
+    # so a plugin only becomes visible to a host once everything it loads is in place
     if (-not $Uninstall) {
+        # pump CHIP's Nuked libraries are LGPL: the licence text and the corresponding source are installed beside them
+        $lgplDir = Join-Path $common 'pump-CHIP-nuked'
         $lic = Join-Path $From 'pump-CHIP-nuked-LICENSE-LGPL-2.1.txt'
         $src = Join-Path $From 'pump-CHIP-nuked-source'
         if ((Test-Path -LiteralPath $lic) -or (Test-Path -LiteralPath $src)) {
+            if (Test-Path -LiteralPath $lgplDir) { Remove-Item -LiteralPath $lgplDir -Recurse -Force }
+            $created += $lgplDir
             New-Item -ItemType Directory -Path $lgplDir -Force | Out-Null
             if (Test-Path -LiteralPath $lic) { Copy-Item -LiteralPath $lic -Destination $lgplDir -Force }
             if (Test-Path -LiteralPath $src) { Copy-Item -LiteralPath $src -Destination $lgplDir -Recurse -Force }
         }
     }
+    else {
+        $lgplDir = Join-Path $common 'pump-CHIP-nuked'
+        if (Test-Path -LiteralPath $lgplDir) { Remove-Item -LiteralPath $lgplDir -Recurse -Force }
+    }
+    $ordered = @($new | Where-Object { $_.Place.Pattern -like 'pump_nuked_*' }) + @($new | Where-Object { $_.Place.Pattern -notlike 'pump_nuked_*' })
+    foreach ($n in $ordered) {
+        $dir = $n.Place.Dir
+        if (-not (Test-Path -LiteralPath $dir)) { $created += $dir; New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+        $target = Join-Path $dir $n.Item.Name
+        $created += $target
+        Copy-Item -LiteralPath $n.Item.FullName -Destination $dir -Recurse -Force
+        # downloaded files carry a "came from the internet" mark: the copies don't need it
+        try { Get-ChildItem -LiteralPath $target -Recurse -File | Unblock-File } catch { }
+    }
     if ($Uninstall -and (Test-Path -LiteralPath $backup)) { Remove-Item -LiteralPath $backup -Recurse -Force }
 }
 catch {
     Write-Host "Something went wrong: $($_.Exception.Message)"
-    if (Test-Path -LiteralPath $backup) { Write-Host "The previous plugins are in $backup (copy them back into the VST3 / CLAP folders to undo)." }
+    # take out what this run put in (newest first), then put the previous version back from the backup
+    for ($i = $created.Count - 1; $i -ge 0; $i--) {
+        try { if (Test-Path -LiteralPath $created[$i]) { Remove-Item -LiteralPath $created[$i] -Recurse -Force } } catch { }
+    }
+    $restored = $true
+    foreach ($o in $old) {
+        try {
+            $bk = Join-Path (Join-Path $backup $o.Place.Name) $o.Item.Name
+            if (Test-Path -LiteralPath $bk) { Move-Item -LiteralPath $bk -Destination $o.Place.Dir -Force }
+        } catch { $restored = $false }
+    }
+    if ($restored) { Write-Host 'The previous plugins were put back; nothing is changed.' }
+    elseif (Test-Path -LiteralPath $backup) { Write-Host "The previous plugins are in $backup (copy them back into the VST3 / CLAP folders to undo)." }
     Done 1
 }
 

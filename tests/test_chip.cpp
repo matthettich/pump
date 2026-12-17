@@ -17,6 +17,7 @@
 #include <new>
 #include <random>
 #include <string>
+#include <unistd.h>
 
 using namespace pump;
 using namespace pump::chip;
@@ -100,7 +101,43 @@ static std::string sha256Of(const std::string& path)
 int main()
 {
     // the Nuked libraries: where `make tests` built them, unless the caller says otherwise
-    setenv("PUMP_CHIP_NUKED_DIR", "build/tests/nuked", 0);
+    {   // absolute: a relative override is ignored by the loader
+        char cwd[4096] = {};
+        if (getcwd(cwd, sizeof cwd)) setenv("PUMP_CHIP_NUKED_DIR", (std::string(cwd) + "/build/tests/nuked").c_str(), 0);
+    }
+
+    printf("== Nuked loader rules\n");
+    {
+        using namespace pump::chip;
+        bool sk = false;
+        CHECK(nukedOverrideDir("build/tests/nuked", &sk).empty() && sk, "relative override ignored (and reported)");
+        CHECK(nukedOverrideDir("", &sk).empty() && !sk && nukedOverrideDir(nullptr, &sk).empty() && !sk, "unset / empty override: nothing, not reported");
+        CHECK(nukedOverrideDir("/opt/nk", &sk) == "/opt/nk" && !sk, "absolute override accepted");
+        const auto c = nukedCandidates("/opt/nk", "/p/Plugin.vst3/Contents/x86_64-linux", "lib.so");
+        CHECK(c.size() >= 2 && c[0] == "/opt/nk/lib.so" && c[1] == "/p/Plugin.vst3/Contents/x86_64-linux/lib.so", "override first, then the module's folder");
+        bool parent = false, rel = false;
+        for (const std::string& t : c) { if (t.find("..") != std::string::npos || t.find("Frameworks") != std::string::npos) parent = true; if (t[0] != '/') rel = true; }
+       #ifdef __APPLE__
+        parent = false;
+       #endif
+        CHECK(!parent && !rel, "no parent-folder or Frameworks candidates off macOS, all absolute");
+        const auto c2 = nukedCandidates("", "relative/dir", "lib.so");
+        CHECK(c2.empty(), "a relative module folder gives no candidate");
+        CHECK(nukedExpectedAbi("opn2") == 2 && nukedExpectedAbi("opl3") == 1 && nukedExpectedAbi("opm") == 1, "expected interface: OPN2 2, OPL3 / OPM 1");
+        NukedLib old;
+        char cwd[4096] = {};
+        if (getcwd(cwd, sizeof cwd))
+        {
+            const std::string dir = std::string(cwd) + "/build/tests/nuked_old";
+           #ifdef __APPLE__
+            const char* ext = ".dylib";
+           #else
+            const char* ext = ".so";
+           #endif
+            detail::loadNukedFrom(old, "opn2", { dir + "/libpump_nuked_opn2" + ext });
+            CHECK(!old.loaded && old.error.find("interface version 1") != std::string::npos, "an interface-1 OPN2 library is rejected (%s)", old.error.c_str());
+        }
+    }
 
     printf("== chips: sound, pitch, release, CPU\n");
     for (int c = 0; c < kNumChips; ++c)

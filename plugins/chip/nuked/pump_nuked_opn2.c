@@ -15,7 +15,7 @@ struct pumpnk_chip {
     int clk; int32_t accl, accr;       /* clocks done inside a write: part of a frame */
     float dcl, dcr;          /* Clean: the chip's constant offset, a slow average, taken out */
 };
-int         pumpnk_abi(void) { return 1; }
+int         pumpnk_abi(void) { return 2; }   /* 2: the DAC mode is per instance (1 kept it process-wide) */
 const char* pumpnk_name(void) { return "Nuked OPN2 1.0.9"; }
 double      pumpnk_rate(void) { return PUMPNK_RATE; }
 static void apply_type(pumpnk_chip* c) { OPN2_SetChipType(&c->chip, c->dac == 0 ? ym3438_mode_ym2612 : 0); }
