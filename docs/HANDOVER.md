@@ -2,11 +2,11 @@
 
 The pick-up doc: where things stand, what is verified and what is not, and what is open. Conventions and the layout
 are in [DEVELOPING.md](DEVELOPING.md) and the plan is in [ROADMAP.md](ROADMAP.md); this file does not repeat them.
-Last updated 2026-12-10 (pump MIST; pump VAULT; pump BLUR; before them 2026-11-08: pump STRETCH; before it 2026-11-02: pump STRIP; pump MASTER; pump ROOM PHONE MIC; before it: ACID, X0X, GLOSS; pump ROOM, GUI pass, COIL modulation, LIFE sound, AU crash fix).
+Last updated 2026-12-17 (pump CHIP; before it 2026-12-10: pump MIST; pump VAULT; pump BLUR; before them 2026-11-08: pump STRETCH; before it 2026-11-02: pump STRIP; pump MASTER; pump ROOM PHONE MIC; before it: ACID, X0X, GLOSS; pump ROOM, GUI pass, COIL modulation, LIFE sound, AU crash fix).
 
 ## State
 
-- 55 plugins (effects, mastering, instruments, and ROOM room correction), VST3 + CLAP everywhere, AU on macOS. All build on macOS with
+- 56 plugins (effects, mastering, instruments, and ROOM room correction), VST3 + CLAP everywhere, AU on macOS. All build on macOS with
   `make -C plugins/<name> MACOS=true` (serial per plugin, see "Build gotchas").
 - CI (`.github/workflows/build.yml`) builds Windows x64 (MinGW cross-compile), macOS universal, Linux, runs the DSP
   tests and the licence-boundary check, and refreshes the `latest` pre-release on every push to `main`.
@@ -24,6 +24,41 @@ Last updated 2026-12-10 (pump MIST; pump VAULT; pump BLUR; before them 2026-11-0
   It ignores comments that merely mention MACHINE. Negative-tested against six injected violations.
 - DPF prints `Unknown license string 'All rights reserved (c) wake'` while generating the AU plist. Harmless: DPF only
   knows SPDX names, "Proprietary" hit the same warning, and the string is not written into the plist.
+
+## pump CHIP, FM chip synth (2026-12-17)
+
+**What.** `plugins/chip` (id `pmCI`, CLAP `com.wake.pump.chip`, jade accent in `common/ui/Theme.hpp`, 1000x620 window): ONE chip per instance,
+polyphonic over its real channels (free channel, then the one releasing longest, then the oldest held note is stolen; same note again
+reuses its channel; chip LFO shared). Chips: Nuked OPL3 / OPN2 / OPM and ymfm OPL, OPL2, OPL3, OPLL, OPN, OPNA, OPNB, OPN2, YM3438, OPM, OPZ.
+Chain: chip at its native rate -> DAC model (YAC512 / YM3012 / YM3016, float DAC with floor-truncating shift 0..6, Nuked OPN2's YM2612 /
+YM3438 ladder, or Clean) -> 96-tap Kaiser sinc resampler (port of Thunder Plus's chip_resample.h) -> gain, soft limit, SafetyLimiter.
+Pages: OPL operators, OPN 4-op, OPM, OPLL instrument picker. 37 presets (OPL 8, OPLL 8, OPN 8, OPM 9, NUKED 3 + Default). Params
+are append-only (169; `tests/data/param_ids.txt` updated). Written over the Thunder Plus chip engine (`ChipLive`) read from branch beta-chip-live.
+
+**Where.** `plugins/chip/` (`ChipEngine.hpp` voices/registers/resampler, `ChipYmfm.cpp` + `Ymfm_*.cpp` ymfm backends, `ChipNuked.hpp` library
+loader, `nuked/` the three wrappers, `ChipParams.hpp`, `ChipDsp.hpp` shared with the web build, `UIChip.cpp`); sources in `third_party/`
+(`PINS.md` has the pins and sha256 of every file; `tests/test_chip.cpp` checks them); `tests/test_chip.cpp`; web: `wasm/pump_synth.cpp`
+(`SynthChip`), `wasm/pump_meta.cpp`, `wasm/build.sh`, parity test `build/tests/parity_chip` (all 38 settings identical).
+
+**Licensing.** ymfm (BSD-3) is compiled into the plugin. The Nuked cores (LGPL-2.1+) are NOT linked in: each is its own shared library
+(`libpump_nuked_{opl3,opn2,opm}` .so / .dylib / .dll) loaded at start (env `PUMP_CHIP_NUKED_DIR`, then beside the binary, mac `Contents/Frameworks`).
+A missing library = silent chip + a message in the window. Placement: VST3 on every OS (and the mac .clap / .component) carries them inside the
+bundle; Windows / Linux CLAP is a single file, so the libraries sit BESIDE it in `bin/` (CI copies them into the zips). Notices in
+THIRD_PARTY_NOTICES.md; `tools/check-licence-boundary.sh` rule 3 keeps Nuked sources out of everything but `plugins/chip/nuked/`. The Thunder Plus
+wasm has ymfm only (`PUMP_CHIP_NO_NUKED`): a Nuked chip plays as its ymfm twin there.
+
+**Verified (Linux).** `make -C plugins/chip vst3 clap jack` build with the UI; `build/tests/test_chip` (14 chips: sound, pitch, release,
+stealing, DAC modes, 37 presets, state round trip, random fuzz, level -19..-20 dBFS RMS chord, pins) and `test_presets`, `parity_chip` pass. CPU at 48 kHz,
+one voice, ms per second of audio: Nuked OPL3 36, OPN2 80, OPM 273 (heavy); ymfm 9-24. Screenshots from `tools/shot.sh`.
+
+**Not verified / open.**
+- macOS and Windows builds not run (Makefile rules for .dylib / .dll written, not built); wasm not built (no wasi-sdk here; compiled natively only).
+- Windows installer (`installer/windows/pump-install.ps1`) copies only `pump-*.clap`: it must also copy `pump_nuked_*.dll` beside the CLAP, or the NUKED chips are silent in the CLAP.
+- Multi-timbral not done. Shared modulation matrix not used (only COIL has one; TABLE its own).
+- Nuked OPN2's chip type is a library global: two instances in different DAC modes on two threads can mix modes.
+- Nuked OPN2 / OPM writes cost chip time (frames flushed): a faint tick is possible. Nuked OPM is heavy.
+- Preset patches are hand-written from datasheet values, not auditioned by ear. OPZ waves partly guessed by ymfm. Output is mono (L = R).
+- No latency reported for the resampler (96 taps, ~1 ms). Audio-thread paths: `ChipEngine.hpp` (`process`, `advance`, `mix`, voice / register writes), `ChipYmfm.cpp`, `ChipNuked.hpp` backends, `nuked/*.c`.
 
 ## ORBIT note-on click (2026-12-10)
 

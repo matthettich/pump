@@ -2,7 +2,7 @@
 # Keeps pump MACHINE's GPL-3.0 code out of every other plugin (see /LICENSE and plugins/machine/NOTICE.md).
 #   sh tools/check-licence-boundary.sh        exit 0 when clean, 1 with a list of offending files
 #
-# Two rules:
+# Three rules (3: CHIP's LGPL Nuked cores stay separate libraries):
 #   1. Nothing in common/ or in another plugin's folder may include, link or name MACHINE's sources.
 #   2. MACHINE must declare its own licence (getLicense() returns GPL-3.0-only).
 # The build, the test list, the docs and the CI packaging legitimately mention MACHINE and are not checked.
@@ -36,6 +36,16 @@ others=$(grep -rln 'getLicense' plugins --include=*.hpp --include=*.cpp | grep -
 if [ -n "$others" ]; then
     echo "licence boundary: only MACHINE may override getLicense(); found in:"
     echo "$others" | sed 's/^/  /'
+    fail=1
+fi
+
+# Rule 3: pump CHIP's Nuked cores (LGPL-2.1+) are built only as their own shared libraries (plugins/chip/nuked/*.c): nothing else
+# may include their sources or build them into a plugin, and the web build (wasm/) must not touch them.
+nk=$(grep -rlE '(nuked-(opl3|opn2|opm)/|ym3438\.[ch])' common plugins wasm --include=*.hpp --include=*.cpp --include=*.h --include=*.c --include=*.sh \
+        2>/dev/null | grep -vE '^(plugins/chip/nuked/|plugins/chip/Chip(Nuked|Params|Backend)\.hpp$|plugins/chip/Makefile$)')
+if [ -n "$nk" ]; then
+    echo "licence boundary: Nuked (LGPL) sources may only be built as the separate libraries in plugins/chip/nuked/; found references in:"
+    echo "$nk" | sed 's/^/  /'
     fail=1
 fi
 

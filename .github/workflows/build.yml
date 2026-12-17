@@ -87,6 +87,8 @@ jobs:
           mkdir -p dist/pump-windows
           cp -r bin/*.vst3 dist/pump-windows/
           mkdir -p dist/pump-windows/CLAP && cp bin/*.clap dist/pump-windows/CLAP/
+          # pump CHIP's three Nuked libraries (LGPL, replaceable): inside the .vst3 bundle already; a .clap is one file, so they sit beside it
+          cp bin/pump_nuked_*.dll dist/pump-windows/CLAP/
           cp docs/INSTALL-windows.txt dist/pump-windows/INSTALL.txt
           cp installer/windows/*.bat dist/pump-windows/
           mkdir -p dist/pump-windows/installer && cp installer/windows/pump-install.ps1 dist/pump-windows/installer/
@@ -263,6 +265,7 @@ jobs:
       - name: Package
         run: |
           mkdir -p dist/pump-linux && cp -r bin/*.vst3 bin/*.clap dist/pump-linux/ && cp THIRD_PARTY_NOTICES.md dist/pump-linux/
+          cp bin/libpump_nuked_*.so dist/pump-linux/   # pump CHIP's Nuked libraries (LGPL), beside the .clap; the .vst3 bundle has its own copies
           cp plugins/machine/NOTICE.md dist/pump-linux/pump-MACHINE-NOTICE.md && cp plugins/machine/fw/LICENSE dist/pump-linux/pump-MACHINE-LICENSE-GPL-3.0.txt
           cd dist && tar czf pump-linux.tar.gz pump-linux
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4

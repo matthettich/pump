@@ -39,6 +39,7 @@
 #include "../plugins/mono/MonoParams.hpp"
 #include "../plugins/poly/PolyParams.hpp"
 #include "../plugins/coil/CoilParams.hpp"
+#include "../plugins/chip/ChipParams.hpp"
 #include "../plugins/orbit/OrbitParams.hpp"
 #include "../plugins/fold/FoldParams.hpp"
 #include "../plugins/gloss/GlossParams.hpp"
@@ -133,7 +134,7 @@ int main(int argc, char** argv)
 {
     if (argc > 1 && std::strcmp(argv[1], "synth") == 0)
     {
-        std::printf("{\"version\":1,\"types\":[\"mono\",\"poly\",\"coil\",\"orbit\",\"fold\",\"gloss\",\"tract\",\"strike\",\"boing\",\"x0x\",\"life\",\"freeze\",\"wob\",\"acid\",\"kit\",\"modal\",\"phase\",\"prism\",\"vector\",\"zip\",\"break\"],\"synth\":{\n");
+        std::printf("{\"version\":1,\"types\":[\"mono\",\"poly\",\"coil\",\"orbit\",\"fold\",\"gloss\",\"tract\",\"strike\",\"boing\",\"x0x\",\"life\",\"freeze\",\"wob\",\"acid\",\"kit\",\"modal\",\"phase\",\"prism\",\"vector\",\"zip\",\"break\",\"chip\"],\"synth\":{\n");
         dump("mono", "MONO", "Analog Mono Synth", mono::params(), mono::presets(), false);
         dump("poly", "POLY", "Vintage Poly Synth", poly::params(), poly::presets(), false);
         dump("coil", "COIL", "Spring Synth", coil::params(), coil::presets(), false);
@@ -154,7 +155,8 @@ int main(int argc, char** argv)
         dump("prism", "PRISM", "Resynthesis Synth", prism::params(), prism::presets(), false);
         dump("vector", "VECTOR", "Vector Synth", vector::params(), vector::presets(), false);
         dump("zip", "ZIP", "Zipper Synth", zip::params(), zip::presets(), false);
-        dump("break", "BREAK", "Break Chopper", brk::params(), brk::presets(), true);
+        dump("break", "BREAK", "Break Chopper", brk::params(), brk::presets(), false);
+        dump("chip", "CHIP", "FM Chip Synth", chip::params(), chip::presets(), true);
         std::printf("}}\n");
         return 0;
     }
