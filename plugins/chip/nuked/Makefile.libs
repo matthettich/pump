@@ -33,7 +33,7 @@ clean:
 	rm -f $(LIBS)
 
 define RULE
-$(OUT)/$(PRE)pump_nuked_$(1)$(EXT): pump_nuked_$(1).c pump_nuked.h $(SRC_$(1))
+$(OUT)/$(PRE)pump_nuked_$(1)$(EXT): pump_nuked_$(1).c pump_nuked.h $(SRC_$(1)) $(SRC_$(1):.c=.h)
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -fPIC -fvisibility=hidden -w -I. -I$(dir $(SRC_$(1))) $(call LINK,$(1)) -o $$@ pump_nuked_$(1).c $(SRC_$(1)) $(LDFLAGS)
 endef

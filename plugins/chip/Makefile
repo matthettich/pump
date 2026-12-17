@@ -34,7 +34,7 @@ NK_LINK = -shared -fPIC -Wl,-soname,$(NK_PRE)pump_nuked_$(1)$(NK_EXT)
 endif
 NK_LIBS = $(foreach c,$(NK_CHIPS),$(NK_DIR)/$(NK_PRE)pump_nuked_$(c)$(NK_EXT))
 define NK_RULE
-$(NK_DIR)/$(NK_PRE)pump_nuked_$(1)$(NK_EXT): nuked/pump_nuked_$(1).c nuked/pump_nuked.h $(NK_SRC_$(1)) $(dir $(NK_SRC_$(1)))
+$(NK_DIR)/$(NK_PRE)pump_nuked_$(1)$(NK_EXT): nuked/pump_nuked_$(1).c nuked/pump_nuked.h $(NK_SRC_$(1)) $(NK_SRC_$(1):.c=.h) $(dir $(NK_SRC_$(1)))
 	@mkdir -p $(NK_DIR)
 	@echo "Compiling $$(@F) (Nuked $(1), a separate library)"
 	$(SILENT)$(CC) $(CFLAGS) -O2 -fPIC -fvisibility=hidden -w -Inuked -I$(dir $(NK_SRC_$(1))) $(call NK_LINK,$(1)) -o $$@ nuked/pump_nuked_$(1).c $(NK_SRC_$(1)) $(LDFLAGS)

@@ -60,6 +60,10 @@ build/tests/nuked/libpump_nuked_%$(CHIP_NK_EXT): plugins/chip/nuked/pump_nuked_%
 	@mkdir -p build/tests/nuked
 	$(CC) -O2 -fPIC -fvisibility=hidden -w -Iplugins/chip/nuked -Ithird_party/$(dir $(word 2,$(subst :, ,$(filter $*:%,$(CHIP_NK))))) $(CHIP_NK_FLAGS) -o $@ $< third_party/$(word 2,$(subst :, ,$(filter $*:%,$(CHIP_NK))))
 CHIP_NK_LIBS := $(foreach c,opl3 opn2 opm,build/tests/nuked/libpump_nuked_$(c)$(CHIP_NK_EXT))
+# each test library also depends on its core's .c and .h (the pattern rule above names only the wrapper)
+build/tests/nuked/libpump_nuked_opl3$(CHIP_NK_EXT): third_party/nuked-opl3/opl3.c third_party/nuked-opl3/opl3.h
+build/tests/nuked/libpump_nuked_opn2$(CHIP_NK_EXT): third_party/nuked-opn2/ym3438.c third_party/nuked-opn2/ym3438.h
+build/tests/nuked/libpump_nuked_opm$(CHIP_NK_EXT): third_party/nuked-opm/opm.c third_party/nuked-opm/opm.h
 build/tests/test_chip: tests/test_chip.cpp build/tests/pffft.o $(patsubst plugins/chip/%.cpp,build/tests/chip_%.o,$(CHIP_YM)) $(CHIP_NK_LIBS) $(wildcard common/*.hpp common/dsp/*.hpp plugins/chip/*.hpp)
 	@mkdir -p build/tests
 	$(CXX) $(TEST_FLAGS) -Iplugins/chip -Ithird_party/ymfm/src $< build/tests/pffft.o $(patsubst plugins/chip/%.cpp,build/tests/chip_%.o,$(CHIP_YM)) -lpthread -ldl -o $@
