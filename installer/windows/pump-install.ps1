@@ -119,6 +119,18 @@ try {
         # downloaded files carry a "came from the internet" mark: the copies don't need it
         try { Get-ChildItem -LiteralPath (Join-Path $dir $n.Item.Name) -Recurse -File | Unblock-File } catch { }
     }
+    # pump CHIP's Nuked libraries are LGPL: the licence text and the corresponding source are installed beside them
+    $lgplDir = Join-Path $common 'pump-CHIP-nuked'
+    if (Test-Path -LiteralPath $lgplDir) { Remove-Item -LiteralPath $lgplDir -Recurse -Force }
+    if (-not $Uninstall) {
+        $lic = Join-Path $From 'pump-CHIP-nuked-LICENSE-LGPL-2.1.txt'
+        $src = Join-Path $From 'pump-CHIP-nuked-source'
+        if ((Test-Path -LiteralPath $lic) -or (Test-Path -LiteralPath $src)) {
+            New-Item -ItemType Directory -Path $lgplDir -Force | Out-Null
+            if (Test-Path -LiteralPath $lic) { Copy-Item -LiteralPath $lic -Destination $lgplDir -Force }
+            if (Test-Path -LiteralPath $src) { Copy-Item -LiteralPath $src -Destination $lgplDir -Recurse -Force }
+        }
+    }
     if ($Uninstall -and (Test-Path -LiteralPath $backup)) { Remove-Item -LiteralPath $backup -Recurse -Force }
 }
 catch {

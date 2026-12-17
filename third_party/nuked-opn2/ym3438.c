@@ -1,4 +1,12 @@
 /*
+ * MODIFIED FROM UPSTREAM (pump, 17 Dec 2026): Nuked OPN2 as published by Nuke.YKT, with one local change, marked "pump" below.
+ * The chip type (YM2612 / YM3438 DAC mode, status-read mode) was a process-wide global (static chip_type) set by
+ * OPN2_SetChipType(type). It is now the field chip_type of each ym3438_t, OPN2_SetChipType takes the chip
+ * (OPN2_SetChipType(chip, type)), every read uses the instance's own field, and OPN2_Reset keeps the instance's type. Two
+ * instances in different modes can now render on different threads at the same time. The sound of one instance is unchanged.
+ * The upstream licence (LGPL-2.1-or-later, below) applies to this file as changed.
+ */
+/*
  * Copyright (C) 2017-2022 Alexey Khokholov (Nuke.YKT)
  *
  * This file is part of Nuked OPN2.
@@ -219,7 +227,6 @@ static const Bit32u fm_algorithm[4][6][8] = {
     }
 };
 
-static Bit32u chip_type = ym3438_mode_readmode;
 
 static void OPN2_DoIO(ym3438_t *chip)
 {
@@ -982,7 +989,7 @@ static void OPN2_ChOutput(ym3438_t *chip)
     chip->mol = 0;
     chip->mor = 0;
 
-    if (chip_type & ym3438_mode_ym2612)
+    if (chip->chip_type & ym3438_mode_ym2612)
     {
         out_en = ((cycles & 3) == 3) || test_dac;
         /* YM2612 DAC emulation(not verified) */
@@ -1186,7 +1193,9 @@ static void OPN2_KeyOn(ym3438_t*chip)
 void OPN2_Reset(ym3438_t *chip)
 {
     Bit32u i;
+    Bit32u type = chip->chip_type; /* pump: the chip type belongs to the instance and survives a reset */
     memset(chip, 0, sizeof(ym3438_t));
+    chip->chip_type = type;
     for (i = 0; i < 24; i++)
     {
         chip->eg_out[i] = 0x3ff;
@@ -1201,9 +1210,9 @@ void OPN2_Reset(ym3438_t *chip)
     }
 }
 
-void OPN2_SetChipType(Bit32u type)
+void OPN2_SetChipType(ym3438_t *chip, Bit32u type)
 {
-    chip_type = type;
+    chip->chip_type = type;
 }
 
 void OPN2_Clock(ym3438_t *chip, Bit16s *buffer)
@@ -1380,7 +1389,7 @@ Bit32u OPN2_ReadIRQPin(ym3438_t *chip)
 
 Bit8u OPN2_Read(ym3438_t *chip, Bit32u port)
 {
-    if ((port & 3) == 0 || (chip_type & ym3438_mode_readmode))
+    if ((port & 3) == 0 || (chip->chip_type & ym3438_mode_readmode))
     {
         if (chip->mode_test_21[6])
         {
@@ -1410,7 +1419,7 @@ Bit8u OPN2_Read(ym3438_t *chip, Bit32u port)
             chip->status = (chip->busy << 7) | (chip->timer_b_overflow_flag << 1)
                  | chip->timer_a_overflow_flag;
         }
-        if (chip_type & ym3438_mode_ym2612)
+        if (chip->chip_type & ym3438_mode_ym2612)
         {
             chip->status_time = 300000;
         }

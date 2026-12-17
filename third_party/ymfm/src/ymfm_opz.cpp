@@ -1,3 +1,5 @@
+// MODIFIED FROM UPSTREAM (pump, 17 Dec 2026): three left shifts of possibly negative signed values in the OPZ LFO PM code (lfo_pm_phase_step's
+// return, and the two sensitivity >= 6 cases in clock_phases) are written as multiplications by the same power of two; results are identical.
 // BSD 3-Clause License
 //
 // Copyright (c) 2021, Aaron Giles
@@ -363,7 +365,7 @@ int32_t opz_registers::clock_noise_and_lfo()
 	// apply depth to the PM values and return them combined into two
 	int32_t pm0 = ((ampm0 >> 8) * int32_t(lfo_pm_depth())) >> 7;
 	int32_t pm1 = ((ampm1 >> 8) * int32_t(lfo2_pm_depth())) >> 7;
-	return (pm0 & 0xff) | (pm1 << 8);
+	return (pm0 & 0xff) | (pm1 * 256);   // pump: was (pm1 << 8), a left shift of a negative value
 }
 
 
@@ -521,7 +523,7 @@ uint32_t opz_registers::compute_phase_step(uint32_t choffs, uint32_t opoffs, opd
 			if (pm_sensitivity < 6)
 				delta += int8_t(lfo_raw_pm) >> (6 - pm_sensitivity);
 			else
-				delta += int8_t(lfo_raw_pm) << (pm_sensitivity - 5);
+				delta += int8_t(lfo_raw_pm) * (1 << (pm_sensitivity - 5));   // pump: was a left shift of a negative value
 		}
 		uint32_t pm_sensitivity2 = ch_lfo2_pm_sens(choffs);
 		if (pm_sensitivity2 != 0)
@@ -534,7 +536,7 @@ uint32_t opz_registers::compute_phase_step(uint32_t choffs, uint32_t opoffs, opd
 			if (pm_sensitivity2 < 6)
 				delta += int8_t(lfo_raw_pm >> 8) >> (6 - pm_sensitivity2);
 			else
-				delta += int8_t(lfo_raw_pm >> 8) << (pm_sensitivity2 - 5);
+				delta += int8_t(lfo_raw_pm >> 8) * (1 << (pm_sensitivity2 - 5));   // pump: was a left shift of a negative value
 		}
 
 		// apply delta and convert to a frequency number; this translation is

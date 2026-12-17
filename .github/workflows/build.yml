@@ -215,6 +215,11 @@ jobs:
           build_component au "bin/*.component" "/Library/Audio/Plug-Ins/Components"
           build_component clap "bin/*.clap" "/Library/Audio/Plug-Ins/CLAP"
           build_component app "bin/*.app" "/Applications"
+          # the LGPL-2.1 text and the corresponding source of pump CHIP's Nuked libraries ride in the installer too (same files as the zip)
+          rm -rf root-lgpl && mkdir -p root-lgpl
+          cp dist/pump-macos/pump-CHIP-nuked-LICENSE-LGPL-2.1.txt root-lgpl/ && cp -R dist/pump-macos/pump-CHIP-nuked-source root-lgpl/
+          pkgbuild --root root-lgpl --install-location "/Library/Application Support/pump" \
+            --identifier com.wake.pump.lgpl --version "$VERSION" pkgs/pump-lgpl.pkg
           # first: System EQ quit if running, and installed pump plugins this version doesn't have (renamed or removed) move to
           # /Library/Audio/Plug-Ins/pump-previous, as do copies in the user's ~/Library; last: the Audio Unit cache
           # is refreshed

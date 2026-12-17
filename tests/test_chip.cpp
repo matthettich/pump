@@ -14,6 +14,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <new>
 #include <random>
 #include <string>
 
@@ -23,6 +24,13 @@ static int fails = 0;
 #define CHECK(cond, ...) do { if (!(cond)) { ++fails; printf("  FAIL: "); } else printf("  ok: "); printf(__VA_ARGS__); printf("\n"); } while (0)
 
 constexpr double SR = 48000.0;
+
+// counts every heap allocation, so a test can show that Backend::reset() (it runs on the audio thread) makes none
+static long g_allocs = 0;
+void* operator new(size_t n) { ++g_allocs; if (void* p = std::malloc(n ? n : 1)) return p; throw std::bad_alloc(); }
+void operator delete(void* p) noexcept { std::free(p); }
+void operator delete(void* p, size_t) noexcept { std::free(p); }
+
 
 // the smallest Base the DSP needs: parameter values by index
 struct FakeBase {
@@ -226,6 +234,31 @@ int main()
         auto y = render(*d, (int)(SR * 0.8), { { 0, 0x90, 48, 100 }, { 0, 0x90, 55, 100 }, { 0, 0x90, 64, 100 } });
         const double r = 20 * std::log10(std::max(rms(y, (size_t)(SR * 0.1), (size_t)(SR * 0.7)), 1e-9));
         CHECK(r > -26.0 && r < -14.0, "%s: chord %.1f dBFS RMS", chipInfo(c).tag, r);
+    }
+
+    printf("== ymfm power-on reset (no allocation) == a fresh chip\n");
+    for (int id = kYmOpl; id <= kYmOpz; ++id)
+    {
+        auto a = makeYmfmBackend(id), b = makeYmfmBackend(id);   // a is dirtied then reset; b stays fresh
+        std::mt19937 rng(1000 + id);
+        auto pound = [&](Backend& x, int writes, std::vector<float>* out, uint32_t seed) {   // the same random register traffic and frames
+            std::mt19937 r(seed);
+            for (int i = 0; i < writes; ++i)
+            {
+                // mostly the key / frequency / level / LFO / noise ranges, anywhere in both ports
+                x.write(r() % 0x200, r() & 0xff);
+                if (i % 7 == 0) for (int k = 0; k < 20; ++k) { float l, rr; x.frame(&l, &rr); if (out) { out->push_back(l); out->push_back(rr); } }
+            }
+        };
+        pound(*a, 3000, nullptr, rng());   // leaves LFO phase, noise LFSR, timers, prescale, operator map and envelopes dirty
+        const long before = g_allocs;
+        a->reset();
+        CHECK(g_allocs == before, "%s: reset() allocates nothing", chipInfo(id).tag);
+        std::vector<float> ya, yb;
+        pound(*a, 2500, &ya, 7777u + id); pound(*b, 2500, &yb, 7777u + id);
+        bool same = ya.size() == yb.size() && std::memcmp(ya.data(), yb.data(), ya.size() * sizeof(float)) == 0;
+        double e = 0; for (float v : yb) e += (double)v * v;
+        CHECK(same && e > 0, "%s: output after reset() identical to a fresh chip (%zu samples)", chipInfo(id).tag, yb.size());
     }
 
     printf("== third_party/ matches PINS.md\n");

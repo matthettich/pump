@@ -1,6 +1,6 @@
 # Pinned third-party sources for pump CHIP
 
-Copied **unchanged** (byte for byte) from the Thunder Plus chip branch (`dsp/…`), which vendored them from upstream. The
+Copied (byte for byte, apart from the local patches listed below) from the Thunder Plus chip branch (`dsp/…`), which vendored them from upstream. The
 SHA-256 of each file is below; `tests/test_chip.cpp` checks them (so a re-vendor that touches a file is noticed).
 
 | Library | Licence | Upstream | Pin |
@@ -14,13 +14,22 @@ The Nuked libraries are **not** linked into pump CHIP's plugin binary: each is b
 (`plugins/chip/nuked/`) and loaded when the plugin starts, so a user can replace it (see THIRD_PARTY_NOTICES.md).
 ymfm (BSD) is compiled into the plugin.
 
+## Local patches (the files below differ from upstream; each file says so at the top)
+
+- `nuked-opn2/ym3438.c`, `ym3438.h` (LGPL-2.1-or-later, modified from upstream, 17 Dec 2026): the chip type (YM2612 / YM3438 DAC mode and
+  status-read mode) was a process-wide global; it is now the field `chip_type` of `ym3438_t`, `OPN2_SetChipType(chip, type)` takes the chip,
+  `OPN2_Reset` keeps the instance's type. Two instances in different modes can render on different threads at once; one instance sounds
+  exactly as before. The source of the modified file is shipped with every release (pump-CHIP-nuked-source/).
+- `ymfm/src/ymfm_opz.cpp` (BSD-3-Clause, 17 Dec 2026): three left shifts of possibly negative signed values in the OPZ LFO PM code are
+  multiplications by the same power of two (undefined behaviour in C++17, found by UBSan); results are identical.
+
 ```
 bb8b987c31760efe1a2d9da4a8815f1a66ef4567749d320f2bca0259ee5ff454  nuked-opl3/opl3.c
 a84266b8d71a4929f15f573afbe407fd24310b77757d855835dacabf68763679  nuked-opl3/opl3.h
 983beecc471aebd8884fcc3aa48c50b1a26d4280ddbf1025b5196b540cf24188  nuked-opm/opm.c
 186e042d1cd80c8fdf2e1a07d7c123bbe9a0d42e39518c50889db140a9ec4c39  nuked-opm/opm.h
-8fa385546f0f2d1c975d097002af00cd729ae2ae097c068e9c883ce08ddf3a76  nuked-opn2/ym3438.c
-8e60e35f77049d0e600ad1a47bfc3dfc8b832483e614104473a83c1f33cd7189  nuked-opn2/ym3438.h
+1da18e1e32f66383be172be35f6b3e28c8d31c948eec5935eff1cfa4c637bf12  nuked-opn2/ym3438.c
+699c872e56ae5af3b4725a22e6bdc84a1a5bf0d5b8420be5a9fbea5e06deb542  nuked-opn2/ym3438.h
 f5ab6fed63c8669abab8403e0e93132e1dad0ae4d8e4954e7836ab9e5b228405  ymfm/src/ymfm.h
 d2767f26790d4ff68b6ef3c472d21de4838effbbe7cad4dc36f0b374c2b6359a  ymfm/src/ymfm_adpcm.cpp
 b691d6bfd5d627561e5a8ee44dbf6a4a02cce37b43b8d7248228e6438e0a7811  ymfm/src/ymfm_adpcm.h
@@ -37,7 +46,7 @@ cab750257fe757cdab52fcf01917777c2b926ffa4c0aa2c8c9c714784e9aee7b  ymfm/src/ymfm_
 3c02b56e89fd8f07df0460b0795809cc1cd9d69a748bbc4f27861a9c1df39fde  ymfm/src/ymfm_opq.cpp
 d2502d688f98004172b2b74065bd3a6a88dd517341ef14e90e2d8f936b02260b  ymfm/src/ymfm_opq.h
 8264cafdb86e2e635e99bdc7cca712e5354a93008f50ce63c013a9cf822fe02b  ymfm/src/ymfm_opx.h
-62f004468a089e55b5fba99245b18eb2e6de242e1fc788d9f81317f57c49d839  ymfm/src/ymfm_opz.cpp
+8bb4dd3d7c09ae8fc660936a027bd218e764cb7638643e48bd758fbf421765e6  ymfm/src/ymfm_opz.cpp
 448eaebae814c8c398d708903ca1981a2724dbdbb0a51de949bb0b8a3832d9e6  ymfm/src/ymfm_opz.h
 336cd0c227fe4f3ec7c8afe21e41323cca7e5913c2c284e4a01e4244f068c082  ymfm/src/ymfm_pcm.cpp
 d738b45f9406da413d29334ec062f217c42811af68ffa599ae4a2dc839cc2200  ymfm/src/ymfm_pcm.h
