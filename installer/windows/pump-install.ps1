@@ -115,7 +115,9 @@ function Backup-Lgpl([string]$dir) {   # the installed licence / source folder j
 try {
     if ($old.Count -gt 0) {
         if (Test-Path -LiteralPath $backup) { Remove-Item -LiteralPath $backup -Recurse -Force }
-        foreach ($o in $old) {
+        # the plugins are withdrawn first, then their companion DLLs, so a host never sees a plugin without its libraries
+        $withdraw = @($old | Where-Object { $_.Place.Pattern -notlike 'pump_nuked_*' }) + @($old | Where-Object { $_.Place.Pattern -like 'pump_nuked_*' })
+        foreach ($o in $withdraw) {
             $to = Join-Path $backup $o.Place.Name
             if (-not (Test-Path -LiteralPath $to)) { New-Item -ItemType Directory -Path $to -Force | Out-Null }
             Move-Item -LiteralPath $o.Item.FullName -Destination $to -Force
@@ -167,7 +169,9 @@ catch {
             if ((Test-Path -LiteralPath $lk) -and -not (Test-Path -LiteralPath $lgplMoved)) { Move-Item -LiteralPath $lk -Destination $lgplMoved -Force }
         } catch { $restored = $false }
     }
-    foreach ($o in $old) {
+    # restore the companion DLLs first and the plugins last, so a plugin is visible again only with its libraries in place
+    $putBack = @($old | Where-Object { $_.Place.Pattern -like 'pump_nuked_*' }) + @($old | Where-Object { $_.Place.Pattern -notlike 'pump_nuked_*' })
+    foreach ($o in $putBack) {
         try {
             $bk = Join-Path (Join-Path $backup $o.Place.Name) $o.Item.Name
             if (Test-Path -LiteralPath $bk) { Move-Item -LiteralPath $bk -Destination $o.Place.Dir -Force }
@@ -178,7 +182,7 @@ catch {
         foreach ($l in $leftover) { Write-Host "  $l" }
     }
     if ($restored) { Write-Host 'The previous plugins were put back; nothing is changed.' }
-    elseif (Test-Path -LiteralPath $backup) { Write-Host "The previous plugins are in $backup (copy them back into the VST3 / CLAP folders to undo)." }
+    elseif (Test-Path -LiteralPath $backup) { Write-Host "The previous plugins are in $backup (copy them back into the VST3 / CLAP folders to undo: the pump_nuked_*.dll files first, then the plugins, with every host closed)." }
     Done 1
 }
 
