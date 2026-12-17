@@ -47,6 +47,8 @@ bundle; Windows / Linux CLAP is a single file, so the libraries sit BESIDE it in
 THIRD_PARTY_NOTICES.md; `tools/check-licence-boundary.sh` rule 3 keeps Nuked sources out of everything but `plugins/chip/nuked/`. The Thunder Plus
 wasm has ymfm only (`PUMP_CHIP_NO_NUKED`): a Nuked chip plays as its ymfm twin there.
 
+**Review fixes (2026-12-17, PR #22).** CI: every synth parity binary links the ymfm objects (wasm/pump_synth.cpp builds SynthChip). Resampler phase clamp; OPZ key-off selects the channel (0x08) and live edits keep the key bit; each ymfm backend owns its interface and is rebuilt in place on reset (fresh LFO / noise state); OPL3 operator map refreshed when 0x104/0x105 are written; Nuked libraries load under `std::call_once`, from the documented folders only (no system search path), wide paths on Windows; standalone gets the libraries too (`nuked-jack`); OPL2 wave display; pin test fails on an unhashable file; release folders carry the LGPL text and the Nuked source (`tools/package-nuked-source.sh`). Not changed: Nuked OPN2's chip type stays a library global (pinned upstream file; instances in different DAC modes rendering at the same instant on two threads can still mix for a frame) and the OPZ signed left shifts (upstream, unchanged by design).
+
 **Verified (Linux).** `make -C plugins/chip vst3 clap jack` build with the UI; `build/tests/test_chip` (14 chips: sound, pitch, release,
 stealing, DAC modes, 37 presets, state round trip, random fuzz, level -19..-20 dBFS RMS chord, pins) and `test_presets`, `parity_chip` pass. CPU at 48 kHz,
 one voice, ms per second of audio: Nuked OPL3 36, OPN2 80, OPM 273 (heavy); ymfm 9-24. Screenshots from `tools/shot.sh`.

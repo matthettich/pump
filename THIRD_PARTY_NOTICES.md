@@ -93,6 +93,9 @@ build of your own changed Nuked source that has the same interface; nothing else
 - Windows: .vst3: next to pump-chip.dll in Contents/x86_64-win/ as pump_nuked_{opl3,opn2,opm}.dll; .clap (a single file): the same
   three .dll files in the folder beside pump-chip.clap
 - Linux: .vst3: next to pump-chip.so in Contents/x86_64-linux/ as libpump_nuked_{opl3,opn2,opm}.so; .clap: beside pump-chip.clap
+Every release download carries the LGPL-2.1 text (pump-CHIP-nuked-LICENSE-LGPL-2.1.txt) and the corresponding source of the libraries
+(pump-CHIP-nuked-source/: the cores, the wrappers and the build line) beside them. The libraries are only ever loaded from the folders
+above, never from the system's search path.
 Setting the environment variable PUMP_CHIP_NUKED_DIR to a folder makes pump CHIP look there first. The pump wrappers are pump's code;
 build them with `make -C plugins/chip` (`nuked-vst3` / `nuked-clap` rules). The web build (Thunder Plus) contains ymfm only, no Nuked code.
 

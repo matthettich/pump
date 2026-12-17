@@ -11,6 +11,8 @@
 #include <cstdio>
 #include <cstring>
 #include <memory>
+#include <new>
+#include <utility>
 #include <string>
 #include <vector>
 
@@ -36,11 +38,14 @@ inline int dacq(int x)
 }
 inline int32_t clamp16(int32_t v) { return v > 32767 ? 32767 : v < -32768 ? -32768 : v; }
 
-ymfm_interface& intf() { static ymfm_interface i; return i; }
+// Power-on reset in place: the chip is destroyed and built again, so everything the constructor sets (LFO counters, noise LFSR, the
+// operator maps) starts as on a fresh instance, whatever the chip's own reset() leaves alone. Its interface (below) stays.
+template <class C, class... A> inline void rebuild(C& c, A&&... a) { c.~C(); new (&c) C(std::forward<A>(a)...); c.reset(); }
 
 // one object per chip family; frame() clocks the chip once and gives the pre-DAC left / right
 class YmBackend : public Backend {
 public:
+    ymfm_interface ifc;   // one per backend (ymfm keeps a pointer from it to the chip's FM engine), built before the chip, outlives it
     bool twoPort = false, fp = true;   // a second register port (reg >= 0x100); a floating-point DAC to model
     void write(uint32_t reg, uint32_t v) override { w((reg >= 0x100 && twoPort) ? 2u : 0u, (uint8_t)reg, (uint8_t)v); }
     void dac(int mode) override { clean = mode == 1; }
@@ -59,8 +64,8 @@ protected:
 
 template <class C> class Opl : public YmBackend {   // YM3526, YM3812: one mono output
 public:
-    explicit Opl(uint32_t clk) : c(intf()), clk_(clk) { c.reset(); }
-    void reset() override { c.reset(); }
+    explicit Opl(uint32_t clk) : c(ifc), clk_(clk) { c.reset(); }
+    void reset() override { rebuild(c, ifc); }
 protected:
     void w(uint32_t o, uint8_t reg, uint8_t v) override { c.write(o, reg); c.write(o + 1, v); }
     void clock(int32_t* l, int32_t* r) override
@@ -73,10 +78,16 @@ protected:
 };
 class Opl3 : public YmBackend {   // YMF262: outputs A and B are left / right
 public:
-    Opl3() : c(intf()) { twoPort = true; c.reset(); }
-    void reset() override { c.reset(); }
+    Opl3() : c(ifc) { twoPort = true; c.reset(); }
+    void reset() override { rebuild(c, ifc); }
 protected:
-    void w(uint32_t o, uint8_t reg, uint8_t v) override { c.write(o, reg); c.write(o + 1, v); }
+    void w(uint32_t o, uint8_t reg, uint8_t v) override
+    {
+        c.write(o, reg); c.write(o + 1, v);
+        // the four-operator pairing (port 1, 0x104 / 0x105) is only applied to the operator map on the next chip clock; a key event
+        // that arrives first would hit the old map, so apply it now
+        if (o == 2 && (reg == 0x04 || reg == 0x05)) c.m_fm.assign_operators();
+    }
     void clock(int32_t* l, int32_t* r) override
     {
         c.m_fm.clock(ymf262::fm_engine::ALL_CHANNELS);
@@ -87,8 +98,8 @@ protected:
 };
 class Opll : public YmBackend {   // YM2413: ymfm's own 9-bit DAC; no separate DAC to model
 public:
-    Opll() : c(intf(), nullptr) { fp = false; c.reset(); }
-    void reset() override { c.reset(); }
+    Opll() : c(ifc, nullptr) { fp = false; c.reset(); }
+    void reset() override { rebuild(c, ifc, nullptr); }
 protected:
     void w(uint32_t o, uint8_t reg, uint8_t v) override { c.write(o, reg); c.write(o + 1, v); }
     void clock(int32_t* l, int32_t* r) override
@@ -101,8 +112,8 @@ protected:
 };
 class Opn : public YmBackend {   // YM2203: the FM engine only, one FM frame per call; mono
 public:
-    Opn() : c(intf()) { c.reset(); }
-    void reset() override { c.reset(); }
+    Opn() : c(ifc) { c.reset(); }
+    void reset() override { rebuild(c, ifc); }
 protected:
     void w(uint32_t o, uint8_t reg, uint8_t v) override { c.write(o, reg); c.write(o + 1, v); }
     void clock(int32_t* l, int32_t* r) override
@@ -115,8 +126,8 @@ protected:
 };
 class Opna : public YmBackend {   // YM2608: FM only (ADPCM and rhythm are not clocked), stereo
 public:
-    Opna() : c(intf()) { twoPort = true; c.reset(); }
-    void reset() override { c.reset(); }
+    Opna() : c(ifc) { twoPort = true; c.reset(); }
+    void reset() override { rebuild(c, ifc); }
 protected:
     void w(uint32_t o, uint8_t reg, uint8_t v) override { c.write(o, reg); c.write(o + 1, v); }
     void clock(int32_t* l, int32_t* r) override
@@ -129,8 +140,8 @@ protected:
 };
 class Opnb : public YmBackend {   // YM2610: FM channels 1, 2, 4, 5 (ymfm's default mask), no ADPCM; stereo
 public:
-    Opnb() : c(intf()) { twoPort = true; c.reset(); }
-    void reset() override { c.reset(); }
+    Opnb() : c(ifc) { twoPort = true; c.reset(); }
+    void reset() override { rebuild(c, ifc); }
 protected:
     void w(uint32_t o, uint8_t reg, uint8_t v) override { c.write(o, reg); c.write(o + 1, v); }
     void clock(int32_t* l, int32_t* r) override
@@ -143,8 +154,8 @@ protected:
 };
 template <class C> class Opn2 : public YmBackend {   // YM2612 / YM3438: ymfm's generate(): the 9-bit DAC and (YM2612) its discontinuity are inside it
 public:
-    Opn2() : c(intf()) { twoPort = true; fp = false; c.reset(); }
-    void reset() override { c.reset(); }
+    Opn2() : c(ifc) { twoPort = true; fp = false; c.reset(); }
+    void reset() override { rebuild(c, ifc); }
 protected:
     void w(uint32_t o, uint8_t reg, uint8_t v) override { c.write(o, reg); c.write(o + 1, v); }
     void clock(int32_t* l, int32_t* r) override { typename C::output_data o; c.generate(&o); *l = o.data[0]; *r = o.data[1]; }
@@ -152,8 +163,8 @@ protected:
 };
 template <class C> class Opm : public YmBackend {   // YM2151, YM2414: stereo, 14-bit sum
 public:
-    Opm() : c(intf()) { c.reset(); }
-    void reset() override { c.reset(); }
+    Opm() : c(ifc) { c.reset(); }
+    void reset() override { rebuild(c, ifc); }
 protected:
     void w(uint32_t o, uint8_t reg, uint8_t v) override { c.write(o, reg); c.write(o + 1, v); }
     void clock(int32_t* l, int32_t* r) override

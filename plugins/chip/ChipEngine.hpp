@@ -61,7 +61,8 @@ public:
     inline void pull(float* o) const   // the output between the window's two middle taps, `pos` past the first of them
     {
         const float f = (float)(pos * kPhases);
-        const int p = (int)f; const float fr = f - (float)p;
+        int p = (int)f; float fr = f - (float)p;
+        if (p >= kPhases) { p = kPhases - 1; fr = 1.0f; }   // pos just below 1 can round up to the last row: stay inside the table
         const float* a = tab + p * kTaps; const float* b = a + kTaps;
         for (int c = 0; c < 2; ++c)
         {
@@ -425,7 +426,14 @@ private:
             const Reg& q = patch.r[i];
             const int r = remap(q.reg, c); if (r < 0) continue;
             if (d && old.r[i].reg == q.reg && old.r[i].val == q.val) continue;
-            w(r, attAdjust(q, vatt[v]));
+            int val = attAdjust(q, vatt[v]);
+            if (patch.opz && (r & 0xF8) == 0x20)
+            {   // OPZ: this register also carries the channel's key bit (6), and the core only acts on it for the channel register 0x08 selects.
+                // Keep the bit as the voice really is: set for a held note whose key-on has happened, clear for idle or pending ones.
+                if (state[v] == 1 && pendAt[v] < 0) val |= 0x40; else val &= ~0x40;
+                w(0x08, c);
+            }
+            w(r, val);
         }
         vver[v] = ver;
     }
@@ -450,7 +458,7 @@ private:
         if (patch.fam == kFamOpn) w(0x28, (on ? 0xF0 : 0) | (c % 3) | (c >= 3 ? 4 : 0));
         else if (patch.fam == kFamOpm)
         {
-            if (patch.opz) { if (on) { w(0x08, c); w(0x20 + c, patch.alg | 0x40); } else w(0x20 + c, patch.alg); }
+            if (patch.opz) { w(0x08, c); w(0x20 + c, on ? (patch.alg | 0x40) : patch.alg); }   // the core acts on 0x20+c only while 0x08 selects c: select it for key-off too
             else w(0x08, (on ? 0x78 : 0) | c);
         }
     }

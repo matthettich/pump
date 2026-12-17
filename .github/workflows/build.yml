@@ -93,6 +93,7 @@ jobs:
           cp installer/windows/*.bat dist/pump-windows/
           mkdir -p dist/pump-windows/installer && cp installer/windows/pump-install.ps1 dist/pump-windows/installer/
           cp THIRD_PARTY_NOTICES.md dist/pump-windows/
+          sh tools/package-nuked-source.sh dist/pump-windows   # the LGPL text and the corresponding source of pump CHIP's Nuked libraries
           cp plugins/machine/NOTICE.md dist/pump-windows/pump-MACHINE-NOTICE.md && cp plugins/machine/fw/LICENSE dist/pump-windows/pump-MACHINE-LICENSE-GPL-3.0.txt
           cd dist && zip -qr pump-windows.zip pump-windows
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4
@@ -143,6 +144,7 @@ jobs:
           mkdir -p dist/pump-macos/installer && cp installer/macos/pump-cleanup.sh dist/pump-macos/installer/
           chmod +x "dist/pump-macos/Uninstall pump.command" dist/pump-macos/installer/pump-cleanup.sh
           cp THIRD_PARTY_NOTICES.md dist/pump-macos/
+          sh tools/package-nuked-source.sh dist/pump-macos   # the LGPL text and the corresponding source of pump CHIP's Nuked libraries
           cp plugins/machine/NOTICE.md dist/pump-macos/pump-MACHINE-NOTICE.md && cp plugins/machine/fw/LICENSE dist/pump-macos/pump-MACHINE-LICENSE-GPL-3.0.txt
           cd dist && ditto -c -k --keepParent pump-macos pump-macos.zip
       - name: Validate the Audio Units (auval)
@@ -266,6 +268,7 @@ jobs:
         run: |
           mkdir -p dist/pump-linux && cp -r bin/*.vst3 bin/*.clap dist/pump-linux/ && cp THIRD_PARTY_NOTICES.md dist/pump-linux/
           cp bin/libpump_nuked_*.so dist/pump-linux/   # pump CHIP's Nuked libraries (LGPL), beside the .clap; the .vst3 bundle has its own copies
+          sh tools/package-nuked-source.sh dist/pump-linux   # the LGPL text and the corresponding source of pump CHIP's Nuked libraries
           cp plugins/machine/NOTICE.md dist/pump-linux/pump-MACHINE-NOTICE.md && cp plugins/machine/fw/LICENSE dist/pump-linux/pump-MACHINE-LICENSE-GPL-3.0.txt
           cd dist && tar czf pump-linux.tar.gz pump-linux
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4

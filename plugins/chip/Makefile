@@ -49,13 +49,22 @@ else
 NK_VST3_DIR = $(dir $(vst3))
 NK_CLAP_DIR = $(TARGET_DIR)
 endif
+# the standalone (jack) finds them beside its executable, or in the app's Contents/Frameworks on macOS
+ifeq ($(MACOS),true)
+NK_JACK_DIR = $(TARGET_DIR)/$(NAME).app/Contents/Frameworks
+else
+NK_JACK_DIR = $(TARGET_DIR)
+endif
 
-.PHONY: nuked nuked-vst3 nuked-clap nuked-au
+.PHONY: nuked nuked-vst3 nuked-clap nuked-au nuked-jack
 nuked: $(NK_LIBS)
 nuked-vst3: $(vst3) $(NK_LIBS)
 	@mkdir -p "$(NK_VST3_DIR)" && cp $(NK_LIBS) "$(NK_VST3_DIR)/"
 nuked-clap: $(clap) $(NK_LIBS)
 	@mkdir -p "$(NK_CLAP_DIR)" && cp $(NK_LIBS) "$(NK_CLAP_DIR)/"
+nuked-jack: $(jack) $(NK_LIBS)
+	@mkdir -p "$(NK_JACK_DIR)" && cp $(NK_LIBS) "$(NK_JACK_DIR)/"
+jack: nuked-jack
 vst3: nuked-vst3
 clap: nuked-clap
 ifeq ($(MACOS),true)

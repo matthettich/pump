@@ -115,6 +115,8 @@ protected:
         if (i == kOpmLfr) { const int r = (int)std::lround(v); std::snprintf(b, sizeof b, "%.1f Hz", (16 + (r & 15)) * (double)(1 << (r >> 4)) * 3579545.0 / 68719476736.0); return b; }
         if (i == kChip) return chipInfo((int)std::lround(v)).name;
         if (i == kOpllInst) { const int k = (int)std::lround(v); std::snprintf(b, sizeof b, "%d %s", k, kOpllNames[k & 15]); return b; }
+        if (i >= kOplOp && i < kOpnAlg && (i - kOplOp) % kOplFields == kOWave && (chip() == kYmOpl2 || chip() == kYmOpl))
+        { const int k = chip() == kYmOpl ? 0 : ((int)std::lround(v) & 3); return kOplWaves[k]; }   // the wave the chip really plays (OPL2 keeps the low two bits, OPL one)
         if (i >= kOplOp && i < kOpnAlg && (i - kOplOp) % kOplFields == kOMul) { const int k = (int)std::lround(v); static const char* m[] = { "x1/2", "x1", "x2", "x3", "x4", "x5", "x6", "x7", "x8", "x9", "x10", "x10", "x12", "x12", "x15", "x15" }; return m[k & 15]; }
         if (i >= kOpnOp && i < kOpmAlg && (i - kOpnOp) % kOpnFields == kNMul) { const int k = (int)std::lround(v); if (!k) return "x1/2"; std::snprintf(b, sizeof b, "x%d", k); return b; }
         if (i >= kOpmOp && (i - kOpmOp) % kOpmFields == kMMul) { const int k = (int)std::lround(v); if (!k) return "x1/2"; std::snprintf(b, sizeof b, "x%d", k); return b; }

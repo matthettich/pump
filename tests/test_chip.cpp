@@ -234,19 +234,23 @@ int main()
         if (!f) { CHECK(false, "third_party/PINS.md readable (run from the repo root)"); }
         else
         {
-            char line[512]; int n = 0, bad = 0, nohash = 0;
+            // a checksum tool is there if it can hash an empty file; only then does an unreadable pinned file count as a failure
+            const bool haveTool = !sha256Of("/dev/null").empty();
+            char line[512]; int n = 0, bad = 0, total = 0;
             while (fgets(line, sizeof line, f))
             {
                 if (std::strlen(line) < 68 || line[64] != ' ' || line[65] != ' ') continue;
                 std::string sum(line, 64), path = std::string("third_party/") + std::string(line + 66);
                 while (!path.empty() && (path.back() == '\n' || path.back() == '\r')) path.pop_back();
+                ++total;
+                if (!haveTool) continue;
                 const std::string got = sha256Of(path);
-                if (got.empty()) { ++nohash; continue; }
+                if (got.empty()) { ++bad; printf("  cannot hash: %s\n", path.c_str()); continue; }
                 ++n; if (got != sum) { ++bad; printf("  differs: %s\n", path.c_str()); }
             }
             fclose(f);
-            if (n == 0 && nohash > 0) printf("  SKIPPED: no sha256sum / shasum on this machine\n");
-            else CHECK(n >= 25 && bad == 0, "%d pinned files checked, %d changed", n, bad);
+            if (!haveTool) printf("  SKIPPED: no sha256sum / shasum on this machine\n");
+            else CHECK(total >= 25 && n == total && bad == 0, "%d of %d pinned files checked, %d changed or unreadable", n, total, bad);
         }
     }
 

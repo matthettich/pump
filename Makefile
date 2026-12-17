@@ -104,13 +104,14 @@ PARITY_EXTRA_freeze := -DPUMP_TEST_HOOKS=1
 PARITY_EXTRA_zip := -DPUMP_TEST_HOOKS=1
 PARITY_EXTRA_prism := -DPUMP_TEST_HOOKS=1
 PARITY_EXTRA_break := -DPUMP_TEST_HOOKS=1
-# CHIP in the web build is ymfm only (no Nuked libraries): the plugin side is built the same way, with the ymfm objects
-PARITY_EXTRA_chip := -DPUMP_CHIP_NO_NUKED=1 -Ithird_party/ymfm/src
-PARITY_OBJS_chip := $(patsubst plugins/chip/%.cpp,build/tests/chip_%.o,$(CHIP_YM))
+# every synth parity binary includes wasm/pump_synth.cpp, whose factory builds SynthChip: CHIP in the web build is ymfm only
+# (no Nuked libraries), so ALL of them get the ymfm objects and the no-Nuked flag (and the plugin side is built the same way)
+PARITY_SYNTH_EXTRA := -DPUMP_CHIP_NO_NUKED=1 -Ithird_party/ymfm/src
+PARITY_SYNTH_OBJS := $(patsubst plugins/chip/%.cpp,build/tests/chip_%.o,$(CHIP_YM))
 define PARITY_SYNTH_RULE
-build/tests/parity_$(1): tests/parity_synth.cpp wasm/pump_synth.cpp wasm/Handles.hpp plugins/$(1)/Plugin$(2).cpp build/tests/pffft.o $$(PARITY_OBJS_$(1)) $$(wildcard common/*.hpp common/dsp/*.hpp plugins/*/*.hpp) | dpf-patches
+build/tests/parity_$(1): tests/parity_synth.cpp wasm/pump_synth.cpp wasm/Handles.hpp plugins/$(1)/Plugin$(2).cpp build/tests/pffft.o $$(PARITY_SYNTH_OBJS) $$(wildcard common/*.hpp common/dsp/*.hpp plugins/*/*.hpp) | dpf-patches
 	@mkdir -p build/tests
-	$$(CXX) $$(PARITY_FLAGS) $$(PARITY_EXTRA_$(1)) -Iplugins/$(1) -DPTYPE=$(3) -DPNS=$(if $(4),$(4),$(1)) tests/parity_synth.cpp plugins/$(1)/Plugin$(2).cpp build/tests/pffft.o $$(PARITY_OBJS_$(1)) -lpthread $$(if $$(PARITY_OBJS_$(1)),-ldl) -o $$@
+	$$(CXX) $$(PARITY_FLAGS) $$(PARITY_SYNTH_EXTRA) $$(PARITY_EXTRA_$(1)) -Iplugins/$(1) -DPTYPE=$(3) -DPNS=$(if $(4),$(4),$(1)) tests/parity_synth.cpp plugins/$(1)/Plugin$(2).cpp build/tests/pffft.o $$(PARITY_SYNTH_OBJS) -lpthread -ldl -o $$@
 endef
 $(foreach p,$(PARITY_SYNTH),$(eval $(call PARITY_SYNTH_RULE,$(word 1,$(subst :, ,$(p))),$(word 2,$(subst :, ,$(p))),$(word 3,$(subst :, ,$(p))),$(word 4,$(subst :, ,$(p))))))
 
