@@ -1,5 +1,5 @@
 // pump's instruments in WebAssembly: MONO, POLY, COIL, ORBIT, FOLD, GLOSS, TRACT, STRIKE, BOING, X0X, LIFE, FREEZE, WOB, ACID, KIT,
-// MODAL, PHASE, PRISM, VECTOR, ZIP and BREAK behind one C interface, for Thunder Plus's synth engines.
+// MODAL, PHASE, PRISM, VECTOR, ZIP, BREAK and CHIP behind one C interface, for Thunder Plus's synth engines.
 //
 // Each Synth<Name> below runs its plugin's own DSP side, plugins/<name>/<Name>Dsp.hpp (the settings from the
 // parameters, the output trim, the engine and the safety limiter: the code the plugin runs, not a copy), on SynthBase,
@@ -12,8 +12,8 @@
 // Build: wasm/build.sh builds this into pump-synth.wasm next to pump.wasm (no threads: -DPUMP_SYNC_KERNELS=1).
 //
 // Interface (all exported, "C"):
-//   psyn_types()                         number of instrument types (21); ids are the Type enum's order: mono, poly, coil, orbit, fold, gloss, tract, strike, boing, x0x, life, freeze, wob,
-//                                        acid, kit, modal, phase, prism, vector, zip, break
+//   psyn_types()                         number of instrument types (22); ids are the Type enum's order: mono, poly, coil, orbit, fold, gloss, tract, strike, boing, x0x, life, freeze, wob,
+//                                        acid, kit, modal, phase, prism, vector, zip, break, chip
 //   psyn_nparams(type)                   parameter count (parameter i is params()[i] of that plugin)
 //   psyn_stage()                         float[512]: write a new instance's values here before psyn_new (values not
 //                                        written are the parameter's default: psyn_new clears the stage after use)
@@ -108,6 +108,10 @@ namespace this_thread { template <class D> inline void sleep_for(const D&) {} }
 #include "../plugins/zip/ZipEngine.hpp"
 #include "../plugins/break/BreakParams.hpp"
 #include "../plugins/break/BreakEngine.hpp"
+#ifndef PUMP_CHIP_NO_NUKED
+ #define PUMP_CHIP_NO_NUKED 1   // CHIP here is ymfm only: the LGPL Nuked libraries stay out of the web build (see SynthChip)
+#endif
+#include "../plugins/chip/ChipDsp.hpp"
 #include <algorithm>
 #include <memory>
 
@@ -123,7 +127,7 @@ using pump::ParamSpec;
 constexpr int kMaxBlock = 4096, kStage = 512, kMaxEvents = 512, kChunk = 256;
 
 // (the newer types are kT<Name>: a plugin's own parameter names (FOLD's kFold) must not be hidden by these)
-enum Type : int { kMono = 0, kPoly, kCoil, kOrbit, kTFold, kTGloss, kTTract, kTStrike, kTBoing, kTX0x, kTLife, kTFreeze, kTWob, kTAcid, kTKit, kTModal, kTPhase, kTPrism, kTVector, kTZip, kTBreak, kNumTypes };
+enum Type : int { kMono = 0, kPoly, kCoil, kOrbit, kTFold, kTGloss, kTTract, kTStrike, kTBoing, kTX0x, kTLife, kTFreeze, kTWob, kTAcid, kTKit, kTModal, kTPhase, kTPrism, kTVector, kTZip, kTBreak, kTChip, kNumTypes };
 
 inline const std::vector<ParamSpec>& specsOf(int type)
 {
@@ -149,6 +153,7 @@ inline const std::vector<ParamSpec>& specsOf(int type)
     case kTVector: return pump::vector::params();
     case kTZip: return pump::zip::params();
     case kTBreak: return pump::brk::params();
+    case kTChip: return pump::chip::params();
     default: return pump::coil::params();
     }
 }
@@ -1067,6 +1072,17 @@ private:
     pump::Transport tr;
 };
 
+// ---------------------------------------------------------------- CHIP (ChipDsp.hpp, as the plugin runs it). The web build has the ymfm chips only: the
+// three Nuked chips (LGPL, shared libraries in the plugin) are NOT in this wasm, and a patch set to one plays on its ymfm twin
+// (OPL3, OPN2, OPM). PUMP_CHIP_NO_NUKED is defined at the top of this file, so it cannot be built the other way.
+class SynthChip : public pump::chip::ChipDsp<SynthBase> {
+public:
+    explicit SynthChip(double rate) : ChipDsp(kTChip, rate) {}
+    void activate() override { prepareDsp(); anyChanged = false; }
+    void sync() override { syncSettings(); }
+    void render(float* l, float* r, int n, const pump::synth::Midi* ev, int nev) override { renderChunk(l, r, n, ev, nev); }
+};
+
 inline SynthBase* make(int type, double sr)
 {
     switch (type)
@@ -1092,6 +1108,7 @@ inline SynthBase* make(int type, double sr)
     case kTVector: return new SynthVector(sr);
     case kTZip: return new SynthZip(sr);
     case kTBreak: return new SynthBreak(sr);
+    case kTChip: return new SynthChip(sr);
     default: return nullptr;
     }
 }

@@ -1,0 +1,40 @@
+# pump CHIP: the three Nuked chip libraries (LGPL-2.1-or-later) on their own, with no plugin framework: needs only make and a C compiler.
+# This is what the release's corresponding-source folder (pump-CHIP-nuked-source/) builds with:
+#     make -C plugins/chip/nuked -f Makefile.libs            (CC=..., CFLAGS=..., OUT=<folder> are optional)
+# The result (libpump_nuked_{opl3,opn2,opm}.so, .dylib on macOS, pump_nuked_*.dll on Windows) goes to ./build/ here; put the files where the
+# plugin looks for them (THIRD_PARTY_NOTICES.md), or point PUMP_CHIP_NUKED_DIR at that folder. The cores are ../../../third_party/nuked-*.
+CC ?= cc
+CFLAGS ?= -O2
+OUT ?= build
+TP = ../../../third_party
+UNAME := $(shell uname -s 2>/dev/null)
+ifneq (,$(findstring MINGW,$(UNAME))$(findstring MSYS,$(UNAME))$(findstring Windows,$(OS)))
+PRE =
+EXT = .dll
+LINK = -shared -static-libgcc
+else ifeq ($(UNAME),Darwin)
+PRE = lib
+EXT = .dylib
+LINK = -dynamiclib -install_name @rpath/$(PRE)pump_nuked_$(1)$(EXT)
+else
+PRE = lib
+EXT = .so
+LINK = -shared -Wl,-soname,$(PRE)pump_nuked_$(1)$(EXT)
+endif
+SRC_opl3 = $(TP)/nuked-opl3/opl3.c
+SRC_opn2 = $(TP)/nuked-opn2/ym3438.c
+SRC_opm = $(TP)/nuked-opm/opm.c
+CHIPS = opl3 opn2 opm
+LIBS = $(foreach c,$(CHIPS),$(OUT)/$(PRE)pump_nuked_$(c)$(EXT))
+
+all: $(LIBS)
+.PHONY: all clean
+clean:
+	rm -f $(LIBS)
+
+define RULE
+$(OUT)/$(PRE)pump_nuked_$(1)$(EXT): pump_nuked_$(1).c pump_nuked.h $(SRC_$(1)) $(SRC_$(1):.c=.h)
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -fPIC -fvisibility=hidden -w -I. -I$(dir $(SRC_$(1))) $(call LINK,$(1)) -o $$@ pump_nuked_$(1).c $(SRC_$(1)) $(LDFLAGS)
+endef
+$(foreach c,$(CHIPS),$(eval $(call RULE,$(c))))

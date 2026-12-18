@@ -45,6 +45,65 @@ ships next to it in the app's resources (ffmpeg/<platform>-<arch>/, with its lic
 FFmpeg is free software under the GNU GPL / LGPL; its source is at https://ffmpeg.org. pump CONVERT's own code is
 not part of FFmpeg and only starts it as a program.
 
+## ymfm (BSD 3-Clause), used by pump CHIP (and its web build)
+ymfm, Yamaha FM sound chip emulation, Copyright (c) 2021 Aaron Giles. https://github.com/aaronsgiles/ymfm (sources in
+third_party/ymfm/src, pinned in third_party/PINS.md; ymfm_opz.cpp has a small marked change, three left shifts of negative values written as multiplications; compiled into the plugin). Licence text:
+
+```
+BSD 3-Clause License
+
+Copyright (c) 2021, Aaron Giles
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its
+   contributors may be used to endorse or promote products derived from
+   this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+## Nuked OPL3, Nuked OPN2, Nuked OPM (GNU LGPL 2.1 or later), used by pump CHIP's NUKED chips
+Nuked OPL3 (YMF262) 1.8, Nuked OPN2 (YM2612 / YM3438) 1.0.9 and Nuked OPM (YM2151) 1.0, Copyright (C) Nuke.YKT.
+https://github.com/nukeykt/Nuked-OPL3 , https://github.com/nukeykt/Nuked-OPN2 , https://github.com/nukeykt/Nuked-OPM . The sources are
+in third_party/nuked-opl3, nuked-opn2 and nuked-opm (each with its COPYING / LICENSE text, pinned in
+third_party/PINS.md). Nuked OPL3 and OPM are unchanged; **Nuked OPN2 is modified from upstream**: the chip type (DAC mode) is kept per
+chip instance instead of in a library global, so two instances can render on different threads (marked at the top of ym3438.c / ym3438.h,
+listed in PINS.md; ymfm's ymfm_opz.cpp has a small marked change too). They are free software under the GNU Lesser General Public License, version 2.1 or (at your option) any
+later version, and are **not linked into the pump CHIP plugin**: each is built, with a small pump wrapper (plugins/chip/nuked/,
+the interface is pump_nuked.h), as its own shared library that the plugin loads when it starts. You can replace any of them with a
+build of your own changed Nuked source that has the same interface; nothing else in pump CHIP depends on them. Where they are:
+- macOS: inside the bundle, Contents/Frameworks/libpump_nuked_{opl3,opn2,opm}.dylib (.vst3, .clap and .component alike)
+- Windows: .vst3: next to pump-chip.dll in Contents/x86_64-win/ as pump_nuked_{opl3,opn2,opm}.dll; .clap (a single file): the same
+  three .dll files in the folder beside pump-chip.clap
+- Linux: .vst3: next to pump-chip.so in Contents/x86_64-linux/ as libpump_nuked_{opl3,opn2,opm}.so; .clap: beside pump-chip.clap
+Every release download carries the LGPL-2.1 text (pump-CHIP-nuked-LICENSE-LGPL-2.1.txt) and the corresponding source of the libraries
+(pump-CHIP-nuked-source/: the cores, the wrappers and the build line) beside them. The libraries are only ever loaded from the folders
+above, never from the system's search path.
+Setting the environment variable PUMP_CHIP_NUKED_DIR to a folder (an absolute path; a relative one is ignored) makes pump CHIP look there first.
+A replacement must report the interface version pump CHIP expects from `pumpnk_abi()` (pump_nuked.h): 1 for OPL3 and OPM, 2 for OPN2 (a per-instance
+DAC mode); a library with another version is not loaded and its chip stays silent. On Windows the library's own dependencies resolve only from its folder and System32. The pump wrappers are pump's code;
+build the three libraries from the release's pump-CHIP-nuked-source/ folder with only make and a C compiler:
+`make -C plugins/chip/nuked -f Makefile.libs` (result in plugins/chip/nuked/build/); in the full repository `make -C plugins/chip` (`nuked-vst3` / `nuked-clap` rules) builds them into the plugin bundles. The web build (Thunder Plus) contains ymfm only, no Nuked code.
+
 ## Fonts (SIL Open Font License 1.1)
 Share Tech Mono — Copyright 2012 Carrois Type Design. JetBrains Mono — Copyright 2020 The JetBrains Mono Project
 Authors. Full texts: common/fonts/OFL-*.txt.

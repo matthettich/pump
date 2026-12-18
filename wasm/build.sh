@@ -35,11 +35,18 @@ for f in pump_types pump_nparams pump_stage pump_new pump_free pump_values pump_
 "$WASI_SDK/bin/clang++" $FLAGS -mexec-model=reactor -Wl,--export=_initialize $EXPORTS -Wl,--strip-all -Wl,-z,stack-size=1048576 \
   -Wl,--initial-memory=16777216 "$O/pump.o" $FXO "$O/pffft.o" -o "$OUT/pump.wasm"
 # the instruments: no input audio, MIDI in (pump_synth.cpp); COIL's tanks are SPRING's (its own SIMD); FREEZE needs pffft
-"$WASI_SDK/bin/clang++" $FLAGS -std=c++17 -fno-exceptions -fno-rtti -Wall -Wno-unused-parameter -Wno-unused-private-field -I"$H/common" -c "$H/wasm/pump_synth.cpp" -o "$O/synth.o"
+"$WASI_SDK/bin/clang++" $FLAGS -std=c++17 -fno-exceptions -fno-rtti -Wall -Wno-unused-parameter -Wno-unused-private-field -I"$H/common" -I"$H/third_party/ymfm/src" -c "$H/wasm/pump_synth.cpp" -o "$O/synth.o"
+# CHIP's ymfm chips (BSD) go into the synth wasm; the three Nuked chips (LGPL, shared libraries in the plugin) do NOT (pump_synth.cpp defines PUMP_CHIP_NO_NUKED)
+YMO=""
+for f in "$H"/plugins/chip/Ymfm_*.cpp "$H"/plugins/chip/ChipYmfm.cpp; do
+  b=$(basename "$f" .cpp)
+  "$WASI_SDK/bin/clang++" $FLAGS -std=c++17 -fno-exceptions -fno-rtti -w -I"$H/common" -I"$H/plugins/chip" -I"$H/third_party/ymfm/src" -DPUMP_CHIP_NO_NUKED=1 -c "$f" -o "$O/chip_$b.o"
+  YMO="$YMO $O/chip_$b.o"
+done
 SEXPORTS=""
 for f in psyn_types psyn_nparams psyn_stage psyn_new psyn_free psyn_values psyn_commit psyn_midi psyn_out psyn_process psyn_latency psyn_tempo psyn_buf psyn_file psyn_file_slot psyn_warm psyn_warm_type; do SEXPORTS="$SEXPORTS -Wl,--export=$f"; done
 "$WASI_SDK/bin/clang++" $FLAGS -mexec-model=reactor -Wl,--export=_initialize $SEXPORTS -Wl,--strip-all -Wl,-z,stack-size=1048576 \
-  -Wl,--initial-memory=16777216 "$O/synth.o" "$O/pffft.o" -o "$OUT/pump-synth.wasm"
+  -Wl,--initial-memory=16777216 "$O/synth.o" $YMO "$O/pffft.o" -o "$OUT/pump-synth.wasm"
 # the parameter and preset tables, from the plugins' own headers
 ${CXX:-c++} -std=c++17 -O1 -I"$H/common" "$H/wasm/pump_meta.cpp" -o "$O/pump_meta"
 "$O/pump_meta" > "$O/meta.json"

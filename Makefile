@@ -47,6 +47,31 @@ build/tests/%: tests/%.cpp build/tests/pffft.o $(wildcard common/*.hpp common/ds
 	@mkdir -p build/tests
 	$(CXX) $(TEST_FLAGS) -Iplugins/$(word 2,$(subst _, ,$*)) $< build/tests/pffft.o -lpthread -o $@
 
+# CHIP's test links the ymfm chips (BSD, built into the plugin) and loads the three Nuked libraries (LGPL) the way the plugin does: as
+# shared libraries, built here to build/tests/nuked (test_chip points PUMP_CHIP_NUKED_DIR there).
+CHIP_YM := $(wildcard plugins/chip/Ymfm_*.cpp) plugins/chip/ChipYmfm.cpp
+CHIP_NK_EXT := $(if $(filter Darwin,$(shell uname -s)),.dylib,.so)
+CHIP_NK_FLAGS := $(if $(filter Darwin,$(shell uname -s)),-dynamiclib,-shared)
+build/tests/chip_%.o: plugins/chip/%.cpp $(wildcard plugins/chip/*.hpp third_party/ymfm/src/*)
+	@mkdir -p build/tests
+	$(CXX) -O2 -std=c++17 -Icommon -Iplugins/chip -Ithird_party/ymfm/src -w -c $< -o $@
+CHIP_NK := opl3:nuked-opl3/opl3.c opn2:nuked-opn2/ym3438.c opm:nuked-opm/opm.c
+build/tests/nuked/libpump_nuked_%$(CHIP_NK_EXT): plugins/chip/nuked/pump_nuked_%.c plugins/chip/nuked/pump_nuked.h
+	@mkdir -p build/tests/nuked
+	$(CC) -O2 -fPIC -fvisibility=hidden -w -Iplugins/chip/nuked -Ithird_party/$(dir $(word 2,$(subst :, ,$(filter $*:%,$(CHIP_NK))))) $(CHIP_NK_FLAGS) -o $@ $< third_party/$(word 2,$(subst :, ,$(filter $*:%,$(CHIP_NK))))
+# an old (interface 1) OPN2 stand-in the loader must refuse (test_chip)
+build/tests/nuked_old/libpump_nuked_opn2$(CHIP_NK_EXT): tests/nuked_opn2_abi1.c plugins/chip/nuked/pump_nuked.h
+	@mkdir -p build/tests/nuked_old
+	$(CC) -O2 -fPIC -w -Iplugins/chip/nuked $(CHIP_NK_FLAGS) -o $@ $<
+CHIP_NK_LIBS := build/tests/nuked_old/libpump_nuked_opn2$(CHIP_NK_EXT) $(foreach c,opl3 opn2 opm,build/tests/nuked/libpump_nuked_$(c)$(CHIP_NK_EXT))
+# each test library also depends on its core's .c and .h (the pattern rule above names only the wrapper)
+build/tests/nuked/libpump_nuked_opl3$(CHIP_NK_EXT): third_party/nuked-opl3/opl3.c third_party/nuked-opl3/opl3.h
+build/tests/nuked/libpump_nuked_opn2$(CHIP_NK_EXT): third_party/nuked-opn2/ym3438.c third_party/nuked-opn2/ym3438.h
+build/tests/nuked/libpump_nuked_opm$(CHIP_NK_EXT): third_party/nuked-opm/opm.c third_party/nuked-opm/opm.h
+build/tests/test_chip: tests/test_chip.cpp build/tests/pffft.o $(patsubst plugins/chip/%.cpp,build/tests/chip_%.o,$(CHIP_YM)) $(CHIP_NK_LIBS) $(wildcard common/*.hpp common/dsp/*.hpp plugins/chip/*.hpp)
+	@mkdir -p build/tests
+	$(CXX) $(TEST_FLAGS) -Iplugins/chip -Ithird_party/ymfm/src $< build/tests/pffft.o $(patsubst plugins/chip/%.cpp,build/tests/chip_%.o,$(CHIP_YM)) -lpthread -ldl -o $@
+
 # the preset check reads every plugin's tables
 build/tests/test_presets: $(wildcard plugins/*/*.hpp)
 
@@ -79,7 +104,7 @@ build/tests/parity_$(1): tests/parity.cpp wasm/pump_wasm.cpp wasm/Handles.hpp pl
 endef
 $(foreach p,$(PARITY),$(eval $(call PARITY_RULE,$(word 1,$(subst :, ,$(p))),$(word 2,$(subst :, ,$(p))),$(word 3,$(subst :, ,$(p))))))
 # and the instruments in wasm/pump_synth.cpp (tests/parity_synth.cpp: a MIDI phrase, every factory preset)
-PARITY_SYNTH := mono:Mono:kMono poly:Poly:kPoly coil:Coil:kCoil orbit:Orbit:kOrbit fold:Fold:kTFold gloss:Gloss:kTGloss tract:Tract:kTTract strike:Strike:kTStrike boing:Boing:kTBoing x0x:X0x:kTX0x life:Life:kTLife freeze:Freeze:kTFreeze wob:Wob:kTWob acid:Acid:kTAcid kit:Kit:kTKit modal:Modal:kTModal phase:Phase:kTPhase prism:Prism:kTPrism vector:Vector:kTVector zip:Zip:kTZip break:Break:kTBreak:brk
+PARITY_SYNTH := mono:Mono:kMono poly:Poly:kPoly coil:Coil:kCoil orbit:Orbit:kOrbit fold:Fold:kTFold gloss:Gloss:kTGloss tract:Tract:kTTract strike:Strike:kTStrike boing:Boing:kTBoing x0x:X0x:kTX0x life:Life:kTLife freeze:Freeze:kTFreeze wob:Wob:kTWob acid:Acid:kTAcid kit:Kit:kTKit modal:Modal:kTModal phase:Phase:kTPhase prism:Prism:kTPrism vector:Vector:kTVector zip:Zip:kTZip break:Break:kTBreak:brk chip:Chip:kTChip
 PARITY_TESTS += $(foreach p,$(PARITY_SYNTH),build/tests/parity_$(word 1,$(subst :, ,$(p))))
 # FREEZE makes its built-in sounds on a thread: its test waits for them (PUMP_WAIT_SOURCES, a test hook) so the plugin
 # side has them from the first note, as the wasm side does
@@ -87,10 +112,14 @@ PARITY_EXTRA_freeze := -DPUMP_TEST_HOOKS=1
 PARITY_EXTRA_zip := -DPUMP_TEST_HOOKS=1
 PARITY_EXTRA_prism := -DPUMP_TEST_HOOKS=1
 PARITY_EXTRA_break := -DPUMP_TEST_HOOKS=1
+# every synth parity binary includes wasm/pump_synth.cpp, whose factory builds SynthChip: CHIP in the web build is ymfm only
+# (no Nuked libraries), so ALL of them get the ymfm objects and the no-Nuked flag (and the plugin side is built the same way)
+PARITY_SYNTH_EXTRA := -DPUMP_CHIP_NO_NUKED=1 -Ithird_party/ymfm/src
+PARITY_SYNTH_OBJS := $(patsubst plugins/chip/%.cpp,build/tests/chip_%.o,$(CHIP_YM))
 define PARITY_SYNTH_RULE
-build/tests/parity_$(1): tests/parity_synth.cpp wasm/pump_synth.cpp wasm/Handles.hpp plugins/$(1)/Plugin$(2).cpp build/tests/pffft.o $$(wildcard common/*.hpp common/dsp/*.hpp plugins/*/*.hpp) | dpf-patches
+build/tests/parity_$(1): tests/parity_synth.cpp wasm/pump_synth.cpp wasm/Handles.hpp plugins/$(1)/Plugin$(2).cpp build/tests/pffft.o $$(PARITY_SYNTH_OBJS) $$(wildcard common/*.hpp common/dsp/*.hpp plugins/*/*.hpp) | dpf-patches
 	@mkdir -p build/tests
-	$$(CXX) $$(PARITY_FLAGS) $$(PARITY_EXTRA_$(1)) -Iplugins/$(1) -DPTYPE=$(3) -DPNS=$(if $(4),$(4),$(1)) tests/parity_synth.cpp plugins/$(1)/Plugin$(2).cpp build/tests/pffft.o -lpthread -o $$@
+	$$(CXX) $$(PARITY_FLAGS) $$(PARITY_SYNTH_EXTRA) $$(PARITY_EXTRA_$(1)) -Iplugins/$(1) -DPTYPE=$(3) -DPNS=$(if $(4),$(4),$(1)) tests/parity_synth.cpp plugins/$(1)/Plugin$(2).cpp build/tests/pffft.o $$(PARITY_SYNTH_OBJS) -lpthread -ldl -o $$@
 endef
 $(foreach p,$(PARITY_SYNTH),$(eval $(call PARITY_SYNTH_RULE,$(word 1,$(subst :, ,$(p))),$(word 2,$(subst :, ,$(p))),$(word 3,$(subst :, ,$(p))),$(word 4,$(subst :, ,$(p))))))
 

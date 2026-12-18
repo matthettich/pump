@@ -62,6 +62,8 @@ plugins/<name>/          one folder per plugin (plugins/eq is the complete refer
 third_party/NeuralAmpModelerCore  the NAM core (MIT; submodule, with Eigen and nlohmann/json): AMP compiles it as one
                          unit (plugins/amp/nam_unity.cpp) with float samples; EIGEN_PATH= points make at another Eigen
 plugins/tune/TuneNotes.hpp  TUNE's graph notes and captured pitch as state text, and the note finder (also used by tests)
+plugins/chip/            as the others, plus the ymfm sources built into it (third_party/ymfm) and the three Nuked libraries (LGPL) built as separate
+                         shared libraries (plugins/chip/nuked/, Makefile rules nuked-vst3 / nuked-clap); tests/test_chip.cpp links them (see Makefile)
 tests/test_<name>.cpp    offline tests; `make tests` builds each with -Iplugins/<name>
 tests/wasm_wrapper.cpp   the WebAssembly wrapper built natively (every effect through its C interface)
 wasm/                    the nine mastering engines for Thunder Plus (see "WebAssembly" below; the creative effects

@@ -42,6 +42,7 @@
 #include "../plugins/machine/MachineParams.hpp"
 #include "../plugins/sing/SingParams.hpp"
 #include "../plugins/coil/CoilParams.hpp"
+#include "../plugins/chip/ChipParams.hpp"
 #include "../plugins/twang/TwangParams.hpp"
 #include "../plugins/phase/PhaseParams.hpp"
 #include "../plugins/life/LifeParams.hpp"
@@ -238,6 +239,7 @@ int main()
         { "MACHINE", machine::params(), machine::presets(), machine::kNumParams },
         { "SING", sing::params(), sing::presets(), sing::kNumParams },
         { "COIL", coil::params(), coil::presets(), coil::kNumParams },
+        { "CHIP", chip::params(), chip::presets(), chip::kNumParams },
         { "PHASE", phase::params(), phase::presets(), phase::kNumParams },
         { "LIFE", life::params(), life::presets(), life::kNumParams },
         { "BOING", boing::params(), boing::presets(), boing::kNumParams },
