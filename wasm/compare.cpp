@@ -1,7 +1,7 @@
 // Native twin of wasm/compare.mjs: runs one pump effect through wasm/pump_wasm.cpp (the same file pump.wasm is built
 // from) on a stereo float32 file, in 128-sample blocks as Thunder Plus's worklet does, and writes the output.
-//   c++ -O2 -std=c++17 -DPUMP_SYNC_KERNELS=1 -Icommon wasm/compare.cpp common/pump_pffft.c -o build/pump_compare
-//   build/pump_compare <type 0-8> <preset index, -1 = defaults> <in.f32 interleaved stereo 48 kHz> <out.f32> [seconds]
+//   built as in docs/DEVELOPING.md ("WebAssembly"): the creative effects' wasm/fx units and pffft are linked in too
+//   build/pump_compare <type 0-27> <preset index, -1 = defaults> <in.f32 interleaved stereo 48 kHz> <out.f32> [seconds]
 // Halfway through, it moves the first automatable continuous parameter to 30% of its range (a parameter change mid-run).
 #include "pump_wasm.cpp"
 #include <cstdio>
@@ -18,6 +18,25 @@ static const std::vector<pump::Preset>& presetsOf(int type)
     case kBand: return pump::band::presets();
     case kWide: return pump::wide::presets();
     case kHeat: return pump::heat::presets();
+    case kTube: return pump::tube::presets();
+    case kSnap: return pump::snap::presets();
+    case kGate: return pump::gate::presets();
+    case kEcho: return pump::echo::presets();
+    case kSpring: return pump::spring::presets();
+    case kVerb: return pump::verb::presets();
+    case kGrain: return pump::grain::presets();
+    case kVox: return pump::vox::presets();
+    case kTune: return pump::tune::presets();
+    case kCrush: return pump::crush::presets();
+    case kSwirl: return pump::swirl::presets();
+    case kStutter: return pump::stutter::presets();
+    case kChop: return pump::chop::presets();
+    case kTwang: return pump::twang::presets();
+    case kMaster: return pump::master::presets();
+    case kStrip: return pump::strip::presets();
+    case kBounce: return pump::bounce::presets();
+    case kWarble: return pump::warble::presets();
+    case kSub: return pump::sub::presets();
     default: return pump::meter::presets();
     }
 }

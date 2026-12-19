@@ -2,11 +2,11 @@
 
 The pick-up doc: where things stand, what is verified and what is not, and what is open. Conventions and the layout
 are in [DEVELOPING.md](DEVELOPING.md) and the plan is in [ROADMAP.md](ROADMAP.md); this file does not repeat them.
-Last updated 2026-12-17 (pump CHIP; before it 2026-12-10: pump MIST; pump VAULT; pump BLUR; before them 2026-11-08: pump STRETCH; before it 2026-11-02: pump STRIP; pump MASTER; pump ROOM PHONE MIC; before it: ACID, X0X, GLOSS; pump ROOM, GUI pass, COIL modulation, LIFE sound, AU crash fix).
+Last updated 2026-12-18 (pump SUB; before it 2026-12-17: pump CHIP; before it 2026-12-10: pump MIST; pump VAULT; pump BLUR; before them 2026-11-08: pump STRETCH; before it 2026-11-02: pump STRIP; pump MASTER; pump ROOM PHONE MIC; before it: ACID, X0X, GLOSS; pump ROOM, GUI pass, COIL modulation, LIFE sound, AU crash fix).
 
 ## State
 
-- 56 plugins (effects, mastering, instruments, and ROOM room correction), VST3 + CLAP everywhere, AU on macOS. All build on macOS with
+- 57 plugins (effects, mastering, instruments, and ROOM room correction), VST3 + CLAP everywhere, AU on macOS. All build on macOS with
   `make -C plugins/<name> MACOS=true` (serial per plugin, see "Build gotchas").
 - CI (`.github/workflows/build.yml`) builds Windows x64 (MinGW cross-compile), macOS universal, Linux, runs the DSP
   tests and the licence-boundary check, and refreshes the `latest` pre-release on every push to `main`.
@@ -24,6 +24,43 @@ Last updated 2026-12-17 (pump CHIP; before it 2026-12-10: pump MIST; pump VAULT;
   It ignores comments that merely mention MACHINE. Negative-tested against six injected violations.
 - DPF prints `Unknown license string 'All rights reserved (c) wake'` while generating the AU plist. Harmless: DPF only
   knows SPDX names, "Proprietary" hit the same warning, and the string is not written into the plist.
+
+## pump SUB, subharmonic synth (2026-12-18)
+
+**What.** `plugins/sub` (id `pmSB`, CLAP `com.wake.pump.sub`, butter accent with a violet complement in `common/ui/Theme.hpp`, 820x440 window, no
+latency): a stereo effect that adds a mono synthesized sub under the input. Detector: L+R summed, high-passed at RANGE LOW (12 dB/oct) and
+low-passed at RANGE HIGH (24 dB/oct), 30-300 Hz; an ATTACK / RELEASE peak follower; a GATE (hysteresis 3 dB, the gain follows in 4 / 30 ms; OFF at
+-80 dB). Three generators always run and are crossfaded by MODE (8 ms), so a mode or octave switch never clicks: **DIVIDE** (a Schmitt trigger on the
+band, its hysteresis 15 % of a fast envelope, clocks a flip-flop: a square at 1/2 the pitch, a second flip-flop at 1/4; SHAPE is a 4-pole low-pass
+that follows the sub's own measured pitch, 0 = the raw square, 100 = nearly a sine), **TRACK** (`pitch::Tracker` on the band at a 4 kHz analysis
+rate, 28-400 Hz; sines at 1/2 and 1/4 of the pitch, glided in the log domain, last pitch held 250 ms through unvoiced bits then a 10 ms fade; SHAPE
+100 = sine, 0 = triangle) and **HIT** (an onset: a 0.4 ms envelope over 2.2 x a 40 ms one, above GATE, 30 ms refractory; a sine at NOTE (A0-C4)
+starting PUNCH x 2.5 octaves higher and falling over PUNCH TIME, exponential DECAY to -60 dB; the level is the band's peak over the next 4 ms, mapped so
+that anything over the gate sounds at -12 dB or more and -24 dBFS up is full; a retrigger on a sounding voice keeps the phase and ramps the level,
+from silence it starts at phase 0). OCTAVE -1, -2 or BOTH is a pair of smoothed gains. DRIVE is `satCurve(Warm)` on each generator's unit-size wave
+(before its level, so the sound is the same at any input level), with a gain that keeps a unit sine's RMS; then DC block, TONE (2-pole low-pass,
+40-400 Hz), SUB level; DRY level (OFF at -60 dB) and DRY LOW CUT (24 dB/oct, OFF at 20 Hz, faded in and out). 12 presets, 19 parameters
+(append-only, `tests/data/param_ids.txt` updated). The "Sub Synth" kind label is short so the shared header fits 820 px.
+
+**Where.** `plugins/sub/` (`SubEngine.hpp`, `SubParams.hpp`, `PluginSub.hpp/.cpp`, `UISub.cpp`, `DistrhoPluginInfo.h`); `tests/test_sub.cpp`; registered in
+`tests/test_presets.cpp`, `tests/wasm_wrapper.cpp`, `Makefile` (`SAN_TESTS`), `README.md`, `docs/ROADMAP.md`, `docs/INSTALL-windows.txt`. Web build: type 27
+(appended after WARBLE; `wasm/fx/sub.cpp`, `wasm/pump_wasm.cpp`, `wasm/pump_meta.cpp`, `wasm/build.sh`), run through `PluginSub.hpp` itself, so there
+is no `SubDsp.hpp` (like WARBLE). No parity test: tests/parity.cpp covers only the nine mastering engines.
+
+**Decisions.** SHAPE means "roundness" in both modes (100 = sine). NOTE is a choice parameter (names A0-C4 in hosts too). DIVIDE is level-trimmed
+by 0.75 so it lands about -2 dB under a sine of the same size. The detector's HIT level is not the input's level (a clicky input gives a quiet
+band): see the mapping above. The generator dials in the window are four slots that rebind to the mode's parameters.
+
+**Verified (Linux).** `make -C plugins/sub jack vst3 clap` build with the UI; `build/tests/test_sub` passes (parameter table, presets, silence, DIVIDE and
+TRACK at -1 / -2 / BOTH on a 100 Hz sine, SHAPE, glide, a gap, HIT on a click train and a kick burst, retriggers, the gate, no clicks on mode / octave
+switches, DRY LOW CUT, mono sub, DRIVE level, SUB level, random fuzz, 40 s of silence, bypass), also under ASan + UBSan; `test_presets` and
+`wasm_wrapper` pass; screenshots of the window in both themes (`tools/shot.sh`, the test mix playing). CPU at 48 kHz, one core: 0.7-0.8 % (all three
+generators always run).
+
+**Not verified / open.** Not heard through speakers or on real bass material (the tests use sines, click trains and the test mix); TRACK's tracker lags
+about 36 ms behind a note's start (its window holds two periods of 28 Hz) and may octave-slip on a bass with strong harmonics under 300 Hz; HIT's
+threshold behaviour on real kicks (gate default -55 dB) needs listening. macOS and Windows builds not run; the wasm build itself not run (no wasi-sdk
+here: the effect compiles natively through the wrapper test only); AU not built. The preset values are set by reasoning, not by ear.
 
 ## pump CHIP, FM chip synth (2026-12-17)
 

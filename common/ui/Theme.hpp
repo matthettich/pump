@@ -141,6 +141,8 @@ namespace accents {
     inline Accent mist()   { return { "mist",   hexColor(0xB8F2E6), hexColor(0x1F5A52), hexColor(0xE8457C) }; }   // opal, the output line in raspberry
     // convolution reverb
     inline Accent vault()  { return { "vault",  hexColor(0x74E85F), hexColor(0x1D6310), hexColor(0xE63D8F) }; }   // fern, the response in raspberry
+    // subharmonic synth
+    inline Accent sub()    { return { "sub",    hexColor(0xFFF37A), hexColor(0x6B5A00), hexColor(0x7B4DFF) }; }   // butter, the sub in violet
 }
 
 struct Theme {
