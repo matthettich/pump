@@ -117,6 +117,7 @@ int main()
     printf("pump SUB\n");
     const pump::DenormalGuard dg;   // as the plugin runs
     const std::vector<float> mix = loadMix(pump_test_mix());
+    if (mix.empty()) { printf("FAIL: test mix is empty or missing: %s\n", pump_test_mix()); return 1; }
 
     // ---- the parameter table and the presets
     {

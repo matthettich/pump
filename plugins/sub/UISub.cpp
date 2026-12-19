@@ -307,7 +307,8 @@ protected:
     std::string footerInfo() override
     {
         char buf[128];
-        std::snprintf(buf, sizeof buf, "RANGE %s - %s   %s   LATENCY 0 MS", formatParam(kRangeLo, value(kRangeLo)).c_str(), formatParam(kRangeHi, value(kRangeHi)).c_str(),
+        const float effLo = std::min(value(kRangeLo), value(kRangeHi) / 1.25f);   // as the engine and the scope read it
+        std::snprintf(buf, sizeof buf, "RANGE %s - %s   %s   LATENCY 0 MS", formatParam(kRangeLo, effLo).c_str(), formatParam(kRangeHi, value(kRangeHi)).c_str(),
                       mode() == kHit ? "HIT" : (value(kGate) > kGateOff + 0.05f ? ("GATE " + formatParam(kGate, value(kGate))).c_str() : "GATE OFF"));
         std::string s = buf;
         for (char& ch : s) ch = (char)std::toupper((unsigned char)ch);

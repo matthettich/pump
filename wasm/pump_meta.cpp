@@ -188,8 +188,8 @@ int main(int argc, char** argv)
     dump("master", "MASTER", "Auto Mastering", master::params(), master::presets(), false);
     dump("strip", "STRIP", "Channel Strip", strip::params(), strip::presets(), false);
     dump("bounce", "BOUNCE", "Bouncing Delay", bounce::params(), bounce::presets(), false);
-    dump("warble", "WARBLE", "Tape Warble", warble::params(), warble::presets(), true);
-    dump("sub", "SUB", "Subharmonic Synth", sub::params(), sub::presets(), false);
+    dump("warble", "WARBLE", "Tape Warble", warble::params(), warble::presets(), false);
+    dump("sub", "SUB", "Subharmonic Synth", sub::params(), sub::presets(), true);
     std::printf("}}\n");
     return 0;
 }

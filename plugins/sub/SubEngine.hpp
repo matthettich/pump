@@ -99,6 +99,7 @@ public:
         dryCutT = dcut ? 1.0 : 0.0;
         // HIT
         hitF0 = pitch::midiToHz((double)clampv(cfg.note, 12, 96));
+        hitFNow = hitF0;
         hitStartSemis = clampv(cfg.punch, 0.0, 1.0) * 30.0;
         hitPunchTau = std::max(0.002, clampv(cfg.punchMs, 1.0, 1000.0) * 0.001 / 2.5);
         hitDecayMul = std::exp(-6.907755 / (std::max(0.02, cfg.decayMs * 0.001) * sr));   // -60 dB after DECAY
@@ -147,7 +148,7 @@ public:
             if (gateGain < 1e-9) gateGain = 0.0;
 
             // ---- DIVIDE: the Schmitt trigger on the band clocks the flip-flops
-            ++sinceCross;
+            if (sinceCross < (1 << 30)) ++sinceCross;
             const double h = std::max(0.15 * envH, 1e-6);
             if (sign < 0 && x > h)
             {
@@ -208,7 +209,7 @@ public:
             const double track = (oscGain(0) * osc(trkPhase1) + oscGain(1) * osc(trkPhase2))     ;
 
             // ---- HIT
-            ++hitSince;
+            if (hitSince < (1 << 30)) ++hitSince;
             bool trig = false;
             if (hitArmed)
             {
@@ -247,6 +248,7 @@ public:
             const double semis = hitStartSemis * std::exp(-hitT / hitPunchTau);
             hitT += 1.0 / sr;
             const double hitF = hitF0 * std::exp2(semis / 12.0);
+            hitFNow = hitF;
             hitPhase += hitF / sr; hitPhase -= std::floor(hitPhase);
             const double hit = std::sin(kTwoPi * hitPhase);
 
@@ -313,7 +315,7 @@ private:
     {
         switch (cfg.mode)
         {
-        case kHit: return hitF0;
+        case kHit: return hitFNow;
         case kTrack: return cfg.octave == kOct1 ? f1 : f2;
         default: return fInSmooth > 0.0 ? fInSmooth * (cfg.octave == kOct1 ? 0.5 : 0.25) : 0.0;
         }
@@ -343,7 +345,7 @@ private:
     bool trkVoiced = false;
     int trkHold = 0;
     // hit
-    double hitF0 = 55.0, hitStartSemis = 12.0, hitPunchTau = 0.02, hitDecayMul = 0.9999, hitPhase = 0.0, hitAmp = 0.0, hitTarget = 0.0, hitT = 1e9;
+    double hitFNow = 55.0, hitF0 = 55.0, hitStartSemis = 12.0, hitPunchTau = 0.02, hitDecayMul = 0.9999, hitPhase = 0.0, hitAmp = 0.0, hitTarget = 0.0, hitT = 1e9;
     int hitCapture = 0, hitSince = 1 << 30;
     bool hitAttack = false, hitArmed = true;
     // mixing
