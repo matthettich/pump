@@ -70,6 +70,7 @@
 #include "../plugins/blur/BlurParams.hpp"
 #include "../plugins/mist/MistParams.hpp"
 #include "../plugins/vault/VaultParams.hpp"
+#include "../plugins/sub/SubParams.hpp"
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -267,6 +268,7 @@ int main()
         { "BLUR", blur::params(), blur::presets(), blur::kNumParams },
         { "MIST", mist::params(), mist::presets(), mist::kNumParams },
         { "VAULT", vault::params(), vault::presets(), vault::kNumParams },
+        { "SUB", sub::params(), sub::presets(), sub::kNumParams },
     };
     std::map<std::string, int> sections;
     std::vector<std::vector<std::string>> chains;

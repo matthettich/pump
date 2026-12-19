@@ -28,6 +28,7 @@ Effects, in this order:
 - **GRUMBLE** creature voice (plugins/grumble, tests/test_grumble.cpp) — four layers (BEAST, SPLIT, GROWL, SWARM) on a morph pad, gate, drive, tone, cave — done (2026-11-06).
 - **BLUR** spectral delay (plugins/blur, tests/test_blur.cpp) — done (2026-12-10): a delay line of complex frames per FFT bin (TIME or a note division, spread across frequency by flat / tilt / scatter / steps / zigzag), feedback to 110 % with per-bin and whole-loop limits, FB TILT, DAMP, FREEZE, SHIFT (a phase vocoder in the loop), BLUR, PHASE, LOW / HIGH range, WIDTH, FFT size 512-8192 with reported latency. Not in the wasm build.
 - **MIST** chorus haze (plugins/mist, tests/test_mist.cpp) — done (2026-12-10): eight drifting chorus voices and a swept phaser / dispersion chain into a modulated eight-line reverb network; DECAY (chorus only .. INF), DENSITY, SPREAD, SCALE, MOTION (SYNC), DISPERSE, RESONANCE, TONE, LOW CUT, FREEZE (not in the wasm build).
+- **SUB** subharmonic synth (plugins/sub, tests/test_sub.cpp) — done (2026-12-18): DIVIDE (flip-flop divider), TRACK (pitch-tracked sine) and HIT (kick-triggered thump) from a detector band, octave -1 / -2 / both, drive and tone on the sub, dry level and dry low cut; in the web build as type 27.
 
 Instruments (MIDI in, stereo out):
 - **TABLE** wavetable synth — done (2026-10-24).
