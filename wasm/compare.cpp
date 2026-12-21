@@ -1,7 +1,7 @@
 // Native twin of wasm/compare.mjs: runs one pump effect through wasm/pump_wasm.cpp (the same file pump.wasm is built
 // from) on a stereo float32 file, in 128-sample blocks as Thunder Plus's worklet does, and writes the output.
 //   built as in docs/DEVELOPING.md ("WebAssembly"): the creative effects' wasm/fx units and pffft are linked in too
-//   build/pump_compare <type 0-27> <preset index, -1 = defaults> <in.f32 interleaved stereo 48 kHz> <out.f32> [seconds]
+//   build/pump_compare <type 0-28> <preset index, -1 = defaults> <in.f32 interleaved stereo 48 kHz> <out.f32> [seconds]
 // Halfway through, it moves the first automatable continuous parameter to 30% of its range (a parameter change mid-run).
 #include "pump_wasm.cpp"
 #include <cstdio>
@@ -37,6 +37,7 @@ static const std::vector<pump::Preset>& presetsOf(int type)
     case kBounce: return pump::bounce::presets();
     case kWarble: return pump::warble::presets();
     case kSub: return pump::sub::presets();
+    case kVintage: return pump::vintage::presets();
     default: return pump::meter::presets();
     }
 }

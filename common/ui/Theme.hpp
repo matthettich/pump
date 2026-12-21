@@ -143,6 +143,8 @@ namespace accents {
     inline Accent vault()  { return { "vault",  hexColor(0x74E85F), hexColor(0x1D6310), hexColor(0xE63D8F) }; }   // fern, the response in raspberry
     // subharmonic synth
     inline Accent sub()    { return { "sub",    hexColor(0xFFF37A), hexColor(0x6B5A00), hexColor(0x7B4DFF) }; }   // butter, the sub in violet
+    // vintage sampler
+    inline Accent vintage(){ return { "vintage",hexColor(0xE3D08A), hexColor(0x5E4C10), hexColor(0x1F8FB8) }; }   // manila, the steps in teal blue
 }
 
 struct Theme {

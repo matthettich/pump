@@ -192,7 +192,7 @@ them as small array indices, and a handle used after `pump_free` is ignored. Sta
 ```
 WASI_SDK=/path/to/wasi-sdk-25.0-x86_64-linux make wasm     # = sh wasm/build.sh: build/wasm/pump.wasm, build/wasm/pump-meta.js
 F="-O3 -ffast-math -fno-finite-math-only -std=c++17 -DPUMP_SYNC_KERNELS=1 -DPFFFT_STATIC_DEFINE"; mkdir -p build/cmp
-for p in tube snap gate echo spring verb grain vox tune crush swirl stutter chop twang master strip bounce warble sub; do
+for p in tube snap gate echo spring verb grain vox tune crush swirl stutter chop twang master strip bounce warble sub vintage; do
   c++ $F -w -Iwasm/shim -Iplugins/$p -Icommon -c wasm/fx/$p.cpp -o build/cmp/$p.o; done   # the creative effects, as build.sh does
 cc -O3 -ffast-math -DPFFFT_STATIC_DEFINE -Icommon -c common/pump_pffft.c -o build/cmp/pffft.o
 c++ $F -Icommon wasm/compare.cpp build/cmp/*.o -o build/pump_compare
