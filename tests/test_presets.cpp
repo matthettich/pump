@@ -71,6 +71,7 @@
 #include "../plugins/mist/MistParams.hpp"
 #include "../plugins/vault/VaultParams.hpp"
 #include "../plugins/sub/SubParams.hpp"
+#include "../plugins/vintage/VintageParams.hpp"
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -269,6 +270,7 @@ int main()
         { "MIST", mist::params(), mist::presets(), mist::kNumParams },
         { "VAULT", vault::params(), vault::presets(), vault::kNumParams },
         { "SUB", sub::params(), sub::presets(), sub::kNumParams },
+        { "VINTAGE", vintage::params(), vintage::presets(), vintage::kNumParams },
     };
     std::map<std::string, int> sections;
     std::vector<std::vector<std::string>> chains;

@@ -2,11 +2,11 @@
 
 The pick-up doc: where things stand, what is verified and what is not, and what is open. Conventions and the layout
 are in [DEVELOPING.md](DEVELOPING.md) and the plan is in [ROADMAP.md](ROADMAP.md); this file does not repeat them.
-Last updated 2026-12-18 (pump SUB; before it 2026-12-17: pump CHIP; before it 2026-12-10: pump MIST; pump VAULT; pump BLUR; before them 2026-11-08: pump STRETCH; before it 2026-11-02: pump STRIP; pump MASTER; pump ROOM PHONE MIC; before it: ACID, X0X, GLOSS; pump ROOM, GUI pass, COIL modulation, LIFE sound, AU crash fix).
+Last updated 2026-12-21 (pump VINTAGE; before it 2026-12-18: pump SUB; before it 2026-12-17: pump CHIP; before it 2026-12-10: pump MIST; pump VAULT; pump BLUR; before them 2026-11-08: pump STRETCH; before it 2026-11-02: pump STRIP; pump MASTER; pump ROOM PHONE MIC; before it: ACID, X0X, GLOSS; pump ROOM, GUI pass, COIL modulation, LIFE sound, AU crash fix).
 
 ## State
 
-- 57 plugins (effects, mastering, instruments, and ROOM room correction), VST3 + CLAP everywhere, AU on macOS. All build on macOS with
+- 58 plugins (effects, mastering, instruments, and ROOM room correction), VST3 + CLAP everywhere, AU on macOS. All build on macOS with
   `make -C plugins/<name> MACOS=true` (serial per plugin, see "Build gotchas").
 - CI (`.github/workflows/build.yml`) builds Windows x64 (MinGW cross-compile), macOS universal, Linux, runs the DSP
   tests and the licence-boundary check, and refreshes the `latest` pre-release on every push to `main`.
@@ -24,6 +24,36 @@ Last updated 2026-12-18 (pump SUB; before it 2026-12-17: pump CHIP; before it 20
   It ignores comments that merely mention MACHINE. Negative-tested against six injected violations.
 - DPF prints `Unknown license string 'All rights reserved (c) wake'` while generating the AU plist. Harmless: DPF only
   knows SPDX names, "Proprietary" hit the same warning, and the string is not written into the plist.
+
+## pump VINTAGE, vintage sampler (2026-12-21)
+
+**What.** `plugins/vintage` (id `pmVS`, CLAP `com.wake.pump.vintage`, manila accent with a teal blue complement, 900x400 window, no latency): a
+port of Thunder Plus's `vsamp` effect (VSMP, id 103) with the same DSP and neutral model names (this repo names no third-party
+products). Per channel: DRIVE into the converter -> the model's 2-pole anti-alias low-pass (or none) -> clip (hard, or tanh for `12-BIT 40K SOFT`)
+-> sample and hold at model rate x RATE with quantising (linear, or the 8-bit companded curve) -> FILTER (0 raw, else 24 dB/oct) -> hiss and 60 Hz
+hum -> DC block -> MIX, then the plugin's own OUTPUT. 8 parameters, 14 presets (Default, Thunder Plus's nine renamed, four new ones).
+
+**Where.** `VintageEngine.hpp`: `Core::process(L, R, n, CoreParams)` is the port, in Thunder Plus's units (drive and filter 0-255, rate 0.25-1,
+noise and mix 0-1); `Engine` is the plugin's side (blocks of at most 128, DRIVE / MIX / OUTPUT ramped over 20 ms a block at a time).
+`VintageParams.hpp` has the models and the mapping from the parameters (dB and %) to the core's values: the defaults and the ported presets give
+the original's numbers exactly. Web build: type 28 (`wasm/fx/vintage.cpp`). `tests/test_vintage.cpp`; registered in `tests/test_presets.cpp`,
+`tests/wasm_wrapper.cpp`, `Makefile` (`SAN_TESTS`).
+
+**Kept from the original, though they look odd.** One noise generator runs the left block, then the right. The hum's phase advances on the left
+only, so the right channel's "hum" is a step per block, a coarse 60 Hz staircase at 128 samples. Negative DRIVE is not compensated (it lowers the
+level by up to 12 dB). DRIVE's top step is 255, +11.9 dB. Changing MODEL, FILTER or RATE redesigns the filters without clearing them and is not
+crossfaded. Changing any of these would change the sound against Thunder Plus: ask the owner first.
+
+**Thunder Plus.** It already has this effect natively as VSMP, so when its pump wasm bundle is next updated the pump `vintage` type should stay
+hidden in its effect list, like FLEX.
+
+**Verified (Linux).** `make -C plugins/vintage jack vst3 clap` builds with the UI; screenshots of the window in both themes (`tools/shot.sh`, the
+test mix playing); `test_vintage`, `test_presets` and `wasm_wrapper` pass. Against the original JavaScript run in node on 4 s of the test mix (all 8 models,
+five settings each, 44.1 / 48 / 96 kHz, blocks of 128 / 512 / 4096): bit-identical at -O2; with the plugin's fast-math flags 10 of 15.4 million
+samples differ, by 7e-9.
+
+**Not verified / open.** Not heard, and not tried in a DAW. The models' filters, drive and noise are Thunder Plus's, set by ear there, not measured.
+macOS and Windows builds and AU not run; the wasm build itself not run (no wasi-sdk). The four presets under MORE are set by reasoning, not by ear.
 
 ## pump SUB, subharmonic synth (2026-12-18)
 

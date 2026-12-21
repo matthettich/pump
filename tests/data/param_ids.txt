@@ -3198,3 +3198,11 @@ SUB 15 sub_level
 SUB 16 dry_level
 SUB 17 dry_low_cut
 SUB 18 bypass
+VINTAGE 0 model
+VINTAGE 1 drive
+VINTAGE 2 filter
+VINTAGE 3 rate
+VINTAGE 4 noise
+VINTAGE 5 mix
+VINTAGE 6 out_gain
+VINTAGE 7 bypass
