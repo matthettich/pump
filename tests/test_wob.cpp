@@ -1,6 +1,7 @@
 // pump WOB: a note at its pitch (octave and tune); one partial is a pure sine; the source shapes give saw, square
 // and triangle spectra; nothing is left above Nyquist at a high note; the synced wobble moves the cutoff at the
 // division's rate and follows the song when it doesn't retrigger; the wobble delay holds it back; glide slides;
+// a held note follows the bend and the wobble's pitch;
 // legato doesn't retrigger the envelope; the sub sits an octave down; random settings and MIDI stay finite. CPU.
 #include "../plugins/wob/WobEngine.hpp"
 #include "dsp/FFT.hpp"
@@ -167,6 +168,20 @@ int main()
             for (size_t i = (size_t)(n / 2) - 400; i < (size_t)(n / 2); ++i) before = std::max(before, (double)std::fabs(M[i]));
             for (size_t i = (size_t)(n / 2) + 50; i < (size_t)(n / 2) + 450; ++i) after = std::max(after, (double)std::fabs(M[i]));
             CHECK(after > 0.9 * before, "legato: level %.3f before the new note, %.3f after (no restart)", before, after);
+        }
+        {
+            // a held note without glide follows the pitch bend (2 semitones up) and the wobble's pitch amount
+            Engine e; Settings s = plain(); s.partials = 1; s.glide = 0; e.setSettings(s); e.prepare(sr, 512);
+            std::vector<float> L((size_t)n);
+            render(e, L, { { 0, 0x90, 57, 100 }, { (uint32_t)(n / 2), 0xE0, 127, 127 } });
+            const double f0 = freqOf(L, (size_t)n / 8, (size_t)n * 3 / 8, sr), f1 = freqOf(L, (size_t)n * 5 / 8, (size_t)n, sr);
+            CHECK(std::fabs(f0 - 220.0) < 0.1 && std::fabs(f1 - 246.94) < 0.3, "held note, bend up: %.2f Hz -> %.2f Hz", f0, f1);
+            // a 1 Hz wobble on pitch, 12 semitones deep: the note sweeps close to an octave
+            Engine w; s.wobSync = false; s.wobRate = 1.0; s.wobDepth = 1.0; s.wobSmooth = 0; s.wobPitch = 12; w.setSettings(s); w.prepare(sr, 512);
+            render(w, L, { { 0, 0x90, 57, 100 } });
+            double lo = 1e9, hi = 0;
+            for (int k = 1; k < 19; ++k) { const double f = freqOf(L, (size_t)(n * k / 20), (size_t)(n * (k + 1) / 20), sr); lo = std::min(lo, f); hi = std::max(hi, f); }
+            CHECK(hi > 1.8 * lo, "held note, wobble to pitch: %.0f..%.0f Hz", lo, hi);
         }
         {
             Engine e; Settings s = plain(); s.partials = 1; s.sub = 1.0; s.subOct = 0; e.setSettings(s); e.prepare(sr, 512);
