@@ -6,6 +6,7 @@ volatile float dsp_lfo[LF_NP] = {2.0f, 30.0f, 0.0f, 0.0f};
 volatile float dsp_arp[AR_NP] = {0.0f, 3.0f, 1.0f, 60.0f, 120.0f, 0.0f, 0.0f, 0.0f, 0.0f};
 static const pspec_t *const SPECS[NENG] = {OR_SPEC, MO_SPEC, WO_SPEC, ZI_SPEC, CO_SPEC};
 static const int NPS[NENG] = {OR_NP, MO_NP, WO_NP, ZI_NP, CO_NP};
+volatile float dsp_tune;
 static float base[MAXP];                 /* the settings as set; P differs in the one the LFO moves */
 
 float spec_norm(const pspec_t *s, float v)
@@ -58,9 +59,9 @@ static void lfo_tick(int c)              /* chunk c of a block */
     lf.w = w;
     dsp_view.lfo = w;
     lf.trem = to == 2 ? 1.0f - fm_fabsf(d) * (0.5f - 0.5f * (d < 0.0f ? -w : w)) : 1.0f;
-    if (to != 1) vm.lfo = 0.0f;
+    if (to != 1) vm.lfo = 0.01f * dsp_tune;
     else if (eng == ENG_COIL || eng == ENG_MODAL ? c == 0 : !(c & 1))     /* (those two work out a filter for every partial) */
-        vm.lfo = 12.0f * d * fm_fabsf(d) * w;                             /* an octave each way at 100 %, a tenth of a semitone at 10 */
+        vm.lfo = 0.01f * dsp_tune + 12.0f * d * fm_fabsf(d) * w;                             /* an octave each way at 100 %, a tenth of a semitone at 10 */
 }
 
 /* ----------------------------------------------------------- arpeggiator ---
@@ -75,7 +76,7 @@ static struct {
 static void arp_quiet(void)
 {
     int i;
-    for (i = 0; i < ar.sn; i++) vm_off(ar.s[i]);
+    for (i = 0; i < ar.sn; i++) { vm_off(ar.s[i]); rec_off(ar.s[i]); }
     ar.sn = 0;
 }
 static void arp_drop(int all)            /* the notes no longer held down (HOLD keeps them) */
@@ -94,20 +95,20 @@ static void note_in(int note, float vel)
         if (i == ar.n && ar.n++ == 0 && ar.on) { ar.step = 0; ar.ph = 2.0f; }      /* from rest: now */
         ar.h[i].note = (uint8_t)note; ar.h[i].down = 1; ar.h[i].vel = vel;
     }
-    if (!ar.on) vm_on(note, vel);
+    if (!ar.on) { vm_on(note, vel); rec_on(note, vel); }
 }
 static void note_out(int note)
 {
     int i;
     for (i = 0; i < ar.n; i++) if (ar.h[i].note == note) ar.h[i].down = 0;
     if (!(ar.on && ar.hold)) arp_drop(0);
-    if (!ar.on) vm_off(note);
+    if (!ar.on) { vm_off(note); rec_off(note); }
 }
 static void arp_switch(void)             /* once a block: on, off and HOLD */
 {
     int i, on = dsp_arp[AR_ON] >= 0.5f, hold = dsp_arp[AR_HOLD] >= 0.5f;
     if (on && !ar.on) {
-        for (i = 0; i < ar.n; i++) vm_off(ar.h[i].note);
+        for (i = 0; i < ar.n; i++) { vm_off(ar.h[i].note); rec_off(ar.h[i].note); }
         ar.step = 0; ar.ph = 2.0f; ar.sn = 0;
     }
     if (!on && ar.on) { arp_quiet(); arp_drop(0); }
@@ -134,22 +135,22 @@ static void arp_step(void)
         int note = ar.h[o[i]].note + 12 * (chord ? ar.step % oct : k / n);
         if (note > 127) continue;
         vm_on(note, ar.h[o[i]].vel * acc);
+        rec_on(note, ar.h[o[i]].vel * acc);
         ar.s[ar.sn++] = (uint8_t)note;
     }
     for (i = 0; i < was; i++) {          /* a full GATE: the last one ends as the next begins, so LEGATO slides */
         for (j = 0; j < ar.sn && ar.s[j] != old[i]; j++) { }
-        if (j == ar.sn) vm_off(old[i]);
+        if (j == ar.sn) { vm_off(old[i]); rec_off(old[i]); }
     }
     ar.step++;
     dsp_view.arps++;
 }
 static void arp_tick(void)               /* a chunk */
 {
-    static const float PER[6] = {1.0f, 2.0f, 3.0f, 4.0f, 6.0f, 8.0f};    /* steps a beat */
     float sw = 0.01f * dsp_arp[AR_SWING], len = (ar.step & 1) ? 1.0f + sw : 1.0f - sw;     /* of the step under way (step has moved on) */
     if (!ar.on) return;
     if (!ar.n) { arp_quiet(); return; }
-    ar.ph += bpm * (1.0f / 60.0f) * PER[clampi((int)dsp_arp[AR_RATE], 0, 5)] * ((float)CH / SR) / len;
+    ar.ph += bpm * (1.0f / 60.0f) * STEPS_A_BEAT[clampi((int)dsp_arp[AR_RATE], 0, 5)] * ((float)CH / SR) / len;
     if (ar.ph >= 1.0f) { ar.ph = ar.ph >= 2.0f ? 0.0f : ar.ph - 1.0f; arp_step(); }
     else if (ar.sn && dsp_arp[AR_GATE] < 99.5f && ar.ph >= 0.01f * dsp_arp[AR_GATE]) arp_quiet();
 }

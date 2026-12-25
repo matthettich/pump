@@ -29,8 +29,8 @@ static const uint8_t PAGE[NENG][NPAGE][4] = {
     {{CO_HARMONIC, CO_TENSION, CO_SPREAD, CO_DECAY}, {CO_MODEL, CO_DRIP, CO_TONE, CO_WOBBLE},
      {CO_EXCITE, CO_VELOCITY, CO_WIDTH, CO_VOLUME}, {CO_DECAY, CO_RELEASE, CO_OCTAVE, CO_VOICES}}};
 
-/* the other pages, by their button: every setting of the engine in turn (EDIT), the LFO, the arpeggiator */
-enum { V_SOUND, V_EDIT, V_LFO, V_ARP };
+/* the other pages, by their button: every setting of the engine in turn (EDIT), the LFO, the arpeggiator ... */
+enum { V_SOUND, V_EDIT, V_LFO, V_ARP, V_FX, V_GLO, V_SEQ };
 static const char *const LF_SHAPES[] = {"SINE", "TRIANGLE", "SAW", "SQUARE", "RANDOM", "DRIFT"};
 static const char *const AR_PATTERNS[] = {"UP", "DOWN", "UP+DOWN", "RANDOM", "PLAYED", "CHORD"};
 static const char *const AR_RATES[] = {"1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32"};
@@ -40,9 +40,25 @@ static const pspec_t LF_SPEC[LF_NP] = {{"RATE", 0.05f, 20.0f, 1.0f, 1, 0, 2, 0},
 static const pspec_t AR_SPEC[AR_NP] = {{"PATTERN", 0.0f, 5.0f, 1.0f, 0, 1, 0, AR_PATTERNS}, {"RATE", 0.0f, 5.0f, 1.0f, 0, 1, 0, AR_RATES},
     {"OCTAVES", 1.0f, 4.0f, 1.0f, 0, 1, 0, 0}, {"GATE", 5.0f, 100.0f, 1.0f, 0, 0, 1, 0}, {"TEMPO", 40.0f, 240.0f, 1.0f, 0, 1, 0, 0},
     {"SWING", 0.0f, 60.0f, 1.0f, 0, 0, 1, 0}, {"HOLD", 0.0f, 1.0f, 1.0f, 0, 1, 0, OFF_ON}, {"ACCENT", 0.0f, 100.0f, 1.0f, 0, 0, 1, 0}, {"ON", 0.0f, 1.0f, 1.0f, 0, 1, 0, OFF_ON}};
+static const char *const FX_TIMES[] = {"1/32", "1/16T", "1/16", "1/8T", "1/8", "1/8.", "1/4T", "1/4", "1/4."};
+static const pspec_t FX_SPEC[FX_NP] = {{"TIME", 0.0f, 8.0f, 1.0f, 0, 1, 0, FX_TIMES}, {"FEEDBACK", 0.0f, 100.0f, 1.0f, 0, 0, 1, 0},
+    {"TONE", 0.0f, 100.0f, 1.0f, 0, 0, 1, 0}, {"DELAY", 0.0f, 100.0f, 1.0f, 0, 0, 1, 0}, {"SIZE", 0.0f, 100.0f, 1.0f, 0, 0, 1, 0},
+    {"DECAY", 0.0f, 100.0f, 1.0f, 0, 0, 1, 0}, {"DAMP", 0.0f, 100.0f, 1.0f, 0, 0, 1, 0}, {"REVERB", 0.0f, 100.0f, 1.0f, 0, 0, 1, 0},
+    {"DRIVE", 0.0f, 100.0f, 1.0f, 0, 0, 1, 0}, {"CRUSH", 0.0f, 100.0f, 1.0f, 0, 0, 1, 0}, {"WARBLE", 0.0f, 100.0f, 1.0f, 0, 0, 1, 0}, {"PING", 0.0f, 100.0f, 1.0f, 0, 0, 1, 0}};
+enum { GL_TEMPO, GL_CHANNEL, GL_TOUCH, GL_TUNE, GL_NP };         /* (TEMPO: the arpeggiator's, one for all) */
+static const char *const GL_CH[] = {"ALL", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16"};
+static const pspec_t GL_SPEC[GL_NP] = {{"TEMPO", 40.0f, 240.0f, 1.0f, 0, 1, 0, 0}, {"MIDI CH", 0.0f, 16.0f, 1.0f, 0, 1, 0, GL_CH},
+    {"TOUCH", -5.0f, 5.0f, 1.0f, 0, 1, 0, 0}, {"TUNE", -100.0f, 100.0f, 1.0f, 0, 1, 0, 0}};
+/* the sequencer's: a step's, then the pattern's (their values are read from its bytes for the page and written back) */
+enum { SQ_STEP, SQ_NOTE, SQ_LENGTH, SQ_VEL, SQ_STEP2, SQ_CHANCE, SQ_HITS, SQ_SHIFT, SQ_PATTERN, SQ_STEPS, SQ_RATE, SQ_SWING, SQ_TEMPO, SQ_TRANSP, SQ_MUTATE, SQ_DICE, SQ_NP };
+static const pspec_t SQ_SPEC[SQ_NP] = {{"STEP", 1.0f, NSTEP, 1.0f, 0, 1, 0, 0}, {"NOTE", 0.0f, 127.0f, 1.0f, 0, 1, 0, 0}, {"LENGTH", 0.0f, 64.0f, 1.0f, 0, 1, 0, 0},
+    {"VELOCITY", 1.0f, 127.0f, 1.0f, 0, 1, 0, 0}, {"STEP", 1.0f, NSTEP, 1.0f, 0, 1, 0, 0}, {"CHANCE", 0.0f, 10.0f, 1.0f, 0, 1, 0, 0}, {"HITS", 1.0f, 8.0f, 1.0f, 0, 1, 0, 0},
+    {"SHIFT", -1.0f, 1.0f, 1.0f, 0, 1, 0, 0}, {"PATTERN", 1.0f, NPAT, 1.0f, 0, 1, 0, 0}, {"STEPS", 1.0f, NSTEP, 1.0f, 0, 1, 0, 0}, {"RATE", 0.0f, 5.0f, 1.0f, 0, 1, 0, AR_RATES},
+    {"SWING", 0.0f, 60.0f, 1.0f, 0, 1, 1, 0}, {"TEMPO", 40.0f, 240.0f, 1.0f, 0, 1, 0, 0}, {"TRANSP", -24.0f, 24.0f, 1.0f, 0, 1, 0, 0}, {"MUTATE", 0.0f, 100.0f, 1.0f, 0, 1, 1, 0}, {"DICE", -1.0f, 1.0f, 1.0f, 0, 1, 0, 0}};
 static const int NPS[NENG] = {OR_NP, MO_NP, WO_NP, ZI_NP, CO_NP};
 
-#define SET_MAGIC 0x504D5032u            /* "PMP2" */
+#define SET_MAGIC 0x504D5033u            /* "PMP3" */
+#define SET_MAGIC2 0x504D5032u           /* "PMP2": without the effects, GLO and the pattern */
 #define SET_MAGIC1 0x504D5031u           /* "PMP1": without the LFO and the arpeggiator */
 typedef struct {
     uint32_t magic;
@@ -50,7 +66,12 @@ typedef struct {
     uint8_t eng, preset, page;
     float v[MAXP];                       /* the sound itself, so a tweaked preset is kept */
     float lfo[LF_NP], arp[AR_NP];
+    float fx[FX_NP], glo[GL_NP];
+    int32_t pat;
 } settings_t;
+#define PAT_MAGIC 0x31544150u            /* "PAT1" */
+typedef struct { uint32_t magic; pat_t p[NPAT]; } patterns_t;
+_Static_assert(sizeof(patterns_t) <= PLAT_STORE_MAX, "the patterns fit one object");
 static settings_t set;
 static uint8_t dirty;
 static struct { uint8_t view, sub; } pg;      /* the page shown when it isn't one of the sound's four, and which of its own */
@@ -64,7 +85,7 @@ static int edit_at(int n)                /* the engine's nth setting that does s
 static int pages(void)
 {
     int n = 0;
-    if (pg.view != V_EDIT) return pg.view == V_SOUND ? NPAGE : pg.view == V_ARP ? 2 : 1;
+    if (pg.view != V_EDIT) return pg.view == V_SOUND || pg.view == V_SEQ ? 4 : pg.view == V_FX ? 3 : pg.view == V_ARP ? 2 : 1;
     while (edit_at(n) >= 0) n++;
     return (n + 3) / 4;
 }
@@ -77,11 +98,27 @@ static int knob(int k)                   /* the engine's setting K1..K4 turns no
     if (set.eng == ENG_ZIP && i == ZI_REFRESH_HOPS && set.v[ZI_REFRESH] >= 1.5f) i = ZI_REFRESH_NOTE;   /* SYNC counts in notes */
     return i;
 }
+static float sqv[SQ_NP];                 /* the sequencer's page, as its knobs see it */
+static pat_t *cur_pat(void) { return &dsp_pat[clamp(dsp_patn, 0, NPAT - 1)]; }
+static step_t *cur_step(void) { pat_t *p = cur_pat(); return &p->s[clamp(dsp_cur, 0, p->steps - 1)]; }
+static void seq_read(void)
+{
+    const pat_t *p = cur_pat();
+    const step_t *s = cur_step();
+    sqv[SQ_STEP] = sqv[SQ_STEP2] = (float)(clamp(dsp_cur, 0, p->steps - 1) + 1);
+    sqv[SQ_NOTE] = s->n[0]; sqv[SQ_LENGTH] = s->n[0] ? s->len : 0; sqv[SQ_VEL] = s->vel ? s->vel : 100;
+    sqv[SQ_CHANCE] = s->play >> 4; sqv[SQ_HITS] = s->play & 15; sqv[SQ_SHIFT] = sqv[SQ_DICE] = 0.0f;
+    sqv[SQ_PATTERN] = (float)(dsp_patn + 1); sqv[SQ_STEPS] = p->steps; sqv[SQ_RATE] = p->rate; sqv[SQ_SWING] = p->swing;
+    sqv[SQ_TEMPO] = set.arp[AR_TEMPO]; sqv[SQ_TRANSP] = p->transpose; sqv[SQ_MUTATE] = p->mutate;
+}
 static const pspec_t *knob_of(int k, float **v)     /* what K1..K4 turns: its spec and its value, or none */
 {
     int i = knob(k);
     if (pg.view == V_LFO) { *v = &set.lfo[k]; return &LF_SPEC[k]; }
     if (pg.view == V_ARP) { *v = &set.arp[pg.sub * 4 + k]; return &AR_SPEC[pg.sub * 4 + k]; }
+    if (pg.view == V_FX) { *v = &set.fx[pg.sub * 4 + k]; return &FX_SPEC[pg.sub * 4 + k]; }
+    if (pg.view == V_GLO) { *v = k == GL_TEMPO ? &set.arp[AR_TEMPO] : &set.glo[k]; return &GL_SPEC[k]; }
+    if (pg.view == V_SEQ) { seq_read(); *v = &sqv[pg.sub * 4 + k]; return &SQ_SPEC[pg.sub * 4 + k]; }
     if (i < 0) return 0;
     *v = &set.v[i];
     return &SPEC[set.eng][i];
@@ -100,6 +137,47 @@ static void send_play(void)
     int i;
     for (i = 0; i < LF_NP; i++) dsp_lfo[i] = set.lfo[i];
     for (i = 0; i < AR_NP; i++) dsp_arp[i] = set.arp[i];
+    for (i = 0; i < FX_NP; i++) dsp_fx[i] = set.fx[i];
+    dsp_tune = set.glo[GL_TUNE];
+    touch_curve((int)set.glo[GL_TOUCH]);
+}
+static void more_defaults(void)          /* what version 2 of the settings didn't have */
+{
+    static const float F[FX_NP] = {5.0f, 40.0f, 60.0f, 0.0f, 60.0f, 40.0f, 40.0f, 0.0f, 0.0f, 0.0f, 0.0f, 50.0f};
+    int i;
+    for (i = 0; i < FX_NP; i++) set.fx[i] = F[i];
+    for (i = 0; i < GL_NP; i++) set.glo[i] = 0.0f;
+    set.pat = 0;
+}
+static void pat_clear(pat_t *p)
+{
+    int i, k;
+    p->steps = 16; p->rate = 3; p->swing = p->mutate = 0; p->transpose = 0;
+    for (i = 0; i < NSTEP; i++) {
+        for (k = 0; k < 4; k++) p->s[i].n[k] = 0;
+        p->s[i].vel = 100; p->s[i].len = 0; p->s[i].play = 10 << 4 | 1;
+    }
+}
+static patterns_t pats;                  /* the patterns on their way to and from the flash */
+static void patterns_load(void)
+{
+    int i, k, ok = plat_store_load(OBJ_SEQ, &pats, sizeof pats) == (int)sizeof pats && pats.magic == PAT_MAGIC;
+    for (i = 0; i < NPAT; i++) {
+        pat_t *p = &pats.p[i];
+        if (!ok || p->steps < 1 || p->steps > NSTEP || p->rate > 5 || p->swing > 60 || p->mutate > 100 || p->transpose < -24 || p->transpose > 24) pat_clear(p);
+        for (k = 0; k < NSTEP; k++) {
+            step_t *s = &p->s[k];
+            if (s->n[0] > 127 || s->n[1] > 127 || s->n[2] > 127 || s->n[3] > 127 || s->vel > 127 || (s->play >> 4) > 10 || !(s->play & 15) || (s->play & 15) > 8) { s->n[0] = s->n[1] = s->n[2] = s->n[3] = 0; s->vel = 100; s->len = 0; s->play = 10 << 4 | 1; }
+        }
+        dsp_pat[i] = *p;
+    }
+}
+static int patterns_save(void)
+{
+    int i;
+    pats.magic = PAT_MAGIC;
+    for (i = 0; i < NPAT; i++) pats.p[i] = dsp_pat[i];
+    return plat_store_save(OBJ_SEQ, &pats, sizeof pats);
 }
 static void play_defaults(void)
 {
@@ -117,6 +195,7 @@ static void midi_in(void)
     int port;
     while (plat_midi_in(&pkt, &port)) {
         uint32_t st = (pkt >> 8) & 0xFFu;
+        if (st == 0xF8u || (st >= 0xFAu && st <= 0xFCu)) dsp_clock((int)st);
         if (st == 0xF8u) {                   /* MIDI clock: the tempo over each 24 (a quarter note) */
             if (clocks++ % 24u == 0u) {
                 uint32_t t = plat_ms(), d = t - t0;
@@ -126,7 +205,7 @@ static void midi_in(void)
             }
         } else if (st == 0xFAu) {
             clocks = 0;
-        } else if (st < 0xF0u) {
+        } else if (st < 0xF0u && (set.glo[GL_CHANNEL] < 0.5f || (int)(st & 15u) + 1 == (int)set.glo[GL_CHANNEL])) {
             dsp_midi(st, (pkt >> 16) & 0x7Fu, (pkt >> 24) & 0x7Fu);
         }
     }
@@ -166,9 +245,15 @@ void app_init(void)
     n = plat_store_load(OBJ_SETTINGS, &set, sizeof set);
     if (n == (int)offsetof(settings_t, lfo) && set.magic == SET_MAGIC1) {        /* saved by an older version: the sound carries over */
         play_defaults();
+        set.magic = SET_MAGIC2;
+        n = (int)offsetof(settings_t, fx);
+    }
+    if (n == (int)offsetof(settings_t, fx) && set.magic == SET_MAGIC2) {
+        more_defaults();
         set.magic = SET_MAGIC;
         n = (int)sizeof set;
     }
+    patterns_load();
     ok = n == (int)sizeof set && set.magic == SET_MAGIC && set.eng < NENG
          && set.preset < NPRE[set.eng] && set.page < NPAGE && set.octave >= -3 && set.octave <= 3;
     for (i = 0; ok && i < NPS[set.eng]; i++)     /* (written so that a NaN fails) */
@@ -176,8 +261,12 @@ void app_init(void)
             ok = 0;
     for (i = 0; ok && i < LF_NP; i++) if (!(set.lfo[i] >= LF_SPEC[i].lo && set.lfo[i] <= LF_SPEC[i].hi)) ok = 0;
     for (i = 0; ok && i < AR_NP; i++) if (!(set.arp[i] >= AR_SPEC[i].lo && set.arp[i] <= AR_SPEC[i].hi)) ok = 0;
+    for (i = 0; ok && i < FX_NP; i++) if (!(set.fx[i] >= FX_SPEC[i].lo && set.fx[i] <= FX_SPEC[i].hi)) ok = 0;
+    for (i = 1; ok && i < GL_NP; i++) if (!(set.glo[i] >= GL_SPEC[i].lo && set.glo[i] <= GL_SPEC[i].hi)) ok = 0;
+    if (ok && (set.pat < 0 || set.pat >= NPAT)) set.pat = 0;
     if (ok && !movable((int)set.lfo[LF_TO])) set.lfo[LF_TO] = 0.0f;
     if (ok) {
+        dsp_patn = set.pat;
         send_play();
         dsp_set(set.eng, set.v, 1);
         return;
@@ -186,12 +275,16 @@ void app_init(void)
     set.octave = 0;
     set.page = 0;
     play_defaults();
+    more_defaults();
     load_preset(ENG_ORBIT, 0);
 }
 
 /* ------------------------------------------------------------------- UI --- */
 static struct {
     char msg[2][24];
+    uint32_t rec_t, edits, bars_t;       /* rec_t: REC went down then */
+    int32_t step;
+    uint8_t pdirty;                      /* the patterns are not saved */
     uint32_t msg_until, keys, btn, view_t, turned[4], cap_t, arp_t;     /* arp_t: ARP went down then, 0 not or done with */
     int8_t down[NKEYS];                  /* the note each held key plays (an octave change must not strand it), -1 none */
     uint8_t say;                         /* for a screen reader: 1..4 that knob's setting, 5 the page */
@@ -244,7 +337,7 @@ static void value_text(const pspec_t *s, float v, char *b)
 {
     b[0] = 0;
     if (s->ch) cat(b, s->ch[(int)(v - s->lo + 0.5f)]);
-    else if (s->isint) num(b, (int32_t)(v + (v < 0.0f ? -0.5f : 0.5f)));
+    else if (s->isint) { num(b, (int32_t)(v + (v < 0.0f ? -0.5f : 0.5f))); if (s->unit == 1) cat(b, "%"); }
     else if (s->unit == 1) { num(b, (int32_t)(v + (v < 0.0f ? -0.5f : 0.5f))); cat(b, "%"); }
     else if (s->unit == 3 && v >= 1000.0f) { num1(b, v * 0.001f); cat(b, "S"); }
     else if (s->unit == 3) { num(b, (int32_t)(v + 0.5f)); cat(b, "MS"); }
@@ -260,6 +353,83 @@ static void moves_text(char *b)          /* what the LFO moves */
     b[0] = 0;
     cat(b, to == 0 ? "NOTHING" : to == 1 ? "PITCH" : to == 2 ? "LEVEL" : SPEC[set.eng][to - 3].name);
 }
+static uint32_t dice(uint32_t n)         /* 0 .. n - 1 */
+{
+    static uint32_t r = 0x2F6E2B1u;
+    r ^= plat_ms() & 0xFFu;
+    r ^= r << 13; r ^= r >> 17; r ^= r << 5;
+    return n ? r % n : 0u;
+}
+static pat_t undo;
+static int undo_of = -1;                 /* the pattern undo holds, -1 none */
+static void roll(pat_t *p)               /* a new pattern from the notes of the old, or a minor pentatonic */
+{
+    static const uint8_t PENTA[5] = {48, 51, 53, 55, 58};
+    uint8_t pool[16];
+    int i, k, n = 0;
+    if (undo_of != dsp_patn) { undo = *p; undo_of = dsp_patn; }
+    for (i = 0; i < p->steps; i++) for (k = 0; k < 4 && n < 16; k++) if (undo.s[i].n[k]) {
+        int j;
+        for (j = 0; j < n && pool[j] != undo.s[i].n[k]; j++) { }
+        if (j == n) pool[n++] = undo.s[i].n[k];
+    }
+    if (!n) for (n = 0; n < 5; n++) pool[n] = PENTA[n];
+    for (i = 0; i < p->steps; i++) {
+        step_t *s = &p->s[i], t = {{0, 0, 0, 0}, 100, 0, 10 << 4 | 1};
+        if (dice(100) < ((i & 3) ? 45u : 80u)) {
+            int note = pool[dice((uint32_t)n)] + (dice(6) == 0 ? 12 : 0);
+            t.n[0] = (uint8_t)(note > 127 ? note - 12 : note);
+            t.vel = (uint8_t)(((i & 3) ? 60u : 95u) + dice(32));
+            t.len = (uint8_t)(1u + dice(dice(4) ? 4u : 10u));
+            if (dice(5) == 0) t.play = (uint8_t)((4u + dice(6)) << 4 | 1u);
+            if (dice(9) == 0) t.play = (uint8_t)((t.play & 0xF0u) | (2u + dice(3)));
+        }
+        *s = t;
+    }
+}
+static void turn_seq(int i, int32_t e)
+{
+    pat_t *p = cur_pat();
+    step_t *s = cur_step();
+    const pspec_t *q = &SQ_SPEC[i];
+    float v;
+    int k, n;
+    seq_read();
+    v = fm_clampf(sqv[i] + (float)e, q->lo, q->hi);
+    n = (int)v;
+    if (i == SQ_STEP || i == SQ_STEP2) { dsp_cur = clamp(n - 1, 0, p->steps - 1); return; }
+    if (i == SQ_TEMPO) { set.arp[AR_TEMPO] = v; dirty = 1; send_play(); return; }
+    if (i == SQ_PATTERN) { dsp_patn = n - 1; set.pat = dsp_patn; dirty = 1; dsp_cur = clamp(dsp_cur, 0, cur_pat()->steps - 1); return; }
+    ui.pdirty = 1;
+    if (i == SQ_NOTE) {
+        if (!s->n[0]) {                                  /* an empty step: the nearest note before it */
+            for (k = dsp_cur - 1; k >= 0 && !p->s[k].n[0]; k--) { }
+            s->n[0] = k >= 0 ? p->s[k].n[0] : 60;
+            s->len = 3;
+            return;
+        }
+        for (k = 0; k < 4; k++) if (s->n[k] && ((int)s->n[k] + e < 1 || (int)s->n[k] + e > 127)) return;
+        for (k = 0; k < 4; k++) if (s->n[k]) s->n[k] = (uint8_t)((int)s->n[k] + e);
+    } else if (i == SQ_LENGTH) { if (s->n[0]) s->len = (uint8_t)n; }
+    else if (i == SQ_VEL) s->vel = (uint8_t)n;
+    else if (i == SQ_CHANCE) s->play = (uint8_t)(n << 4 | (s->play & 15));
+    else if (i == SQ_HITS) s->play = (uint8_t)((s->play & 0xF0) | n);
+    else if (i == SQ_SHIFT) {
+        for (; e; e += e > 0 ? -1 : 1) {
+            step_t t = p->s[e > 0 ? p->steps - 1 : 0];
+            if (e > 0) { for (k = p->steps - 1; k > 0; k--) p->s[k] = p->s[k - 1]; p->s[0] = t; }
+            else { for (k = 0; k < p->steps - 1; k++) p->s[k] = p->s[k + 1]; p->s[p->steps - 1] = t; }
+        }
+    } else if (i == SQ_STEPS) { p->steps = (uint8_t)n; dsp_cur = clamp(dsp_cur, 0, n - 1); }
+    else if (i == SQ_RATE) p->rate = (uint8_t)n;
+    else if (i == SQ_SWING) p->swing = (uint8_t)n;
+    else if (i == SQ_TRANSP) p->transpose = (int8_t)n;
+    else if (i == SQ_MUTATE) p->mutate = (uint8_t)n;
+    else if (i == SQ_DICE) {
+        if (e > 0) { roll(p); app_say("DICE", "NEW PATTERN"); }
+        else if (undo_of == dsp_patn) { *p = undo; undo_of = -1; app_say("DICE", "UNDONE"); }
+    }
+}
 static void turn_k(int k, int32_t e)
 {
     float *v;
@@ -267,8 +437,10 @@ static void turn_k(int k, int32_t e)
     int i = knob(k), again = 0;
     if (!s) return;
     ui.turned[k] = plat_ms();
-    ui.bar = dirty = 1;
+    ui.bar = 1;
     ui.say = (uint8_t)(k + 1);
+    if (pg.view == V_SEQ) { turn_seq(pg.sub * 4 + k, e); return; }
+    dirty = 1;
     if (pg.view == V_LFO && k == LF_TO) {            /* from one thing it can move to the next */
         int to = (int)*v, t = to;
         for (; e > 0; e--) { for (t = to + 1; t < 3 + NPS[set.eng] && !movable(t); t++) { } if (t < 3 + NPS[set.eng]) to = t; }
@@ -362,6 +534,31 @@ static void input(void)
     if (hit >> B_SEL & 1u) step_page(1, 1);
     if (hit >> B_EDIT & 1u) show(V_EDIT);
     if (hit >> B_LFO & 1u) show(V_LFO);
+    if (hit >> B_FX & 1u) show(V_FX);
+    if (hit >> B_GLO & 1u) show(V_GLO);
+    if (hit >> B_SEQ & 1u) show(V_SEQ);
+    if (hit >> B_PLAY & 1u) {
+        dsp_play = dsp_play ? 0 : 1;
+        app_say(dsp_play ? "PLAY" : "STOP", "");
+    }
+    if (hit >> B_REC & 1u) ui.rec_t = plat_ms() | 1u;
+    if (ui.rec_t && !(btn >> B_REC & 1u)) {          /* a tap: record, or not. Stopped, the keys fill the pattern a step at a time */
+        ui.rec_t = 0;
+        dsp_rec = !dsp_rec;
+        if (dsp_rec && !dsp_play && pg.view != V_SEQ) show(V_SEQ);
+        app_say("RECORD", OFF_ON[dsp_rec]);
+    } else if (ui.rec_t && plat_ms() - ui.rec_t >= 1000u) {     /* held: the pattern emptied */
+        ui.rec_t = 0;
+        undo = *cur_pat(); undo_of = dsp_patn;
+        {
+            pat_t *p = cur_pat(), was = *p;
+            pat_clear(p);
+            p->steps = was.steps; p->rate = was.rate; p->swing = was.swing;
+        }
+        dsp_cur = 0;
+        ui.pdirty = 1;
+        app_say("PATTERN", "CLEARED");
+    }
     if (hit >> B_ARP & 1u) ui.arp_t = plat_ms() | 1u;
     if (ui.arp_t && !(btn >> B_ARP & 1u)) {          /* a tap: on or off */
         ui.arp_t = 0;
@@ -386,6 +583,7 @@ static void input(void)
     if (hit >> B_SAVE & 1u) {
         int ok = plat_store_save(OBJ_SETTINGS, &set, sizeof set) == 0;
         if (ok) dirty = 0;
+        if (ok && ui.pdirty) { ok = patterns_save() == 0; if (ok) ui.pdirty = 0; }
         app_say(ok ? "SAVED" : "SAVE FAILED", "");
     }
     if ((e = plat_enc(EN_PRESET)) != 0) step_preset(e);
@@ -396,7 +594,9 @@ static void input(void)
     ui.keys = keys;
     ui.btn = btn;
     plat_glow(1);
-    plat_leds(btn | (dirty ? 1u << B_SAVE : 0u) | (pg.view == V_SOUND && set.page == 3 ? 1u << B_ENV : 0u)
+    if (ui.edits != dsp_seq_edits) { ui.edits = dsp_seq_edits; ui.pdirty = 1; if (undo_of == dsp_patn) undo_of = -1; if (pg.view == V_SEQ) ui.bar = 1; }
+    plat_leds(btn | (dirty || ui.pdirty ? 1u << B_SAVE : 0u) | (pg.view == V_FX || dsp_view.fx ? 1u << B_FX : 0u) | (pg.view == V_GLO ? 1u << B_GLO : 0u)
+              | (pg.view == V_SEQ ? 1u << B_SEQ : 0u) | (dsp_play && (dsp_view.step & 3) <= 1 ? 1u << B_PLAY : 0u) | (dsp_rec ? 1u << B_REC : 0u) | (pg.view == V_SOUND && set.page == 3 ? 1u << B_ENV : 0u)
               | (pg.view == V_EDIT ? 1u << B_EDIT : 0u) | (set.arp[AR_ON] >= 0.5f || pg.view == V_ARP ? 1u << B_ARP : 0u)
               | (pg.view == V_LFO || (set.lfo[LF_TO] >= 0.5f && set.lfo[LF_DEPTH] != 0.0f && dsp_view.lfo > 0.0f) ? 1u << B_LFO : 0u), keys);     /* (LFO blinks with it) */
 }
@@ -615,12 +815,52 @@ static void view_coil(float dt)
     }
     if (!any) cv_text((VW - text_w(&FONT_XS, "PLAY A NOTE")) / 2, 2, &FONT_XS, "PLAY A NOTE", C_GRAY);
 }
+static void view_seq(uint32_t now)
+{
+    /* sixteen steps of the pattern: its notes by height, as long as they last, bright as they are loud; a frame round the step
+     * the knobs are at, a light on the one playing. Underneath, the pattern's bars */
+    const pat_t *p = cur_pat();
+    int playing = dsp_view.step >= 0 && dsp_play, at = clamp(dsp_cur, 0, p->steps - 1), here = playing ? clamp(dsp_view.step, 0, p->steps - 1) : -1;
+    int moved = ui.turned[0] && now - ui.turned[0] < 2500u, bar = (playing && !moved ? here : at) / 16, i, k, lo = 127, hi = 0, bars = (p->steps + 15) / 16;
+    char t[24] = "";
+    cat(t, "PATTERN ");
+    num(t, dsp_patn + 1);
+    cv_text(4, 1, &FONT_XS, t, C_GRAY);
+    t[0] = 0;
+    cat(t, dsp_rec ? playing ? "REC" : "STEP REC" : "");
+    cv_text(236 - text_w(&FONT_XS, t), 1, &FONT_XS, t, RGB(255, 60, 60));
+    for (i = 0; i < p->steps; i++) for (k = 0; k < 4; k++) if (p->s[i].n[k]) { lo = clamp(p->s[i].n[k], 0, lo); hi = hi > p->s[i].n[k] ? hi : p->s[i].n[k]; }
+    if (lo > hi) lo = hi = 60;
+    while (hi - lo < 12) { if (hi < 127) hi++; if (lo > 0) lo--; }
+    for (i = 0; i < 16; i++) {
+        int32_t x = 8 + i * 14;
+        int n = bar * 16 + i;
+        if (n >= p->steps) break;
+        cv_rect(x, 20, 13, 102, n == here ? shade(set.eng, 0.28f, 0.0f) : (i & 3) == 0 ? RGB(26, 26, 30) : RGB(15, 15, 18));
+        if (n == at) { cv_rect(x, 20, 13, 1, C_WHITE); cv_rect(x, 121, 13, 1, C_WHITE); cv_rect(x, 20, 1, 102, C_WHITE); cv_rect(x + 12, 20, 1, 102, C_WHITE); }
+    }
+    for (i = 0; i < 16; i++) {
+        int32_t x = 8 + i * 14;
+        int n = bar * 16 + i, h;
+        const step_t *s = &p->s[n];
+        if (n >= p->steps) break;
+        for (k = 0; k < 4 && s->n[k]; k++) {
+            int32_t y = 114 - (int32_t)(s->n[k] - lo) * 88 / (hi - lo), w = s->len ? 2 + (int32_t)(s->len < 4 ? s->len * 10 / 4 : (s->len * 14 + 2) / 4 - 2) : 4;
+            uint16_t c = shade(set.eng, s->len ? (0.35f + 0.65f * (float)s->vel / 127.0f) * (0.4f + 0.06f * (float)(s->play >> 4)) : 0.18f, n == here ? 0.7f : 0.0f);
+            if (x + 1 + w > 232) w = 231 - x;
+            for (h = 0; h < (s->play & 15) && (s->play & 15) > 1; h++) cv_rect(x + 1 + h * 11 / (s->play & 15), y, 1, 5, c);
+            if ((s->play & 15) == 1) cv_rect(x + 1, y, w, 5, c);
+        }
+    }
+    for (i = 0; i < bars && bars > 1; i++) cv_rect(120 - bars * 8 + i * 16, 130, 13, 5, i == bar ? shade(set.eng, 1.0f, 0.1f) : i == here / 16 && here >= 0 ? C_GRAY : C_DIM);
+}
 static void draw_view(uint32_t now)
 {
     float dt = fm_minf(0.2f, (float)(now - ui.view_t) * 0.001f);
     ui.view_t = now;
     cv_begin(VW, VH, C_BLACK);
-    if (dsp_view.eng == set.eng) {
+    if (pg.view == V_SEQ) view_seq(now);
+    else if (dsp_view.eng == set.eng) {
         if (set.eng == ENG_ORBIT) view_orbit(dt);
         else if (set.eng == ENG_MODAL) view_modal(dt);
         else if (set.eng == ENG_WOB) view_wob(dt);
@@ -631,7 +871,28 @@ static void draw_view(uint32_t now)
 }
 static const char *page_name(void)
 {
-    return pg.view == V_EDIT ? "EDIT" : pg.view == V_LFO ? "LFO" : pg.view == V_ARP ? set.arp[AR_ON] >= 0.5f ? "ARP ON" : "ARP OFF" : PAGE_NAME[set.eng][set.page];
+    return pg.view == V_FX ? pg.sub == 0 ? "FX DELAY" : pg.sub == 1 ? "FX REVERB" : "FX DIRT" : pg.view == V_GLO ? "GLOBAL"
+        : pg.view == V_SEQ ? pg.sub == 0 ? "SEQ STEP" : pg.sub == 1 ? "SEQ PLAY" : pg.sub == 2 ? "SEQ PATT" : "SEQ MORE"
+        : pg.view == V_EDIT ? "EDIT" : pg.view == V_LFO ? "LFO" : pg.view == V_ARP ? set.arp[AR_ON] >= 0.5f ? "ARP ON" : "ARP OFF" : PAGE_NAME[set.eng][set.page];
+}
+static void seq_text(int i, float v, char *t)
+{
+    static const char *const NAME[] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+    int n = (int)v, k, more = 0;
+    const step_t *s = cur_step();
+    if (i == SQ_NOTE) {
+        if (!s->n[0]) { cat(t, "--"); return; }
+        cat(t, NAME[n % 12]);
+        num(t, n / 12 - 1);
+        for (k = 1; k < 4; k++) more += s->n[k] != 0;
+        if (more) { cat(t, "+"); num(t, more); }
+    } else if (i == SQ_LENGTH) {
+        if (!n) cat(t, "REST");
+        else { num(t, n / 4); cat(t, (n & 3) == 1 ? ".25" : (n & 3) == 2 ? ".5" : (n & 3) == 3 ? ".75" : ""); }
+    } else if (i == SQ_CHANCE) { num(t, n * 10); cat(t, "%"); }
+    else if (i == SQ_SHIFT) cat(t, "< >");
+    else if (i == SQ_DICE) cat(t, "< UNDO");
+    else value_text(&SQ_SPEC[i], v, t);
 }
 static void knob_text(int k, char *t)    /* what K1..K4 stands at */
 {
@@ -640,6 +901,7 @@ static void knob_text(int k, char *t)    /* what K1..K4 stands at */
     t[0] = 0;
     if (!s) return;
     if (pg.view == V_LFO && k == LF_TO) moves_text(t);
+    else if (pg.view == V_SEQ) seq_text(pg.sub * 4 + k, *v, t);
     else if (set.eng == ENG_WOB && knob(k) == WO_WOB_RATE && set.v[WO_WOB_SYNC] >= 0.5f) cat(t, WO_SPEC[WO_WOB_DIV].ch[(int)set.v[WO_WOB_DIV]]);
     else value_text(s, *v, t);
 }
@@ -760,6 +1022,7 @@ void app_frame(void)
     for (k = 0; k < 4u; k++) if (ui.turned[k] && now - ui.turned[k] < 700u) h |= 1u << k;
     if (h != hot) { hot = (uint8_t)h; ui.bar = 1; }
     if (ui.msg_until && now >= ui.msg_until) { ui.msg_until = 0; ui.bar = 1; }
+    if (pg.view == V_SEQ && ui.step != dsp_cur) { ui.step = dsp_cur; ui.bar = 1; }
     if (ui.bar) { ui.bar = 0; draw_bars(now); }
     if (now - ui.view_t >= 33u) draw_view(now);
     if (ann_on() && ann_where()) { app_say(ENG_NAME[set.eng], PRE[set.eng][set.preset].name); ui.say = 5; }
@@ -777,6 +1040,14 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "octave")) *got = set.octave;
     else if (!strcmp(what, "voices")) *got = dsp_view.voices;
     else if (!strcmp(what, "dirty")) *got = dirty;
+    else if (!strcmp(what, "play")) *got = dsp_play;
+    else if (!strcmp(what, "rec")) *got = dsp_rec;
+    else if (!strcmp(what, "cur")) *got = dsp_cur;
+    else if (!strcmp(what, "pat")) *got = dsp_patn;
+    else if (!strcmp(what, "pdirty")) *got = ui.pdirty;
+    else if (!strcmp(what, "note")) *got = cur_step()->n[0];
+    else if (!strcmp(what, "len")) *got = cur_step()->len;
+    else if (!strcmp(what, "filled")) { int i, n = 0; for (i = 0; i < cur_pat()->steps; i++) n += cur_pat()->s[i].n[0] != 0; *got = n; }
     else if (!strcmp(what, "view")) *got = pg.view;
     else if (!strcmp(what, "sub")) *got = pg.sub;
     else if (!strcmp(what, "pages")) *got = pages();

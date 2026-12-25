@@ -7,4 +7,4 @@ rsync -a --delete --exclude build "$H/app/" "$B/pumpapp/" 2>/dev/null || { mkdir
 cd "$B" && python3 tools/build.py pumpapp --host > "$O/build.log" 2>&1 || { tail -15 "$O/build.log"; exit 1; }
 grep -E 'pumpapp/.*(warning|error)' "$O/build.log" || true
 cd "$H"
-for t in ${1:-app/tests/basic.txt app/tests/buttons.txt}; do "$(ls "$B"/pumpapp/build/host/*_host | head -1)" "$t" "$O"; done
+for t in ${1:-app/tests/basic.txt app/tests/buttons.txt app/tests/seq.txt}; do "$(ls "$B"/pumpapp/build/host/*_host | head -1)" "$t" "$O"; done

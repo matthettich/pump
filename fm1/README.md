@@ -12,10 +12,13 @@ Install files, newest last. Back up the unit first.
 | `firmware/pump-fm1-5-engines.fwsc` | the same and COIL | fm1-emu and a real FM-1 (2026-12-24): works well apart from now and then a click, on ZIP's Sung Vowels and COIL's SHIMMER CLUSTER with several notes |
 | `firmware/pump-fm1-5-engines-r2.fwsc` | the same; the clicks fixed (below) | fm1-emu |
 | `firmware/pump-fm1-5-engines-r3.fwsc` | the same, with SEL, EDIT, LFO and ARP | fm1-emu |
+| `firmware/pump-fm1-5-engines-r4.fwsc` | the same, with a sequencer (SEQ, PLAY, REC), effects (FX) and GLO | fm1-emu |
 
 r2: the limiter sees a peak coming and turns down for it (it cut the tops off when loud notes lined up); COIL fades a ringing spring before another note takes it, and is 3 dB lower and lighter; LATE and a count take the place of CPU on the screen if a block was ever not ready in time.
 
 r3: SEL, EDIT, LFO and ARP work (below), and a review's fixes: COIL's WOBBLE (it did nothing), a ZIP note that could hang, MODAL chords bent out of tune, and MIDI notes sent with a preset change.
+
+r4: SEQ, PLAY, REC, FX and GLO work (below). A COIL chord's springs are set up over two blocks: all four at once took 97 % of one. What r3 saved still loads; r3 doesn't read what r4 saves.
 
 `firmware/SHA256SUMS` has their checksums. Add a file for each release; don't replace one.
 
@@ -29,13 +32,28 @@ r3: SEL, EDIT, LFO and ARP work (below), and a review's fixes: COIL's WOBBLE (it
 | ARP | tap: on or off. Hold: its two pages, PATTERN, RATE, OCTAVES, GATE and TEMPO, SWING, HOLD, ACCENT |
 | ENV | the last of the sound's pages, and back |
 | HOME | from another page: back to the sound's. There: the preset as it came, the LFO off |
-| SAVE | keeps the sound, the LFO and the arpeggiator |
+| SEQ | the sequencer's page (below) |
+| PLAY | starts and stops the pattern, on any page |
+| REC | tap: record. Hold a second: empty the pattern (DICE to the left brings it back) |
+| FX | three pages: delay (TIME, FEEDBACK, TONE, DELAY), reverb (SIZE, DECAY, DAMP, REVERB), dirt (DRIVE, CRUSH, WARBLE and PING, the delay's ping-pong). Lit while any is on |
+| GLO | TEMPO, MIDI CH (ALL or one), TOUCH (how hard the keys must be hit), TUNE in cents |
+| SAVE | keeps the sound, the LFO, the arpeggiator, the effects, GLO and all eight patterns |
 
-TEMPO also times WOB's wobble and ZIP's SYNC; a MIDI clock takes over from it. FX, GLO, SEQ, PLAY and REC do nothing yet.
+TEMPO also times WOB's wobble and ZIP's SYNC; a MIDI clock takes over from it.
+
+## The sequencer
+
+Eight patterns of up to 64 steps, up to 4 notes a step.
+
+- **Step by step:** stopped, tap REC and play: each note or chord fills a step and moves on. K1 to the right skips one (a rest).
+- **Live:** with PLAY running, tap REC and play over it. Notes land on the nearest step and keep the length they were held. The arpeggiator is recorded too.
+- SEL goes through its four pages: STEP, NOTE, LENGTH (0 is a rest), VELOCITY; STEP, CHANCE, HITS (up to 8 in the step), SHIFT; PATTERN, STEPS, RATE, SWING; TEMPO, TRANSP, MUTATE, DICE.
+- MUTATE is the chance that a step borrows another's notes or jumps an octave, that once; the pattern stays. DICE to the right makes a new pattern of the notes already in it, to the left brings the old one back.
+- Another PATTERN starts when the one playing ends. MIDI start, continue and stop work, and it stays in step with the MIDI clock.
 
 ## Source
 
-- `app/dsp.c`: the engines, single precision. `app/play.h`: the LFO and the arpeggiator. `app/app.c`: controls and screen.
+- `app/dsp.c`: the engines, single precision. `app/play.h`: the LFO and the arpeggiator. `app/seq.h`: the sequencer. `app/fx.h`: the effects. `app/app.c`: controls and screen.
 - `app/presets.h`, `app/orbit_cal.h`: generated from the plugins' own tables by `tools/gen_presets.cpp`; `app/zip_frames.c` by `tools/gen_zip.cpp 4`. Run them again when a plugin's presets change.
 - `site/`: the browser version (without the page's optional built-in reading voice, whose files fm1-base doesn't include). Its page and worklet are fm1-base's (MPL-2.0); the fonts are OFL. `app.wasm` is built by `tools/build.py pumpapp --web`.
 
@@ -46,11 +64,22 @@ TEMPO also times WOB's wobble and ZIP's SYNC; a MIDI clock takes over from it. F
 - `tools/check/ccmp.cpp` plays each COIL preset through the plugin and through this one and compares level, tone and pitch; `cmp.cpp` and `zcmp.cpp` compare level and tone for the others.
 - `tools/check/fuzz.c`: COIL with random settings, bends and engine changes, for sanitizers.
 - `tools/check/play.c`: the LFO on everything it can move, and the arpeggiator, in all engines, for sanitizers.
+- `tools/check/seq.c`: the sequencer's timing, wild patterns in all engines, the MIDI clock, recording, and the effects at their limits, for sanitizers.
 - `tools/check/emu_load.sh`: the CPU load in [fm1-emu](https://github.com/joakimeriksson/fm1-emu) with `FM1_STRICT=1` at 360 MHz.
 
 ## Load
 
-Worst single block seen: MODAL's BOWED STRING with 6 notes, 86 %; COIL's BELL SPRING with overlapping low notes, 83 %. No late blocks in either. The LFO adds up to 4 %. The limits are in `app/dsp.h` (`ORBIT_VOICES`, `MODAL_VOICES`, `COIL_VOICES`, `WOB_PARTIALS`) and `COIL_LOAD` in `dsp.c`. fm1-live's "starved" count is false for a 512-sample ZIP loop (VOWEL BUZZ), which is as long as the DMA buffer.
+Worst single block seen, with chords changing five times a second:
+
+| | dry | all effects on |
+|---|---|---|
+| COIL, BELL SPRING | 90 % (4 notes) | 80 % (3) |
+| MODAL, BOWED STRING | 89 % (6 notes) | 84 % (5) |
+| ZIP, SOFT ZIPPER PAD | | 80 % (6) |
+| WOB, LIVING REESE | | 67 % (1) |
+| ORBIT, DEFAULT | 53 % (6 notes) | 61 % (6) |
+
+No late blocks in any. The delay or the reverb limits COIL to 3 notes and MODAL to 5 (`fx_cap` in `dsp.c`); the delay's line is 0.69 s, and a longer TIME is halved until it fits. (r2's and r3's notes said 83 % for BELL SPRING: with all four notes in one block it was 97 %.) The LFO adds up to 4 %. The limits are in `app/dsp.h` (`ORBIT_VOICES`, `MODAL_VOICES`, `COIL_VOICES`, `WOB_PARTIALS`) and `COIL_LOAD` in `dsp.c`. fm1-live's "starved" count is false for a 512-sample ZIP loop (VOWEL BUZZ), which is as long as the DMA buffer.
 
 ## COIL here and in the plugin
 

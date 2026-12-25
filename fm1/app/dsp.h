@@ -20,6 +20,19 @@ enum { LS_SINE, LS_TRI, LS_SAW, LS_SQUARE, LS_RANDOM, LS_DRIFT };
 enum { AR_PATTERN, AR_RATE, AR_OCT, AR_GATE, AR_TEMPO, AR_SWING, AR_HOLD, AR_ACCENT, AR_ON, AR_NP };
 enum { AP_UP, AP_DOWN, AP_UPDOWN, AP_RANDOM, AP_PLAYED, AP_CHORD };
 extern volatile float dsp_lfo[LF_NP], dsp_arp[AR_NP];
+/* the effects */
+enum { FX_TIME, FX_FEEDBACK, FX_TONE, FX_MIX, FX_SIZE, FX_DECAY, FX_DAMP, FX_VERB, FX_DRIVE, FX_CRUSH, FX_WARBLE, FX_PING, FX_NP };
+extern volatile float dsp_fx[FX_NP];
+extern volatile float dsp_tune;                          /* cents */
+/* the sequencer: patterns of bytes, edited by the main loop and the recording, played by the render */
+#define NPAT 8
+#define NSTEP 64
+typedef struct { uint8_t n[4], vel, len, play; } step_t; /* its notes (0 none), len in quarters of a step (0 a rest), play: CHANCE in tenths << 4 | hits */
+typedef struct { uint8_t steps, rate, swing, mutate; int8_t transpose; uint8_t spare[3]; step_t s[NSTEP]; } pat_t;
+extern pat_t dsp_pat[NPAT];
+extern volatile int dsp_play, dsp_rec, dsp_cur, dsp_patn;       /* dsp_play 1 the button's, 2 MIDI's; dsp_cur the step to enter next */
+extern volatile uint32_t dsp_seq_edits;                  /* goes up with every note recorded */
+void dsp_clock(int st);                                  /* render context: MIDI's F8, FA, FB, FC */
 float spec_norm(const pspec_t *s, float v);              /* a setting's value <-> 0..1 along its knob */
 float spec_value(const pspec_t *s, float n);
 void dsp_init(void);
@@ -36,6 +49,7 @@ void dsp_panic(void);
 typedef struct {
     volatile int eng, voices;
     volatile float level, lfo;           /* lfo: where it is, -1..1 */
+    volatile int step, fx;               /* the sequencer's step, -1 stopped; an effect is on */
     volatile uint32_t arps;              /* the arpeggiator's steps so far */
     float trail[TRAIL][3];               /* ORBIT: the newest voice's path, centred and scaled */
     volatile uint32_t trail_w;
