@@ -100,7 +100,7 @@ static void seq_tick(void)               /* a chunk */
         int i, n = p->steps;
         sq.t -= (float)n; sq.rt -= (float)n; sq.k = -1;
         for (i = 0; i < sq.sn; i++) sq.s[i].off -= (float)n;
-        if (sq.pat != dsp_patn) { sq.pat = clampi(dsp_patn, 0, NPAT - 1); p = &dsp_pat[sq.pat]; }
+        if (sq.pat != dsp_patn) { sq.pat = clampi(dsp_patn, 0, NPAT - 1); p = &dsp_pat[sq.pat]; sq.skip = -1; }
     }
     if (vm.mode == M_POLY) seq_offs();   /* (one voice: the next note first, so LEGATO slides into it) */
     if (sq.k + 1 < p->steps && sq.t >= seq_start(p, sq.k + 1)) {
@@ -127,9 +127,16 @@ static void seq_tick(void)               /* a chunk */
     sq.beats += inc;
     sq.t += inc * STEPS_A_BEAT[clampi(p->rate, 0, 5)];
 }
+static void seq_start_over(void)         /* MIDI's start, in its place among the notes: those before it belong to the take before, those after to the new */
+{
+    while (sq.rn > 0) rec_end(0);
+    seq_quiet();
+    sq.k = -1; sq.t = sq.beats = 0.0f; sq.pat = clampi(dsp_patn, 0, NPAT - 1);
+    sq.on = 1; sq.cont = 0; sq.reps = 0; sq.skip = -1;
+}
 void dsp_clock(int st)                   /* in the render: MIDI's clock, start, continue and stop */
 {
-    if (st == 0xFA) { if (sq.on) { while (sq.rn > 0) rec_end(0); seq_quiet(); sq.on = 0; } sq.ext = 0; sq.age = 0; sq.cont = 0; dsp_play = 2; }
+    if (st == 0xFA) { sq.ext = 0; sq.age = 0; dsp_play = 2; if (!dsp_midi(0xFAu, 0u, 0u)) seq_start_over(); }
     else if (st == 0xFB) { if (!sq.on) { sq.cont = 1; sq.ext = (uint32_t)(sq.beats * 24.0f + 0.5f); sq.age = 0; } dsp_play = 2; }
     else if (st == 0xFC) dsp_play = 0;
     else if (dsp_play == 2) { sq.ext++; sq.age = 0; }

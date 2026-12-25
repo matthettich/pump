@@ -18,6 +18,7 @@ Install files, newest last. Back up the unit first.
 | `firmware/pump-fm1-5-engines-r7.fwsc` | the same, with a second review's fixes | fm1-emu |
 | `firmware/pump-fm1-5-engines-r8.fwsc` | the same, with a third review's fixes: small ones, for recording | fm1-emu |
 | `firmware/pump-fm1-5-engines-r9.fwsc` | the same, with a fourth review's: smaller still | fm1-emu |
+| `firmware/pump-fm1-5-engines-r10.fwsc` | the same, with a fifth review's: for recording from MIDI | fm1-emu |
 
 r2: the limiter sees a peak coming and turns down for it (it cut the tops off when loud notes lined up); COIL fades a ringing spring before another note takes it, and is 3 dB lower and lighter; LATE and a count take the place of CPU on the screen if a block was ever not ready in time.
 
@@ -34,6 +35,8 @@ r7: changing to COIL with several notes held and the delay or the reverb on wrot
 r8: stopping while a recorded key is down keeps the length it had by then; a chord entered by hand stays in its step if another pattern is chosen meanwhile; SHIFT and DICE in one pattern don't touch what is being recorded into another. The web page says so when the browser won't keep a save.
 
 r9: recording the arpeggiator at a full GATE keeps each step's length when a pitch repeats; more than eight keys held are recorded at their lengths; a chord half entered when its pattern is moved or emptied starts anew.
+
+r10: notes that arrive together with a MIDI start are recorded into the take they belong to (one could land on the step being edited); a note recorded just before the change to another pattern no longer mutes that pattern's first step.
 
 `firmware/SHA256SUMS` has their checksums. Add a file for each release; don't replace one.
 

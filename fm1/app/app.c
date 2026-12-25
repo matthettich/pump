@@ -203,6 +203,7 @@ static void play_defaults(void)
 }
 
 /* ---------------------------------------------------------------- audio --- */
+static volatile uint32_t panel[4];       /* the pitches the panel's own keys hold */
 static void midi_in(void)
 {
     static uint32_t clocks, t0;
@@ -220,7 +221,7 @@ static void midi_in(void)
     if (pedal && dsp_midi(0xB0u, 64u, 0u)) pedal = 0;
     if (off[0] | off[1] | off[2] | off[3]) {
         uint32_t k;
-        for (k = 0; k < 128u; k++) if (off[k >> 5] >> (k & 31u) & 1u && dsp_midi(0x80u, k, 0u)) off[k >> 5] &= ~(1u << (k & 31u));
+        for (k = 0; k < 128u; k++) if (off[k >> 5] >> (k & 31u) & 1u && (panel[k >> 5] >> (k & 31u) & 1u || dsp_midi(0x80u, k, 0u))) off[k >> 5] &= ~(1u << (k & 31u));
     }
     was = ch;
     while (plat_midi_in(&pkt, &port)) {
@@ -237,9 +238,10 @@ static void midi_in(void)
             clocks = 0;
         } else if (st < 0xF0u && (ch == 0 || (int)(st & 15u) + 1 == ch)) {
             uint32_t k = (pkt >> 16) & 0x7Fu, v = (pkt >> 24) & 0x7Fu;
-            if ((st & 0xF0u) == 0x90u && v) { held[k >> 5] |= 1u << (k & 31u); off[k >> 5] &= ~(1u << (k & 31u)); }
-            else if ((st & 0xE0u) == 0x80u) held[k >> 5] &= ~(1u << (k & 31u));
-            if (!dsp_midi(st, k, v) && ((st & 0xF0u) == 0x80u || ((st & 0xF0u) == 0x90u && !v))) off[k >> 5] |= 1u << (k & 31u);     /* (no room for a note-off: later) */
+            uint32_t bit = 1u << (k & 31u);
+            int in = dsp_midi(st, k, v);
+            if ((st & 0xF0u) == 0x90u && v) { if (in) { held[k >> 5] |= bit; off[k >> 5] &= ~bit; } }      /* (refused: a release still waiting stays so) */
+            else if ((st & 0xE0u) == 0x80u) { held[k >> 5] &= ~bit; if (!in) off[k >> 5] |= bit; }        /* (no room for a note-off: later, unless the panel holds it) */
         }
     }
 }
@@ -693,11 +695,13 @@ static void input(void)
             uint32_t v = touch_vel(k);
             if (v < 1u) v = 1u;
             ui.down[k] = (int8_t)note;
+            panel[note >> 5 & 3] |= 1u << (note & 31);
             dsp_key(note, (int)v);
             plat_midi_send(0x09u | 0x90u << 8 | (uint32_t)note << 16 | v << 24, TO_USB);
         } else if (!(keys & bit) && (ui.keys & bit) && ui.down[k] >= 0) {
             dsp_key(ui.down[k], 0);
             plat_midi_send(0x08u | 0x80u << 8 | (uint32_t)ui.down[k] << 16, TO_USB);
+            panel[ui.down[k] >> 5 & 3] &= ~(1u << (ui.down[k] & 31));
             ui.down[k] = -1;
         }
     }

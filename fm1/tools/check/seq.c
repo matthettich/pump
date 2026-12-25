@@ -153,6 +153,16 @@ int main(void)
         /* by hand: the pattern emptied with a key down */
         clear(); dsp_cur = 0; dsp_rec = 1; dsp_midi(0x90, 60, 90); run(1); dsp_pat[0].s[0].n[0] = 0; dsp_seq_moves[0]++; dsp_cur = 3; dsp_midi(0x90, 64, 90); run(1); dsp_midi(0x80, 60, 0); run(1);
         fail(dsp_cur != 3 || dsp_pat[0].s[0].n[0] || dsp_pat[0].s[3].n[0] != 64, "a new step after the pattern was emptied"); dsp_midi(0x80, 64, 0); run(1); fail(dsp_cur != 4, "which moves on"); dsp_rec = 0; dsp_cur = 0; run(2);
+        /* a MIDI start among the notes: the step at the cursor is left alone, a note right after it is the new take's first */
+        for (d = 0; d < 2; d++) {
+            clear(); dsp_cur = 5; dsp_pat[0].s[5].n[0] = 70; dsp_pat[0].s[5].len = 1; dsp_rec = 1; run(1);
+            if (d) { dsp_clock(0xFA); run(1); while (sq.t < 9.1f) run(1); dsp_midi(0x90, 62, 100); }
+            dsp_clock(0xFA); dsp_midi(0x90, 60, 100); run(1); fail(!sq.on || sq.k > 0 || sq.t > 0.5f, "start starts over at once"); while (sq.t < 2.1f) run(1); dsp_midi(0x80, 60, 0); dsp_midi(0x80, 62, 0); run(2);
+            fail(dsp_pat[0].s[5].n[0] != 70 || dsp_pat[0].s[0].n[0] != 60 || abs(dsp_pat[0].s[0].len - 8) > 1 || (d && dsp_pat[0].s[9].n[0] != 62), "a start among the notes"); dsp_clock(0xFC); dsp_rec = 0; run(3); fail(sq.on, "and stop");
+        }
+        /* recorded ahead of the first step, as the pattern changes: the new one's first step still plays */
+        clear(); dsp_cur = 0; dsp_pat[1].s[0].n[0] = 48; dsp_pat[1].s[0].len = 2; dsp_play = 1; dsp_rec = 1; run(2); while (sq.t < 15.7f) run(1); dsp_patn = 1; dsp_midi(0x90, 72, 100); run(1); dsp_midi(0x80, 72, 0); while (sq.pat != 1) run(1); run(1);
+        fail(sq.sn != 1, "the first step of the next pattern"); dsp_play = dsp_rec = 0; dsp_patn = 0; run(3);
         /* from every engine to every other, notes held and the delay on or off */
         for (i = 0; i < 400; i++) {
             dsp_fx[FX_MIX] = rand() % 2 * 50; dsp_set(i % 5, T[i % 5][0].v, 1); run(rand() % 3); for (d = 0; d < 8; d++) dsp_midi(0x90, 36 + 5 * d, 100); run(1 + rand() % 3);

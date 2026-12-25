@@ -1803,6 +1803,7 @@ static void midi_run(uint32_t st, uint32_t d1, uint32_t d2)
     case 0x90: if (d2) { note_in((int)d1, (float)d2 / 127.0f); break; }   /* fall through: velocity 0 is off */
     /* fallthrough */
     case 0x80: note_out((int)d1); break;
+    case 0xF0: if (dsp_play) seq_start_over(); break;    /* (MIDI's start, from dsp_clock) */
     case 0xE0: vm.bend = ((float)(d2 << 7 | d1) - 8192.0f) / 8192.0f; break;
     case 0xB0:
         if (d1 == 1u) vm.wheel = (float)d2 / 127.0f;
