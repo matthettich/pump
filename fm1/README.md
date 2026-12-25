@@ -19,6 +19,7 @@ Install files, newest last. Back up the unit first.
 | `firmware/pump-fm1-5-engines-r8.fwsc` | the same, with a third review's fixes: small ones, for recording | fm1-emu |
 | `firmware/pump-fm1-5-engines-r9.fwsc` | the same, with a fourth review's: smaller still | fm1-emu |
 | `firmware/pump-fm1-5-engines-r10.fwsc` | the same, with a fifth review's: for recording from MIDI | fm1-emu |
+| `firmware/pump-fm1-5-engines-r11.fwsc` | the same, with presets of your own, to and from Thunder Plus | fm1-emu |
 
 r2: the limiter sees a peak coming and turns down for it (it cut the tops off when loud notes lined up); COIL fades a ringing spring before another note takes it, and is 3 dB lower and lighter; LATE and a count take the place of CPU on the screen if a block was ever not ready in time.
 
@@ -38,6 +39,8 @@ r9: recording the arpeggiator at a full GATE keeps each step's length when a pit
 
 r10: notes that arrive together with a MIDI start are recorded into the take they belong to (one could land on the step being edited); a note recorded just before the change to another pattern no longer mutes that pattern's first step.
 
+r11: 56 places for presets of your own, and SysEx to move them (below). A step's LENGTH turned while its key is still down stands; a MIDI start keeps its place when 64 messages wait before it. What r10 saved still loads.
+
 `firmware/SHA256SUMS` has their checksums. Add a file for each release; don't replace one.
 
 ## Buttons
@@ -49,15 +52,21 @@ r10: notes that arrive together with a MIDI start are recorded into the take the
 | LFO | its page: RATE, DEPTH (negative turns it over), MOVES, SHAPE. MOVES is pitch, level or any smooth setting of the engine. The light blinks with it |
 | ARP | tap: on or off. Hold: its two pages, PATTERN, RATE, OCTAVES, GATE and TEMPO, SWING, HOLD, ACCENT |
 | ENV | the last of the sound's pages, and back |
-| HOME | from another page: back to the sound's. There: the preset as it came, the LFO off |
+| HOME | from another page: back to the sound's. There: the preset as it came, the LFO off. Held two seconds on a preset of your own: deletes it |
 | SEQ | tap: the sequencer's page. Hold: parameter locks (both below) |
 | PLAY | starts and stops the pattern, on any page |
 | REC | tap: record. Hold a second: empty the pattern (DICE to the left brings it back) |
 | FX | three pages: delay (TIME, FEEDBACK, TONE, DELAY), reverb (SIZE, DECAY, DAMP, REVERB), dirt (DRIVE, CRUSH, WARBLE and PING, the delay's ping-pong). Lit while any is on |
 | GLO | TEMPO, MIDI CH (ALL or one), TOUCH (how hard the keys must be hit), TUNE in cents |
-| SAVE | keeps the sound, the LFO, the arpeggiator, the effects, GLO and all eight patterns |
+| SAVE | keeps the sound, the LFO, the arpeggiator, the effects, GLO and all eight patterns. Held a second: also a new preset of your own |
 
 TEMPO also times WOB's wobble and ZIP's SYNC; a MIDI clock takes over from it.
+
+## Presets of your own, and Thunder Plus
+
+Hold SAVE for a second: the sound becomes a new preset ("COIL 1"), 56 in all. The PRESET knob goes through them after the engine's own. Hold HOME for two seconds on one to delete it. A preset is the engine's settings; the LFO, the arpeggiator and the effects stay as they are.
+
+`presets/index.html` moves them between the FM-1 (USB, Web MIDI: Chrome or Edge, on a computer or Android) and Thunder Plus's presets files and songs; it is published at https://matthettich.github.io/pump/fm1/ with every push to main. All five engines are in Thunder Plus with the same settings (`presets/spec.js` is generated from the plugins' tables), so the values go across as they are. COIL has more there: its digital models, bowing and modulation are left out on the FM-1. The messages are described in `app/user.h`.
 
 ## The sequencer
 
@@ -75,8 +84,8 @@ Eight patterns of up to 64 steps, up to 4 notes a step.
 
 ## Source
 
-- `app/dsp.c`: the engines, single precision. `app/play.h`: the LFO and the arpeggiator. `app/seq.h`: the sequencer. `app/locks.h`: parameter locks. `app/fx.h`: the effects. `app/app.c`: controls and screen.
-- `app/presets.h`, `app/orbit_cal.h`: generated from the plugins' own tables by `tools/gen_presets.cpp`; `app/zip_frames.c` by `tools/gen_zip.cpp 4`. Run them again when a plugin's presets change.
+- `app/dsp.c`: the engines, single precision. `app/play.h`: the LFO and the arpeggiator. `app/seq.h`: the sequencer. `app/locks.h`: parameter locks. `app/fx.h`: the effects. `app/user.h`: presets of one's own; `app/usb.h`: over USB. `app/app.c`: controls and screen.
+- `app/presets.h`, `app/orbit_cal.h`, `presets/spec.js`: generated from the plugins' own tables by `tools/gen_presets.cpp`; `app/zip_frames.c` by `tools/gen_zip.cpp 4`. Run them again when a plugin's presets change.
 - `site/`: the browser version (without the page's optional built-in reading voice, whose files fm1-base doesn't include). Its page and worklet are fm1-base's (MPL-2.0); the fonts are OFL. `app.wasm` is built by `tools/build.py pumpapp --web`.
 
 ## Building and checking
@@ -86,6 +95,7 @@ Eight patterns of up to 64 steps, up to 4 notes a step.
 - `tools/check/ccmp.cpp` plays each COIL preset through the plugin and through this one and compares level, tone and pitch; `cmp.cpp` and `zcmp.cpp` compare level and tone for the others.
 - `tools/check/fuzz.c`: COIL with random settings, bends and engine changes, for sanitizers.
 - `tools/check/play.c`: the LFO on everything it can move, and the arpeggiator, in all engines, for sanitizers.
+- `presets/`: the page that moves presets to and from Thunder Plus.
 - `tools/check/seq.c`: the sequencer's timing, wild patterns and locks in all engines, the MIDI clock, recording, and the effects at their limits, for sanitizers.
 - `tools/check/emu_load.sh`: the CPU load in [fm1-emu](https://github.com/joakimeriksson/fm1-emu) with `FM1_STRICT=1` at 360 MHz.
 

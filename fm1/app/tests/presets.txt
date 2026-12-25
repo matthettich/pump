@@ -1,0 +1,90 @@
+# presets of one's own: SAVE held makes one, PRESET goes through them after the engine's, HOME held deletes one
+wait 900
+expect users 0
+turn K1 10
+wait 100
+expect k1 35
+press SAVE
+wait 900
+release SAVE
+wait 300
+expect users 1
+expect preset 128
+expect dirty 0
+shot user1.png
+turn K1 5
+wait 100
+expect k1 40
+tap HOME
+wait 100
+expect k1 35
+# a second, then through them and on to the next engine and back
+turn K1 -10
+wait 100
+press SAVE
+wait 900
+release SAVE
+wait 300
+expect users 2
+expect preset 129
+turn PRESET -1
+wait 100
+expect preset 128
+expect k1 35
+turn PRESET 1
+wait 100
+expect preset 129
+expect k1 25
+turn PRESET 1
+wait 100
+expect eng 1
+expect preset 0
+turn PRESET -1
+wait 100
+expect eng 0
+expect preset 129
+turn PRESET -2
+wait 100
+expect eng 0
+turn PRESET 1
+wait 100
+expect preset 128
+# kept over a restart
+tap SAVE
+wait 300
+reboot
+wait 900
+expect users 2
+expect preset 128
+expect k1 35
+# the computer: who, the list, a place read, one written over it, one played, one deleted
+sysex F0 7D 50 4D 01 F7
+wait 50
+expect_sysex F0 7D 50 4D 41 01 0B 05 38 00 01 F7
+sysex_out
+sysex F0 7D 50 4D 05 00 F7
+wait 50
+expect_sysex F0 7D 50 4D 45 00 1C 00 00 4F 52 42 49 54 20 31 20 20 20 20 20 20 20 20 20 01 00 4F 52 42 49 54 20 32 20 20 20 20 20 20 20 20 20 F7
+sysex F0 7D 50 4D 02 05 F7
+wait 50
+expect_sysex F0 7D 50 4D 4F 02 04 F7
+sysex F0 7D 50 4D 04 01 F7
+wait 200
+expect_sysex F0 7D 50 4D 44 01 00 F7
+expect users 1
+# nonsense is refused
+sysex F0 7D 50 4D 03 7E 04 41 F7
+wait 50
+expect_sysex F0 7D 50 4D 43 7E 02 F7
+sysex F0 7D 50 4D 09 F7
+wait 50
+expect_sysex F0 7D 50 4D 4F 09 02 F7
+expect users 1
+# HOME held
+press HOME
+wait 2200
+release HOME
+wait 200
+expect users 0
+expect preset 0
+expect k1 35

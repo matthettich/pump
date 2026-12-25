@@ -156,7 +156,12 @@ static void pat_clear(pat_t *p)
         p->s[i].vel = 100; p->s[i].len = 0; p->s[i].play = 10 << 4 | 1;
     }
 }
-static union { patterns_t s; locks_t l; } pats;                  /* the patterns on their way to and from the flash */
+/* user presets (user.h) */
+#define UPER 28
+#define UNAME 16
+typedef struct { uint8_t eng1; char name[UNAME + 1]; uint8_t rsv[2]; uint16_t v[MAXP]; } user_t;       /* eng1: engine + 1, 0 a free place; v as locks keep theirs */
+typedef struct { uint32_t magic; user_t u[UPER]; } users_t;
+static union { patterns_t s; locks_t l; users_t u; } pats;       /* the patterns, and the user presets, on their way to and from the flash */
 static uint32_t pat_sum(const pat_t *p)
 {
     const uint8_t *b = (const uint8_t *)p;
@@ -261,9 +266,34 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 void app_panic(void) { dsp_panic(); }
 
 /* ------------------------------------------------------------- settings --- */
-static void load_preset(int e, int p)
+#include "user.h"
+static void user_play(int e, int preset, const char *name, const float *v)     /* a sound that isn't one of the engine's own */
 {
     int i;
+    if (e != set.eng && set.lfo[LF_TO] >= 3.0f) set.lfo[LF_TO] = 0.0f;
+    send_play();
+    if (e != set.eng && pg.view == V_EDIT) pg.sub = 0;
+    set.eng = (uint8_t)e;
+    set.preset = (uint8_t)preset;
+    for (i = 0; i < MAXP; i++) set.v[i] = i < NPS[e] ? v[i] : 0.0f;
+    for (i = 0; i < UNAME && name[i]; i++) user_now[i] = name[i];
+    user_now[i] = 0;
+    dirty = 1;
+    dsp_set(e, set.v, 1);
+}
+static void load_preset(int e, int p)    /* p: one of the engine's, or USER0 + a place */
+{
+    int i;
+    if (p >= USER0) {
+        static float v[MAXP];
+        const user_t *u = p < USER0 + NUSER && user_eng[p - USER0] ? &user_obj((p - USER0) / UPER)->u[(p - USER0) % UPER] : 0;
+        if (!u || u->eng1 != e + 1) p = 0;
+        else {
+            for (i = 0; i < NPS[e]; i++) v[i] = user_value(e, i, u->v[i]);
+            user_play(e, p, u->name, v);
+            return;
+        }
+    }
     if (e != set.eng && set.lfo[LF_TO] >= 3.0f) set.lfo[LF_TO] = 0.0f;       /* it moved a setting of the other engine's */
     send_play();
     if (e != set.eng && pg.view == V_EDIT) pg.sub = 0;
@@ -289,8 +319,9 @@ void app_init(void)
         n = (int)sizeof set;
     }
     patterns_load();
+    user_scan();
     ok = n == (int)sizeof set && set.magic == SET_MAGIC && set.eng < NENG
-         && set.preset < NPRE[set.eng] && set.page < NPAGE && set.octave >= -3 && set.octave <= 3;
+         && (set.preset < NPRE[set.eng] || set.preset == VISITOR || (set.preset >= USER0 && set.preset < USER0 + NUSER)) && set.page < NPAGE && set.octave >= -3 && set.octave <= 3;
     for (i = 0; ok && i < NPS[set.eng]; i++)     /* (written so that a NaN fails) */
         if (!(set.v[i] >= SPEC[set.eng][i].lo && set.v[i] <= SPEC[set.eng][i].hi))
             ok = 0;
@@ -300,6 +331,12 @@ void app_init(void)
     for (i = 1; ok && i < GL_NP; i++) if (!(set.glo[i] >= GL_SPEC[i].lo && set.glo[i] <= GL_SPEC[i].hi)) ok = 0;
     if (ok && (set.pat < 0 || set.pat >= NPAT)) set.pat = 0;
     if (ok && !movable((int)set.lfo[LF_TO])) set.lfo[LF_TO] = 0.0f;
+    if (ok && set.preset == VISITOR) set.preset = 0;
+    if (ok && set.preset >= USER0) {
+        const user_t *u = &user_obj((set.preset - USER0) / UPER)->u[(set.preset - USER0) % UPER];
+        if (u->eng1 != set.eng + 1) set.preset = 0;          /* (deleted since; the sound saved stays) */
+        else for (i = 0; i <= UNAME; i++) user_now[i] = u->name[i];
+    }
     if (ok) {
         dsp_patn = set.pat;
         send_play();
@@ -317,6 +354,7 @@ void app_init(void)
 /* ------------------------------------------------------------------- UI --- */
 static struct {
     char msg[2][24];
+    uint32_t save_t, home_t;             /* SAVE and HOME went down then */
     uint32_t rec_t, edits, bars_t;       /* rec_t: REC went down then */
     int32_t step;
     uint8_t pdirty;                      /* the patterns are not saved */
@@ -645,12 +683,21 @@ static void step_page(int d, int wrap)
 }
 static void step_preset(int32_t d)
 {
-    int e = set.eng, p = set.preset;
-    for (; d > 0; d--) if (++p >= NPRE[e]) { e = (e + 1) % NENG; p = 0; }
-    for (; d < 0; d++) if (--p < 0) { e = (e + NENG - 1) % NENG; p = NPRE[e] - 1; }
+    int e = set.eng, p = set.preset == VISITOR ? 0 : set.preset, u;                  /* an engine's own, then its user presets, then the next engine */
+    for (; d > 0; d--)
+        if (p < USER0 && p + 1 < NPRE[e]) p++;
+        else if ((u = user_next(e, p < USER0 ? -1 : p - USER0, 1)) >= 0) p = USER0 + u;
+        else { e = (e + 1) % NENG; p = 0; }
+    for (; d < 0; d++)
+        if (p < USER0 && p > 0) p--;
+        else {
+            if (p == 0) { e = (e + NENG - 1) % NENG; p = USER0 + NUSER; }
+            u = user_next(e, p - USER0, -1);
+            p = u >= 0 ? USER0 + u : NPRE[e] - 1;
+        }
     load_preset(e, p);
     dirty = 1;
-    app_say(ENG_NAME[e], PRE[e][p].name);
+    app_say(ENG_NAME[e], preset_name());
 }
 static void step_engine(int32_t d)
 {
@@ -659,6 +706,26 @@ static void step_engine(int32_t d)
     dirty = 1;
     app_say("ENGINE", ENG_NAME[e]);
 }
+static void user_store(void)             /* SAVE held: the sound as it is, a new preset of the engine's */
+{
+    static user_t u;
+    char t[UNAME + 4] = "";
+    int n = 0, i, at = user_free(), why;
+    for (i = 0; i < NUSER; i++) n += user_eng[i] == set.eng + 1;
+    if (at < 0) { app_say("NO ROOM", "56 PRESETS"); return; }
+    cat(t, ENG_NAME[set.eng]);
+    cat(t, " ");
+    num(t, n + 1);
+    user_from(&u, set.eng, t, set.v);
+    if ((why = user_put(at, &u)) == WHY_DONE) {
+        set.preset = (uint8_t)(USER0 + at);
+        for (i = 0; i <= UNAME; i++) user_now[i] = u.name[i];
+        if (plat_store_save(OBJ_SETTINGS, &set, sizeof set) != 0) dirty = 1;
+        ui.bar = 1;
+    }
+    app_say(why == WHY_DONE ? "NEW PRESET" : "SAVE FAILED", why == WHY_DONE ? user_now : "");
+}
+#include "usb.h"
 static void input(void)
 {
     uint32_t keys, btn = plat_buttons(), k, hit;
@@ -771,6 +838,17 @@ static void input(void)
         load_preset(set.eng, set.preset);
         dirty = 1;                       /* what is saved may be another */
         app_say("PRESET", "RELOADED");
+    }
+    if (hit >> B_SAVE & 1u) ui.save_t = plat_ms() | 1u;
+    if (!(btn >> B_SAVE & 1u)) ui.save_t = 0;
+    else if (ui.save_t && held_for(ui.save_t, 800)) { ui.save_t = 0; user_store(); }
+    if (hit >> B_HOME & 1u && !ui.lock && pg.view == V_SOUND && set.preset >= USER0 && set.preset != VISITOR) ui.home_t = plat_ms() | 1u;
+    if (!(btn >> B_HOME & 1u)) ui.home_t = 0;
+    else if (ui.home_t && held_for(ui.home_t, 2000)) {       /* HOME held on a preset of one's own: gone (the sound stays) */
+        int ok = set.preset >= USER0 && user_put(set.preset - USER0, 0) == WHY_DONE;
+        ui.home_t = 0;
+        if (ok) { set.preset = 0; dirty = 1; ui.bar = 1; }
+        app_say(ok ? "DELETED" : "NOT DELETED", user_now);
     }
     if (hit >> B_SAVE & 1u) {
         int ok = plat_store_save(OBJ_SETTINGS, &set, sizeof set) == 0;
@@ -1135,7 +1213,7 @@ static void draw_bars(uint32_t now)
     cv_begin(240, 28, C_BLACK);
     x = cv_text(8, 6, &FONT_B, ENG_NAME[set.eng], hue);
     (void)x;
-    cv_text(232 - text_w(&FONT_XS, PRE[set.eng][set.preset].name), 8, &FONT_XS, PRE[set.eng][set.preset].name, C_WHITE);
+    cv_text(232 - text_w(&FONT_XS, preset_name()), 8, &FONT_XS, preset_name(), C_WHITE);
     cv_blit(0, 0);
     cv_begin(240, 68, C_BLACK);
     for (k = 0; k < 4; k++) {
@@ -1223,7 +1301,7 @@ void app_frame(void)
     if (pg.view == V_SEQ && ui.step != dsp_cur) { ui.step = dsp_cur; ui.bar = 1; }
     if (ui.bar) { ui.bar = 0; draw_bars(now); }
     if (now - ui.view_t >= 33u) draw_view(now);
-    if (ann_on() && ann_where()) { app_say(ENG_NAME[set.eng], PRE[set.eng][set.preset].name); ui.say = 5; }
+    if (ann_on() && ann_where()) { app_say(ENG_NAME[set.eng], preset_name()); ui.say = 5; }
     if (ui.say) tell(now);
     ann_tick(now);
 }
@@ -1234,6 +1312,7 @@ int app_expect(const char *what, int *got)
     if (!strcmp(what, "eng")) *got = set.eng;
     else if (!strcmp(what, "playing_eng")) *got = dsp_view.eng;
     else if (!strcmp(what, "preset")) *got = set.preset;
+    else if (!strcmp(what, "users")) { int i, n = 0; for (i = 0; i < NUSER; i++) n += user_eng[i] != 0; *got = n; }
     else if (!strcmp(what, "page")) *got = set.page;
     else if (!strcmp(what, "octave")) *got = set.octave;
     else if (!strcmp(what, "voices")) *got = dsp_view.voices;

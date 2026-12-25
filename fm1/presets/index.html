@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pump FM-1 presets</title>
+<!-- Copyright (c) 2026 wake. Moves presets between pump on the FM-1 (SysEx, app/user.h) and Thunder Plus preset files. Nothing leaves this page. -->
+<style>
+:root { --bg: #0b0b0e; --panel: #15151a; --line: #3a3a44; --ink: #f2f2f5; --dim: #a5a5b2; --go: #7cf5d0; --bad: #ff8f8f; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, sans-serif; padding: 24px 16px 64px; }
+main, header { max-width: 860px; margin: 0 auto; }
+h1 { font-size: 1.6rem; margin: 0 0 4px; } h2 { font-size: 1.15rem; margin: 0 0 4px; }
+p { margin: 0 0 12px; color: var(--dim); max-width: 64ch; }
+section { background: var(--panel); border: 1px solid var(--line); padding: 16px; margin: 16px 0; }
+button, .file { font: inherit; color: var(--ink); background: transparent; border: 1px solid var(--dim); padding: 8px 14px; min-height: 44px; cursor: pointer; display: inline-block; }
+button.main, .file.main { background: var(--go); border-color: var(--go); color: #06231b; font-weight: 600; }
+button:disabled { opacity: .4; cursor: default; }
+button:hover:not(:disabled), .file:hover { border-color: var(--ink); }
+:focus-visible, .file:focus-within { outline: 3px solid #fff; outline-offset: 2px; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0 0; }
+ul { list-style: none; margin: 12px 0 0; padding: 0; }
+.acts { display: flex; gap: 8px; }
+li { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; border-top: 1px solid var(--line); padding: 8px 0; }
+li label { display: flex; gap: 12px; align-items: center; flex: 1 1 260px; min-height: 44px; cursor: pointer; }
+input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--go); flex: none; }
+.file input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.eng { font-weight: 700; width: 4.5em; flex: none; }
+.e0 { color: #be8cff; } .e1 { color: #ffb45a; } .e2 { color: #ff7ab8; } .e3 { color: #f6f05a; } .e4 { color: #5cebd0; }
+.note { flex: 1 0 100%; max-width: none; color: var(--dim); font-size: .9rem; margin: 0; }
+#status { font-weight: 600; margin: 12px 0 0; min-height: 1.5em; color: var(--ink); } #status.bad { color: var(--bad); }
+</style>
+</head>
+<body>
+<header>
+  <h1>pump FM-1 presets</h1>
+  <p>Move sounds between your FM-1 and Thunder Plus. Plug the FM-1 in by USB, with pump r11 or later on it.</p>
+  <button class="main" id="connect">Connect the FM-1</button>
+  <p id="status" role="status"></p>
+</header>
+<main>
+  <section aria-labelledby="h1">
+    <h2 id="h1">On the FM-1</h2>
+    <p id="fmhelp">Connect to see your presets here. To make one on the FM-1, hold SAVE for a second.</p>
+    <ul id="fm"></ul>
+    <div class="row">
+      <button class="main" id="export" disabled>Save a file for Thunder Plus</button>
+      <button id="keep" disabled>Store what’s playing</button>
+    </div>
+    <p class="note" style="margin-top:12px">In Thunder Plus, open the file with File → Import → Presets and FM patches… The sounds show up under “This song” in the Orbit, pump Modal, Wob, Zip and Coil engines, and their live versions.</p>
+  </section>
+  <section aria-labelledby="h2">
+    <h2 id="h2">From Thunder Plus</h2>
+    <p>Open a presets file or a song. Every pad and preset that uses one of the five engines is listed.</p>
+    <span class="file" id="drop"><label>Open a file<input type="file" id="file" accept=".json,application/json"></label></span>
+    <ul id="tp"></ul>
+    <div class="row"><button class="main" id="storeall" disabled>Store the ticked ones on the FM-1</button></div>
+  </section>
+</main>
+<script src="spec.js"></script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const TP = ["porbit", "pmodal", "pwob", "pzip", "pcoil"];          // Thunder Plus's names; with an l at the end the live ones
+const NAME = 16, NOW = 127, FREE = 126, WHY = ["", "there is no room left (56 presets)", "the FM-1 didn’t understand it", "the FM-1 couldn’t save it", "there is nothing there"];
+let out = null, inp = null, waiting = null, queue = Promise.resolve(), places = 0, list = [], found = [];
+
+function say(t, bad) { $("status").textContent = t; $("status").className = bad ? "bad" : ""; }
+
+/* ---- the messages (app/user.h) */
+const f32 = new DataView(new ArrayBuffer(4));
+function putFloat(a, v) { f32.setFloat32(0, v); const u = f32.getUint32(0); for (let k = 0; k < 5; k++) a.push(Math.floor(u / 2 ** (7 * k)) & 127); }
+function getFloat(b, i) { let u = 0; for (let k = 0; k < 5; k++) u += (b[i + k] & 127) * 2 ** (7 * k); f32.setUint32(0, u >>> 0); return f32.getFloat32(0); }
+const getName = (b, i) => String.fromCharCode(...b.slice(i, i + NAME)).trimEnd();
+function encode(s) {                                                // a sound {eng, name, v: {symbol: number}}
+  const a = [s.eng];
+  const n = s.name.normalize("NFKD").replace(/[^\x20-\x7e]/g, "").trim().slice(0, NAME).padEnd(NAME);
+  for (const c of n) a.push(c.charCodeAt(0));
+  const P = SPEC[s.eng].params;
+  a.push(P.length);
+  for (const [id, lo, hi, whole, def] of P) { let v = Number.isFinite(s.v[id]) ? s.v[id] : def; v = Math.min(hi, Math.max(lo, v)); putFloat(a, whole ? Math.round(v) : v); }
+  return a;
+}
+function decode(b, i) {
+  const eng = b[i], n = b[i + 1 + NAME], v = {};
+  if (!SPEC[eng] || n !== SPEC[eng].params.length || b.length < i + 2 + NAME + 5 * n) throw new Error("The FM-1 sent a sound this page doesn’t know. Reload the page, or update the FM-1.");
+  SPEC[eng].params.forEach(([id], k) => { v[id] = +getFloat(b, i + 2 + NAME + 5 * k).toPrecision(6); });
+  return { eng, name: getName(b, i + 1), v };
+}
+function ask(cmd, ...args) {                                        // one at a time: the answer's bytes after its command
+  const run = () => new Promise((ok, no) => {
+    if (!out) return no(new Error("Connect the FM-1 first."));
+    const t = setTimeout(() => { waiting = null; no(new Error("The FM-1 didn’t answer. Check the cable, then connect again.")); }, 2000);
+    waiting = b => { if (b[4] !== (cmd | 0x40) && !(b[4] === 0x4f && b[5] === cmd)) return; clearTimeout(t); waiting = null;
+      if (b[4] === 0x4f) no(new Error("That didn’t work: " + (WHY[b[6]] || "unknown") + ".")); else ok(b.slice(5, -1)); };
+    try { out.send([0xf0, 0x7d, 0x50, 0x4d, cmd, ...args, 0xf7]); } catch (e) { clearTimeout(t); waiting = null; no(e); }
+  });
+  const p = queue.then(run); queue = p.catch(() => {}); return p;
+}
+function heard(e) { const b = Array.from(e.data); if (b[0] === 0xf0 && b[1] === 0x7d && b[2] === 0x50 && b[3] === 0x4d && waiting) waiting(b); }
+
+/* ---- the FM-1 */
+async function connect() {
+  if (!navigator.requestMIDIAccess) return say("This browser can’t reach MIDI devices. Use Chrome or Edge, on a computer or an Android phone.", true);
+  let m;
+  say("Looking for the FM-1…");
+  try { m = await navigator.requestMIDIAccess({ sysex: true }); } catch { return say("The browser didn’t allow MIDI. Allow MIDI devices for this page, then try again.", true); }
+  out = inp = null;
+  const ins = [...m.inputs.values()], outs = [...m.outputs.values()].sort((a, b) => /fm-?1|pump/i.test(b.name) - /fm-?1|pump/i.test(a.name));
+  for (const i of ins) i.onmidimessage = heard;
+  m.onstatechange = e => { if (out && e.port === out && e.port.state === "disconnected") { out = null; buttons(); say("The FM-1 was unplugged.", true); } };
+  for (const o of outs) {
+    const hello = new Promise(r => { const t = setTimeout(() => { waiting = null; r(null); }, 500); waiting = b => { if (b[4] === 0x41) { clearTimeout(t); waiting = null; r(b); } }; });
+    try { o.send([0xf0, 0x7d, 0x50, 0x4d, 1, 0xf7]); } catch { continue; }
+    const b = await hello;
+    if (!b) continue;
+    if (b[5] !== 1) return say("This FM-1’s pump is newer than this page. Reload the page.", true);
+    out = o; places = b[8];
+    say("Connected: pump r" + b[6] + ".");
+    return refresh();
+  }
+  buttons();
+  say(outs.length ? "No FM-1 with pump r11 or later answered. Check the cable and the firmware." : "No MIDI device found. Plug the FM-1 in by USB, then try again.", true);
+}
+async function refresh() {
+  list = [];
+  for (let from = 0, first = true; first || from; first = false) { const b = await ask(5, from); for (let i = 2; i + 2 + NAME <= b.length; i += 2 + NAME) list.push({ at: b[i], eng: b[i + 1], name: getName(b, i + 2) }); from = b[1]; }
+  $("fmhelp").textContent = list.length ? list.length + " of " + places + " places used. Tick the ones to save to a file." : "No presets of your own yet. Hold SAVE on the FM-1 for a second to make one, or store some from Thunder Plus below.";
+  drawFm(); buttons();
+}
+function buttons() { $("export").disabled = !out; $("keep").disabled = !out; $("storeall").disabled = !out || !found.length; for (const b of document.querySelectorAll("li button")) b.disabled = !out; }
+function line(ul, s, i, ticked, note) {
+  const li = document.createElement("li"), l = document.createElement("label"), c = document.createElement("input"), e = document.createElement("span"), n = document.createElement("span");
+  c.type = "checkbox"; c.checked = ticked; c.dataset.i = i; e.className = "eng e" + s.eng; e.textContent = SPEC[s.eng].name; n.textContent = s.name;
+  const g = document.createElement("span"); g.className = "acts"; l.append(c, e, n); li.append(l, g);
+  li.button = (t, f) => { const b = document.createElement("button"); b.textContent = t; b.setAttribute("aria-label", t + ": " + SPEC[s.eng].name + " " + s.name); b.onclick = () => act(f); g.append(b); };
+  li.tell = t => { const p = document.createElement("p"); p.className = "note"; p.textContent = t; li.append(p); };
+  ul.append(li); if (note) li.tell(note); return li;
+}
+async function act(f) { try { await f(); } catch (e) { say(e.message, true); } }
+async function store(s, at) { const b = await ask(3, at, ...encode(s)); if (b[1]) throw new Error("“" + s.name + "” wasn’t stored: " + (WHY[b[1]] || "unknown") + "."); return b[0]; }
+function drawFm() {
+  $("fm").replaceChildren();
+  list.forEach((s, i) => {
+    const li = line($("fm"), s, i, true);
+    li.button("Play", async () => { await store(decode(await ask(2, s.at), 1), NOW); say("Playing “" + s.name + "” on the FM-1."); });
+    li.button("Delete", async () => { if (!confirm("Delete “" + s.name + "” from the FM-1?")) return; const b = await ask(4, s.at); if (b[1]) throw new Error("Not deleted: " + WHY[b[1]] + "."); await refresh(); say("Deleted “" + s.name + "”."); });
+  });
+}
+const ticked = (ul, from) => [...ul.querySelectorAll("input:checked")].map(c => from[+c.dataset.i]);
+
+/* ---- to Thunder Plus: its presets file, an engine preset for the rendered engine and one for the live */
+function toFile(sounds) {
+  const engines = [];
+  for (const s of sounds) for (const engine of [TP[s.eng], TP[s.eng] + "l"]) engines.push({ name: s.name || SPEC[s.eng].name, engine, p: s.v, drive: 0 });
+  return JSON.stringify({ app: "thunder-presets", v: 1, voices: [], layers: [], engines });
+}
+async function exportFile() {
+  const picked = ticked($("fm"), list), sounds = [];
+  if (picked.length) for (const s of picked) sounds.push(decode(await ask(2, s.at), 1)); else sounds.push(decode(await ask(2, NOW), 1));
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([toFile(sounds)], { type: "application/json" })); a.download = "FM-1 presets.json"; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  say(picked.length ? "Saved " + sounds.length + " preset" + (sounds.length > 1 ? "s" : "") + " to a file." : "Nothing ticked, so the file has what’s playing now.");
+}
+
+/* ---- from Thunder Plus: engine presets, and pads (in presets, in a song's kit) that play one of the five */
+function fromFile(j) {
+  const all = [], seen = new Set();
+  const add = (name, engine, p, drive) => {
+    const eng = TP.findIndex(t => engine === t || engine === t + "l");
+    if (eng < 0 || !p || typeof p !== "object") return;
+    const s = { eng, name: String(name || SPEC[eng].name).slice(0, 60), v: {} }, notes = [];
+    for (const [id] of SPEC[eng].params) if (Number.isFinite(p[id])) s.v[id] = p[id];
+    const key = eng + s.name + JSON.stringify(s.v);
+    if (seen.has(key)) return;
+    seen.add(key);
+    if (eng === 4 && p.model > 3) notes.push("its digital spring model isn’t on the FM-1, so it plays a tank");
+    if (eng === 4 && (p.bowed > 0 || Object.keys(p).some(k => /^mod\d+_amt$/.test(k) && p[k]))) notes.push("its bowing and modulation are left out");
+    if (drive > 0) notes.push("the pad’s Drive is left out");
+    if (s.name.length > NAME) notes.push("its name is cut to " + NAME + " letters");
+    s.note = notes.length ? "On the FM-1: " + notes.join("; ") + "." : "";
+    all.push(s);
+  };
+  const pads = l => { if (Array.isArray(l)) for (const x of l) { const v = x && (x.v || x); if (v && typeof v === "object" && v.engine) add(x.name || v.name, v.engine, v[v.engine], v.drive); } };
+  const presets = o => { if (!o || typeof o !== "object") return; if (Array.isArray(o.engines)) for (const e of o.engines) if (e) add(e.name, e.engine, e.p, e.drive); pads(o.voices); if (Array.isArray(o.kits)) for (const k of o.kits) if (k && k.kit) pads(k.kit.voices); };
+  presets(j); if (j && j.presets) presets(j.presets); if (j && j.kit) pads(j.kit.voices); if (j && j.song) return all.concat(fromFile(j.song));
+  return all;
+}
+async function openFile(f) {
+  let j;
+  try { j = JSON.parse(await f.text()); } catch { return say("That file isn’t a Thunder Plus presets file or song.", true); }
+  found = fromFile(j);
+  $("tp").replaceChildren();
+  found.forEach((s, i) => { const li = line($("tp"), s, i, true, s.note);
+    li.button("Play", async () => { await store(s, NOW); say("Playing “" + s.name + "” on the FM-1. It isn’t stored yet."); });
+    li.button("Store", async () => { await store(s, FREE); await refresh(); say("Stored “" + s.name + "”."); }); });
+  buttons();
+  say(found.length ? "Found " + found.length + " sound" + (found.length > 1 ? "s" : "") + " for the FM-1 in “" + f.name + "”." : "Nothing in “" + f.name + "” uses Orbit, pump Modal, Wob, Zip or Coil.", !found.length);
+}
+$("connect").onclick = () => act(connect);
+$("export").onclick = () => act(exportFile);
+$("keep").onclick = () => act(async () => { const s = decode(await ask(2, NOW), 1); const at = await store(s, FREE); await refresh(); say("Stored “" + s.name + "” in place " + (at + 1) + "."); });
+$("storeall").onclick = () => act(async () => { let n = 0; const l = ticked($("tp"), found); try { for (const s of l) { await store(s, FREE); n++; say("Stored " + n + " of " + l.length + "…"); } } finally { await refresh(); } say("Stored " + n + " preset" + (n === 1 ? "" : "s") + " on the FM-1."); });
+$("file").onchange = e => { if (e.target.files[0]) openFile(e.target.files[0]); e.target.value = ""; };
+buttons();
+</script>
+</body>
+</html>

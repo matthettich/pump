@@ -1906,6 +1906,7 @@ void dsp_render(float *l, float *r, int n)
     if (!fading) { arp_switch(); lfo_setting(); }
     if (!fading && want_seq == want_done) {              /* the notes (they wait for a sound on its way, and while the old one fades) */
         while (mr != mw) { uint32_t m = mq[mr++ % KQ]; midi_run(m & 0xFFu, (m >> 8) & 0xFFu, m >> 16); }
+        if (sq.again) { sq.again = 0; if (dsp_play) seq_start_over(); }
         while (kr != kw) {
             uint32_t k = kq[kr % KQ];
             kr++;

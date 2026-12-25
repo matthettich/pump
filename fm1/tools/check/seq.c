@@ -163,6 +163,11 @@ int main(void)
         /* recorded ahead of the first step, as the pattern changes: the new one's first step still plays */
         clear(); dsp_cur = 0; dsp_pat[1].s[0].n[0] = 48; dsp_pat[1].s[0].len = 2; dsp_play = 1; dsp_rec = 1; run(2); while (sq.t < 15.7f) run(1); dsp_patn = 1; dsp_midi(0x90, 72, 100); run(1); dsp_midi(0x80, 72, 0); while (sq.pat != 1) run(1); run(1);
         fail(sq.sn != 1, "the first step of the next pattern"); dsp_play = dsp_rec = 0; dsp_patn = 0; run(3);
+        /* LENGTH turned with the recorded key still down stands; the rest of a chord is as long as it was held */
+        clear(); dsp_set(0, T[0][0].v, 1); dsp_pat[0].steps = 32; dsp_play = 1; dsp_rec = 1; run(2); while (sq.t < 4.1f) run(1); dsp_midi(0x90, 65, 100); while (sq.t < 6.1f) run(1); dsp_pat[0].s[4].len = 0; dsp_midi(0x80, 65, 0); run(2); fail(dsp_pat[0].s[4].len, "a LENGTH turned meanwhile");
+        while (sq.t < 8.1f) run(1); dsp_midi(0x90, 60, 100); dsp_midi(0x90, 64, 100); while (sq.t < 10.1f) run(1); dsp_midi(0x80, 60, 0); while (sq.t < 12.1f) run(1); dsp_midi(0x80, 64, 0); run(2); fail(abs(dsp_pat[0].s[8].len - 16) > 1, "a chord let go in turn"); dsp_play = dsp_rec = 0; run(3);
+        /* a start with no room in the queue: after the notes before it */
+        clear(); dsp_cur = 5; dsp_rec = 1; dsp_midi(0x90, 60, 100); for (i = 0; i < 200; i++) dsp_midi(0xB0, 1, i & 127); dsp_clock(0xFA); run(1); fail(!sq.on || sq.k > 0 || dsp_pat[0].s[5].n[0] != 60, "a start with the queue full"); dsp_clock(0xFC); dsp_midi(0x80, 60, 0); dsp_rec = 0; dsp_cur = 0; run(3);
         /* from every engine to every other, notes held and the delay on or off */
         for (i = 0; i < 400; i++) {
             dsp_fx[FX_MIX] = rand() % 2 * 50; dsp_set(i % 5, T[i % 5][0].v, 1); run(rand() % 3); for (d = 0; d < 8; d++) dsp_midi(0x90, 36 + 5 * d, 100); run(1 + rand() % 3);
