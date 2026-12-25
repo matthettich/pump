@@ -6,7 +6,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>pump on the FM-1</title>
-<meta name="claude:search" content="A playable FM-1 pocket synth in the browser running pump firmware with five engines: ORBIT, a chaos synth with a turning strange attractor on the screen, MODAL, physical modelling, WOB, an additive wobble bass, ZIP, a zipper-noise synth, and COIL, springs tuned to notes. Play the drawn keys, turn the preset knob through 88 presets, and turn four knobs to change the sound. Also called an FM-1 emulator or simulator.">
+<meta name="claude:search" content="A playable FM-1 pocket synth in the browser running pump firmware with six engines: ORBIT, a chaos synth with a turning strange attractor on the screen, MODAL, physical modelling, WOB, an additive wobble bass, ZIP, a zipper-noise synth, COIL, springs tuned to notes, and ACID, an acid bass. Play the drawn keys, turn the preset knob through 102 presets, and turn four knobs to change the sound. Also called an FM-1 emulator or simulator.">
 <meta name="description" content="PUMP for the M-VAVE FM-1, in the browser: the same code the FM-1 runs.">
 <link rel="stylesheet" href="fonts/fonts.css">
 <style>
@@ -80,7 +80,7 @@ kbd { font: 600 .85em ui-monospace, Menlo, monospace; background: var(--card); b
 <body>
 <header>
   <h1>pump on the FM-1</h1>
-  <p>ORBIT, MODAL, WOB, ZIP and COIL: the firmware itself, running in the browser</p>
+  <p>ORBIT, MODAL, WOB, ZIP, COIL and ACID: the firmware itself, running in the browser</p>
 </header>
 <main>
 <h2 class="sr">The FM-1</h2>
@@ -127,9 +127,9 @@ kbd { font: 600 .85em ui-monospace, Menlo, monospace; background: var(--card); b
 <div id="live-p" class="sr" aria-live="polite" aria-atomic="true"></div>
 <div id="live-a" class="sr" aria-live="assertive" aria-atomic="true"></div>
 <section class="help">
-  <div><h2>Try this first</h2><ul><li>Switch on, then hold a key: ORBIT draws the path it is playing.</li><li>Turn K1 (CHAOS) up while you hold it.</li><li>Turn PRESET. ORBIT's 14 sounds come first, then MODAL's 18, WOB's 26, ZIP's 12 and COIL's 18.</li><li>In COIL, K1 (HARMONIC) goes from a clanging spring to a clean string.</li><li>EDIT shows every setting. LFO opens its page. Tap ARP to turn the arpeggiator on, hold it for its settings.</li></ul></div>
+  <div><h2>Try this first</h2><ul><li>Switch on, then hold a key: ORBIT draws the path it is playing.</li><li>Turn K1 (CHAOS) up while you hold it.</li><li>Turn PRESET. ORBIT's 14 sounds come first, then MODAL's 18, WOB's 26, ZIP's 12, COIL's 18 and ACID's 14.</li><li>In ACID, play one key while you hold another: it slides. Hard notes are accents.</li><li>In COIL, K1 (HARMONIC) goes from a clanging spring to a clean string.</li><li>EDIT shows every setting. LFO opens its page. Tap ARP to turn the arpeggiator on, hold it for its settings.</li></ul></div>
   <div><h2>Knobs and buttons</h2><ul><li>ALGORITHM jumps to the next engine.</li><li>SELECT changes what K1 to K4 control; ENV goes to the envelope page.</li><li>HOME reloads the preset. SAVE keeps your sound for next time.</li><li>SEQ, PLAY and REC: tap REC and play notes to fill the steps, then PLAY. SEL goes through the pages; DICE makes a new pattern.</li><li>SEQ’s last two pages: SONG chains patterns, SEQ MAKE writes acid lines and even rhythms, and ties a sound to a pattern. Hold SEQ and press OCT− to copy a pattern, OCT+ to paste it.</li><li>Hold SAVE for a second to keep the sound as a preset of your own; PRESET goes through them after the engine’s.</li><li>Parameter locks: hold SEQ, tap a white key for the step, turn a knob. HOME clears that step.</li><li>FX is delay, reverb, drive, crush, tape warble, a ring modulator and a flanger. LFO and ARP have their own pages (hold ARP for its).</li></ul></div>
-  <div><h2>On the real FM-1</h2><p>ORBIT, MODAL and ZIP play up to 6 notes, COIL up to 4, WOB one. In an emulator timed like the FM-1's chip, the heaviest sound tried used 86% of its processor. The CPU figure on this page's screen reads 0.</p></div>
+  <div><h2>On the real FM-1</h2><p>ORBIT, MODAL and ZIP play up to 6 notes, COIL up to 4, WOB and ACID one. The CPU figure on this page's screen reads 0.</p></div>
 </section>
 </main>
 
