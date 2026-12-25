@@ -31,6 +31,7 @@ typedef struct { uint8_t n[4], vel, len, play; } step_t; /* its notes (0 none), 
 typedef struct { uint8_t steps, rate, swing, mutate; int8_t transpose; uint8_t spare[3]; step_t s[NSTEP]; } pat_t;
 extern pat_t dsp_pat[NPAT];
 extern volatile int dsp_play, dsp_rec, dsp_cur, dsp_patn;       /* dsp_play 1 the button's, 2 MIDI's; dsp_cur the step to enter next */
+extern volatile uint32_t dsp_seq_moves;                  /* goes up when steps are moved or replaced (SHIFT, DICE, emptied) */
 extern volatile uint32_t dsp_seq_edits;                  /* goes up with every note recorded */
 void dsp_clock(int st);                                  /* render context: MIDI's F8, FA, FB, FC */
 /* parameter locks (locks.h) */

@@ -207,11 +207,14 @@ static void midi_in(void)
 {
     static uint32_t clocks, t0;
     static int was = -1;
+    static uint32_t held[4];             /* the notes that came in and have not ended */
     uint32_t pkt;
     int port, ch = (int)set.glo[GL_CHANNEL];
     if (was >= 0 && was != ch) {         /* another channel: the old one's note-offs won't come any more */
+        uint32_t k;                      /* (those alone: the panel's keys and the sequencer play on) */
         dsp_midi(0xB0u, 64u, 0u);
-        dsp_midi(0xB0u, 123u, 0u);
+        for (k = 0; k < 128u; k++) if (held[k >> 5] >> (k & 31u) & 1u) dsp_midi(0x80u, k, 0u);
+        held[0] = held[1] = held[2] = held[3] = 0u;
     }
     was = ch;
     while (plat_midi_in(&pkt, &port)) {
@@ -227,7 +230,10 @@ static void midi_in(void)
         } else if (st == 0xFAu) {
             clocks = 0;
         } else if (st < 0xF0u && (ch == 0 || (int)(st & 15u) + 1 == ch)) {
-            dsp_midi(st, (pkt >> 16) & 0x7Fu, (pkt >> 24) & 0x7Fu);
+            uint32_t k = (pkt >> 16) & 0x7Fu, v = (pkt >> 24) & 0x7Fu;
+            if ((st & 0xF0u) == 0x90u && v) held[k >> 5] |= 1u << (k & 31u);
+            else if ((st & 0xE0u) == 0x80u) held[k >> 5] &= ~(1u << (k & 31u));
+            dsp_midi(st, k, v);
         }
     }
 }
@@ -534,6 +540,7 @@ static void turn_seq(int i, int32_t e)
     else if (i == SQ_CHANCE) s->play = (uint8_t)(n << 4 | (s->play & 15));
     else if (i == SQ_HITS) s->play = (uint8_t)((s->play & 0xF0) | n);
     else if (i == SQ_SHIFT) {
+        dsp_seq_moves++;
         for (; e; e += e > 0 ? -1 : 1) {
             step_t t = p->s[e > 0 ? p->steps - 1 : 0];
             uint32_t *w = dsp_lock[clamp(dsp_patn, 0, NPAT - 1)];
@@ -548,6 +555,7 @@ static void turn_seq(int i, int32_t e)
     else if (i == SQ_TRANSP) p->transpose = (int8_t)n;
     else if (i == SQ_MUTATE) p->mutate = (uint8_t)n;
     else if (i == SQ_DICE) {
+        dsp_seq_moves++;
         if (e > 0) { roll(p); app_say("DICE", "NEW PATTERN"); }
         else if (undo_of == dsp_patn) {
             *p = undo; undo_of = -1;
@@ -719,6 +727,7 @@ static void input(void)
     } else if (ui.rec_t && held_for(ui.rec_t, 1000)) {     /* held: the pattern emptied */
         ui.rec_t = 0;
         keep();
+        dsp_seq_moves++;
         lock_clear(-1);
         {
             pat_t *p = cur_pat(), was = *p;

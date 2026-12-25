@@ -48,11 +48,11 @@ static inline float fx_soft(float x)     /* +-1.9 at most, straight up to about 
 }
 static inline int fx_flat(void) { return fxp[FX_MIX] <= 0.0f && fxp[FX_VERB] <= 0.0f; }
 /* fewer voices for the heavy engines while the delay or the reverb runs, or may at any step of the pattern; those over it let go */
-static void fx_limit(void)
+static void fx_limit(int fresh)          /* fresh: the voices are still another engine's, and about to be cleared */
 {
     int i, cap = fx_flat() && !fx.wet && !lk.wet ? 8 : eng == ENG_COIL ? 3 : eng == ENG_MODAL ? 5 : 8;
-    if (cap < fx_cap && vm.mode == M_POLY)
-        for (i = cap; i < vm.n; i++) if (vm.v[i].active && (vm.v[i].held || vm.v[i].sus)) { vm.v[i].held = vm.v[i].sus = 0; voice_cmd(V_RELEASE, i, vm.v[i].note, 0.0f); }
+    if (!fresh && cap < fx_cap && vm.mode == M_POLY)
+        for (i = cap; i < vm.n && i < NV[eng]; i++) if (vm.v[i].active && (vm.v[i].held || vm.v[i].sus)) { vm.v[i].held = vm.v[i].sus = 0; voice_cmd(V_RELEASE, i, vm.v[i].note, 0.0f); }
     fx_cap = cap;
 }
 static void fx_wet(float *L, float *R)   /* a chunk through the delay and the reverb */

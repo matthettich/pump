@@ -124,6 +124,22 @@ int main(void)
         printf("held over the pattern's end: length %.2f\n", dsp_pat[0].s[14].len * 0.25); fail(abs(dsp_pat[0].s[14].len - 16) > 1, "a length over the pattern's end"); dsp_play = dsp_rec = 0; dsp_patn = 0; run(3);
         /* COIL: VOICES turned as a chord waits its turn */
         { float v[MAXP]; for (i = 0; i < MAXP; i++) v[i] = T[4][0].v[i]; dsp_set(4, v, 1); run(3); for (i = 0; i < 4; i++) dsp_midi(0x90, 40 + 5 * i, 100); run(1); v[CO_VOICES] = 3; dsp_set(4, v, 0); run(4); for (i = 0, d = 0; i < COIL_VOICES; i++) d += cvv[i].active && cvv[i].held; fail(d, "VOICES lets a waiting note go"); }
+        /* held over to a pattern at another rate: still in the steps of its own; moved meanwhile: left alone */
+        for (d = 0; d < 2; d++) {
+            clear(); dsp_set(0, T[0][0].v, 1); run(3); dsp_pat[1].rate = 1; dsp_play = 1; dsp_rec = 1; run(2); while (sq.t < 14.1f) run(1); dsp_midi(0x90, 65, 100); run(1); dsp_patn = 1; while (sq.pat != 1 || sq.t < 1.05f) run(1);
+            if (d) { dsp_seq_moves++; dsp_pat[0].s[14].len = 7; }
+            dsp_midi(0x80, 65, 0); run(2);
+            fail(d ? dsp_pat[0].s[14].len != 7 : abs(dsp_pat[0].s[14].len - 16) > 1, d ? "a step moved keeps its length" : "a length over a change of rate"); dsp_play = dsp_rec = 0; dsp_patn = 0; run(3);
+        }
+        /* from every engine to every other, notes held and the delay on or off */
+        for (i = 0; i < 400; i++) {
+            dsp_fx[FX_MIX] = rand() % 2 * 50; dsp_set(i % 5, T[i % 5][0].v, 1); run(rand() % 3); for (d = 0; d < 8; d++) dsp_midi(0x90, 36 + 5 * d, 100); run(1 + rand() % 3);
+            dsp_fx[FX_MIX] = rand() % 2 * 50; dsp_set(rand() % 5, T[0][0].v, 1); dsp_set(4 - rand() % 2, T[4][0].v, 0); run(1 + rand() % 3); if (i % 5 == 0) for (d = 0; d < 8; d++) dsp_midi(0x80, 36 + 5 * d, 0);
+        }
+        { static const int E[4] = {0, 1, 3, 2}; for (i = 0; i < 4; i++) { dsp_fx[FX_MIX] = 0; dsp_midi(0xB0, 120, 0); dsp_set(E[i], T[E[i]][0].v, 1); run(400); for (d = 0; d < 8; d++) dsp_midi(0x90, 36 + 5 * d, 100); run(3); dsp_fx[FX_MIX] = 50; dsp_set(4, T[4][0].v, 1); run(6); } }
+        dsp_fx[FX_MIX] = 0; dsp_midi(0xB0, 120, 0); run(3);
+        /* a delay locked on a step the pattern doesn't reach costs no voices */
+        clear(); dsp_set(4, T[4][0].v, 1); run(400); for (i = 0; i < 4; i++) dsp_pat[0].s[0].n[i] = (uint8_t)(40 + 5 * i); dsp_pat[0].s[0].len = 8; dsp_lock[0][0] = lock_word(LOCK_FX + FX_MIX, 20, 50); dsp_lock_edits++; dsp_play = 1; run(8); fail(held() != 4, "a lock past the end"); dsp_play = 0; run(3);
         /* the limit with the delay, also when only a later step opens it */
         clear(); dsp_set(4, T[4][0].v, 1); run(3); for (i = 0; i < 4; i++) dsp_pat[0].s[0].n[i] = (uint8_t)(40 + 5 * i); dsp_pat[0].s[0].len = 8; dsp_lock[0][0] = lock_word(LOCK_FX + FX_MIX, 8, 50); dsp_lock_edits++; dsp_play = 1; run(8); fail(held() > 3, "three notes in a pattern with the delay"); dsp_play = 0; run(3);
         clear(); dsp_fx[FX_MIX] = 0; dsp_midi(0xB0, 120, 0); run(400); for (i = 0; i < 4; i++) dsp_midi(0x90, 40 + 5 * i, 100); run(4); d = held(); dsp_fx[FX_MIX] = 50; run(2); fail(d != 4 || held() != 3, "and when it is turned up"); dsp_fx[FX_MIX] = 0; dsp_midi(0xB0, 120, 0); run(3);

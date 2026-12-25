@@ -45,7 +45,7 @@ static int locks_on(int pat, int step)
     return n;
 }
 static void lfo_over(void);
-static void fx_limit(void);
+static void fx_limit(int fresh);
 /* the settings with the locks of the step holding over them; always: work them out even if none moved */
 static void locks_run(int always)
 {
@@ -71,9 +71,9 @@ static void locks_run(int always)
         for (i = 0; i < NLOCK; i++) {
             uint32_t w = dsp_lock[sq.pat][i];
             int id = (int)(w >> 22) - 1;
-            if ((id == LOCK_FX + FX_MIX || id == LOCK_FX + FX_VERB) && (w & 65535u)) lk.wet = 1;
+            if ((id == LOCK_FX + FX_MIX || id == LOCK_FX + FX_VERB) && (w & 65535u) && (w >> 16 & 63u) < dsp_pat[sq.pat].steps) lk.wet = 1;
         }
-    fx_limit();
+    fx_limit(always > 1);
     if (!moved) return;
     lfo_over();
     apply(always > 1);

@@ -1757,6 +1757,7 @@ static void apply(int fresh)
     dsp_view.eng = eng;
 }
 
+static const int NV[NENG] = {ORBIT_VOICES, MODAL_VOICES, 1, ZIP_VOICES, COIL_VOICES};     /* the voices an engine has */
 #include "seq.h"
 #include "play.h"
 #include "fx.h"
@@ -1795,7 +1796,6 @@ void dsp_midi(uint32_t st, uint32_t d1, uint32_t d2)
 }
 static void midi_run(uint32_t st, uint32_t d1, uint32_t d2)
 {
-    static const int NV[NENG] = {ORBIT_VOICES, MODAL_VOICES, 1, ZIP_VOICES, COIL_VOICES};
     int i;
     switch (st & 0xF0u) {
     case 0x90: if (d2) { note_in((int)d1, (float)d2 / 127.0f); break; }   /* fall through: velocity 0 is off */
