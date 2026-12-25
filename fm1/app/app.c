@@ -828,35 +828,47 @@ static void pat_sound(int n)             /* now (nothing plays) */
     const pat_t *p = &dsp_pat[clamp(n, 0, NPAT - 1)];
     if (sound_of(n, v)) { load_preset(p->snd_eng - 1, p->snd_pre); dirty = 1; ui.bar = 1; }
 }
+static struct { float v[MAXP]; int eng, pre; uint32_t key, sum; } ready[2] = {{.key = ~0u}, {.key = ~0u}};        /* the sounds the render has waiting */
+static uint32_t took;
+static void prepare(int at, int n)
+{
+    const pat_t *p = &dsp_pat[n];
+    uint32_t k = (uint32_t)n | (uint32_t)p->snd_eng << 4 | (uint32_t)p->snd_pre << 8 | (uint32_t)set.eng << 16 | (uint32_t)set.preset << 20;
+    uint32_t sum = (uint32_t)p->spare << 16 | (p->snd_pre >= USER0 && p->snd_pre - USER0 < NUSER ? user_sum[p->snd_pre - USER0] : 0u);      /* (its place may be emptied, or another's) */
+    if (k == ready[at].key && sum == ready[at].sum) return;
+    dsp_next_sound(at, -1, 0, 0);        /* taken back first: what ready says must be what plays */
+    if (took != dsp_view.sounds) return; /* (it has just begun: next frame) */
+    ready[at].key = k; ready[at].sum = sum;
+    if (sound_of(n, ready[at].v)) { ready[at].eng = p->snd_eng - 1; ready[at].pre = p->snd_pre; dsp_next_sound(at, n, ready[at].eng, ready[at].v); }
+}
 static void follow(void)                 /* each frame: the song's pattern on the page, and the next pattern's sound ready */
 {
-    static float v[MAXP];
-    static uint32_t took, key = ~0u;
-    static int ready_eng, ready_pre, playing = -1;
+    static int playing = -1;
     int n, now_pat = dsp_play ? dsp_view.pat : -1;       /* (read before sounds: a pattern that is new here has its sound counted there) */
-    uint32_t k;
     __asm__ volatile("" ::: "memory");
-    if (took != dsp_view.sounds) {       /* a pattern began with its sound: here too */
+    if (took != dsp_view.sounds) {       /* a pattern began with its sound: here too, unless another was chosen since */
+        int b;
         took = dsp_view.sounds;
-        if (ready_pre >= USER0 && ready_pre - USER0 < NUSER) { const user_t *u = &user_obj((ready_pre - USER0) / UPER)->u[(ready_pre - USER0) % UPER]; for (n = 0; n <= UNAME; n++) user_now[n] = u->name[n]; }
-        if (ready_eng != set.eng && pg.view == V_EDIT) pg.sub = 0;
-        if (ready_eng != set.eng && set.lfo[LF_TO] >= 3.0f) { set.lfo[LF_TO] = 0.0f; send_play(); }
-        set.eng = (uint8_t)ready_eng; set.preset = (uint8_t)ready_pre;
-        for (n = 0; n < MAXP; n++) set.v[n] = v[n];
+        __asm__ volatile("" ::: "memory");
+        b = dsp_brought();
+        if (b) {
+            int e = ready[b - 1].eng, pre = ready[b - 1].pre;
+            if (pre >= USER0 && pre - USER0 < NUSER) { const user_t *u = &user_obj((pre - USER0) / UPER)->u[(pre - USER0) % UPER]; for (n = 0; n <= UNAME; n++) user_now[n] = u->name[n]; }
+            if (e != set.eng && pg.view == V_EDIT) pg.sub = 0;
+            if (e != set.eng && set.lfo[LF_TO] >= 3.0f) { set.lfo[LF_TO] = 0.0f; send_play(); }
+            set.eng = (uint8_t)e; set.preset = (uint8_t)pre;
+            for (n = 0; n < MAXP; n++) set.v[n] = ready[b - 1].v[n];
+        }
         ui.bar = 1;
-        key = ~0u;
+        ready[0].key = ready[1].key = ~0u;
     }
     if (dsp_view.song >= 0 && dsp_play && dsp_view.pat != dsp_patn && !ui.lock) { dsp_patn = dsp_view.pat; set.pat = dsp_patn; dsp_cur = clamp(dsp_cur, 0, cur_pat()->steps - 1); ui.bar = 1; }
-    if (now_pat != playing) {            /* one that began without it (MIDI's start, in the middle of another) */
+    if (now_pat != playing) {            /* one that began without it (MIDI's continue, or a preset chosen at that moment) */
         playing = now_pat;
         if (playing >= 0 && dsp_view.step >= 0) pat_sound(playing);
     }
-    n = dsp_next_pat();
-    k = (uint32_t)n | (uint32_t)dsp_pat[n].snd_eng << 4 | (uint32_t)dsp_pat[n].snd_pre << 8 | (uint32_t)set.eng << 16 | (uint32_t)set.preset << 20 | (uint32_t)(dsp_pat[n].snd_pre >= USER0 && dsp_pat[n].snd_pre - USER0 < NUSER ? user_sum[dsp_pat[n].snd_pre - USER0] & 15 : 0) << 28;
-    if (k == key) return;
-    key = k;
-    if (sound_of(n, v)) { ready_eng = dsp_pat[n].snd_eng - 1; ready_pre = dsp_pat[n].snd_pre; dsp_next_sound(n, ready_eng, v); }
-    else dsp_next_sound(-1, 0, 0);
+    prepare(0, dsp_next_pat());
+    prepare(1, dsp_first_pat());
 }
 #if FM1B_EMU || defined __wasm__
 #define clock_send(b) plat_midi_send(0x0Fu | (b) << 8, TO_USB)       /* (the browser has no other way) */

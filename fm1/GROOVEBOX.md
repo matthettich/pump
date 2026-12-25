@@ -29,7 +29,7 @@ Memory is the tighter limit. 1.9 KB of RAM is left after r12. The undo, copy and
 ## Playing it
 
 - **SEQ** on the sequencer's page switches between SYNTH and DRUMS.
-- On DRUMS the 16 white keys are the 16 steps: tap one to put a hit there, again for an accent, again to clear it. The first four black keys pick the lane (and play it), the next four mute them.
+- On DRUMS the 16 white keys are the 16 steps: tap one to put a hit there, again for an accent, again for a soft one, again to clear it. The first four black keys pick the lane (and play it), the next four mute them.
 - K1 to K4 are the lane's sound. SEL: the lane's sound, its steps (CHANCE, HITS, EUCLID, SHIFT), the kit (KIT, PUMP, DRUM LEVEL, DICE).
 - With REC on, the black keys record drums as they are played, over the synth.
 - MIDI notes on channel 10 play the drums.

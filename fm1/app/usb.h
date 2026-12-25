@@ -41,10 +41,11 @@ int app_sysex(const uint8_t *p, uint32_t n)
     static float v[MAXP];
     static char name[UNAME + 1];
     static user_t u;
-    int cmd, at, e, i, why;
+    int cmd, at, e, i, why, check = -1;
     if (n < 4u || p[0] != 0x7Du || p[1] != 0x50u || p[2] != 0x4Du) return 0;
     cmd = p[3]; at = n > 4u ? p[4] : 0;
-    if (cmd < 1 || cmd > 5 || n < 5u || ((cmd == 2 || cmd == 5) && n != 5u) || (cmd == 4 && n != 8u)) {      /* (a frame cut short must not act on place 0) */
+    if (n == 8u) check = p[5] | p[6] << 7 | (p[7] & 3) << 14;
+    if (cmd < 1 || cmd > 5 || n < 5u || (cmd == 2 && n != 5u && n != 8u) || (cmd == 5 && n != 5u) || (cmd == 4 && n != 8u)) {      /* (a frame cut short must not act on place 0) */
         sx_begin(0x4F); sx_byte(cmd); sx_byte(WHY_BAD); sx_end();
         return 1;
     }
@@ -54,6 +55,7 @@ int app_sysex(const uint8_t *p, uint32_t n)
         sx_end();
     } else if (cmd == 2) {
         if (at == 127) { sx_begin(0x42); sx_byte(at); sx_sound(set.eng, preset_name(), set.v); sx_end(); }
+        else if (at < NUSER && user_eng[at] && check >= 0 && user_sum[at] != check) { sx_begin(0x4F); sx_byte(cmd); sx_byte(WHY_OTHER); sx_end(); }
         else if (at < NUSER && user_eng[at]) {
             u = user_obj(at / UPER)->u[at % UPER];
             e = u.eng1 - 1;
@@ -65,18 +67,18 @@ int app_sysex(const uint8_t *p, uint32_t n)
         why = n > 5u && sx_read(p + 5, n - 5u, &e, name, v) ? WHY_DONE : WHY_BAD;
         if (why == WHY_DONE) e = p[5];
         if (why == WHY_DONE && at == 126 && (at = user_free()) < 0) { why = WHY_FULL; at = 126; }
+        if (why == WHY_DONE && at < NUSER && user_eng[at]) why = WHY_OTHER;       /* (nobody's preset is written over from outside: delete it first) */
         if (why == WHY_DONE && at == 127) {
             user_play(e, VISITOR, name, v);
             app_say("FROM USB", name);
         } else if (why == WHY_DONE) {
             user_from(&u, e, name, v);
             why = user_put(at, &u);
-            if (why == WHY_DONE && set.preset == USER0 + at) user_play(e, USER0 + at, u.name, v);
             app_say(why == WHY_DONE ? "STORED" : "NOT STORED", name);
         }
         sx_begin(0x43); sx_byte(at); sx_byte(why); sx_end();
     } else if (cmd == 4) {
-        why = at >= NUSER ? WHY_BAD : !user_eng[at] ? WHY_NONE : user_sum[at] != (p[5] | p[6] << 7 | (p[7] & 3) << 14) ? WHY_OTHER : user_put(at, 0);
+        why = at >= NUSER ? WHY_BAD : !user_eng[at] ? WHY_NONE : user_sum[at] != check ? WHY_OTHER : user_put(at, 0);
         if (why == WHY_DONE && set.preset == USER0 + at) { set.preset = 0; dirty = 1; ui.bar = 1; }      /* (the sound stays) */
         sx_begin(0x44); sx_byte(at); sx_byte(why); sx_end();
     } else if (cmd == 5) {
