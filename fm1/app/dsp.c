@@ -1816,6 +1816,7 @@ static void midi_run(uint32_t st, uint32_t d1, uint32_t d2)
                 vm.v[i].held = vm.v[i].sus = 0;
                 if (d1 == 120u) vm.v[i].active = 0;
             }
+            if (d1 == 120u) fx_clear();
             if (d1 == 120u) for (i = 0; i < NV[eng]; i++) voice_cmd(V_KILL, i, 0, 0.0f);        /* (also those a new VOICES let go of) */
             vm.sn = 0;
             ar.n = ar.sn = 0;
@@ -1890,14 +1891,15 @@ void dsp_render(float *l, float *r, int n)
     if (take) {
         fresh = want_fresh || want_eng != eng;
         want_done = want_seq; want_fresh = 0;
-        for (i = 0; i < MAXP; i++) P[i] = base[i] = want[i];
+        for (i = 0; i < MAXP; i++) setv[i] = want[i];
         eng = want_eng;
-        lf.id = -1;
-        apply(fresh);
+        if (fresh) lf.id = -1;
+        locks_run(1 + fresh);
     }
     if (dsp_arp[AR_TEMPO] != tempo) { tempo = dsp_arp[AR_TEMPO]; dsp_bpm(tempo); }     /* (a MIDI clock sets it over again) */
     coil_room = 2;
-    fx_cap = fx_flat() ? 8 : eng == ENG_COIL ? 3 : eng == ENG_MODAL ? 5 : 8;
+    if (!take && !fading) locks_run(0);  /* (a lock changed, or the effects' or the LFO's settings) */
+    fx_cap = fx_flat() && !fx.wet ? 8 : eng == ENG_COIL ? 3 : eng == ENG_MODAL ? 5 : 8;
     if (!fading) { arp_switch(); lfo_setting(); }
     if (!fading && want_seq == want_done) {              /* the notes (they wait for a sound on its way, and while the old one fades) */
         while (mr != mw) { uint32_t m = mq[mr++ % KQ]; midi_run(m & 0xFFu, (m >> 8) & 0xFFu, m >> 16); }

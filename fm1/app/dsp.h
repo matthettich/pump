@@ -33,6 +33,17 @@ extern pat_t dsp_pat[NPAT];
 extern volatile int dsp_play, dsp_rec, dsp_cur, dsp_patn;       /* dsp_play 1 the button's, 2 MIDI's; dsp_cur the step to enter next */
 extern volatile uint32_t dsp_seq_edits;                  /* goes up with every note recorded */
 void dsp_clock(int st);                                  /* render context: MIDI's F8, FA, FB, FC */
+/* parameter locks (locks.h) */
+#define NLOCK 116                        /* a pattern */
+#define LOCK_FX (NENG * MAXP)            /* a setting's number: engine * MAXP + setting, then the effects', then the LFO's */
+#define LOCK_LFO (LOCK_FX + FX_NP)
+#define LOCK_IDS (LOCK_LFO + LF_NP)
+extern const pspec_t LF_SPEC[LF_NP], FX_SPEC[FX_NP];
+extern uint32_t dsp_lock[NPAT][NLOCK];
+extern volatile uint32_t dsp_lock_edits; /* goes up with every change to them */
+const pspec_t *lock_spec(int id);        /* 0: there is no such setting, or it can't be locked */
+uint32_t lock_word(int id, int step, float v);
+float lock_value(uint32_t w);
 float spec_norm(const pspec_t *s, float v);              /* a setting's value <-> 0..1 along its knob */
 float spec_value(const pspec_t *s, float n);
 void dsp_init(void);
@@ -49,7 +60,7 @@ void dsp_panic(void);
 typedef struct {
     volatile int eng, voices;
     volatile float level, lfo;           /* lfo: where it is, -1..1 */
-    volatile int step, fx;               /* the sequencer's step, -1 stopped; an effect is on */
+    volatile int step, pat, fx;               /* the sequencer's step, -1 stopped; an effect is on */
     volatile uint32_t arps;              /* the arpeggiator's steps so far */
     float trail[TRAIL][3];               /* ORBIT: the newest voice's path, centred and scaled */
     volatile uint32_t trail_w;

@@ -11,7 +11,7 @@ static const float FX_BEATS[9] = {0.125f, 1.0f / 6.0f, 0.25f, 1.0f / 3.0f, 0.5f,
 static const int FX_LINE[8] = {1801, 1523, 1327, 1031, 379, 277, 142, 107};      /* four lines, four allpasses */
 static float fxw[2][FXW], fxh[4];        /* fxh: a half-band filter's odd taps, 1 3 5 7 from the middle */
 static struct {
-    int on, wet, dirty;
+    int wet, still;                      /* still: chunks since the lines last sounded */
     uint32_t wd, wr, ww;
     float ddly, mix, rmix, wow, drv, crush, hold[2], hn, lp[2], hp[2], damp[4], size, ph1, ph2;
     float hi[2][14], ho[2][14];          /* the half-band filters' pasts, down and up */
@@ -28,6 +28,14 @@ static void fx_init(void)
     }
     for (k = 0; k < 4; k++) fxh[k] *= 0.5f / s;
 }
+static void fx_clear(void)
+{
+    int i;
+    for (i = 0; i < FXD; i++) fxd[0][i] = fxd[1][i] = 0;
+    for (i = 0; i < FXR; i++) fxr[i] = 0;
+    for (i = 0; i < 2; i++) fx.lp[i] = fx.hp[i] = 0.0f;
+    for (i = 0; i < 4; i++) fx.damp[i] = 0.0f;
+}
 static inline float fx_soft(float x)     /* +-1.9 at most, straight up to about 1 */
 {
     float a = fm_fabsf(x);
@@ -35,11 +43,11 @@ static inline float fx_soft(float x)     /* +-1.9 at most, straight up to about 
     a = 1.9f - 0.81f / (a - 0.1f);
     return x < 0.0f ? -a : a;
 }
-static inline int fx_flat(void) { return dsp_fx[FX_MIX] <= 0.0f && dsp_fx[FX_VERB] <= 0.0f; }
+static inline int fx_flat(void) { return fxp[FX_MIX] <= 0.0f && fxp[FX_VERB] <= 0.0f; }
 static void fx_wet(float *L, float *R)   /* a chunk through the delay and the reverb */
 {
-    float x[2][CH / 2], w[2][CH / 2], tm, fb = dsp_fx[FX_FEEDBACK] * 0.0105f, tone = dsp_fx[FX_TONE] * 0.01f, pp = dsp_fx[FX_PING] * 0.01f, beat, cl, ch, dg;
-    float g[4], dc = 1.0f - 0.0075f * dsp_fx[FX_DAMP], t60 = 0.25f * fm_exp2f(0.055f * dsp_fx[FX_DECAY]), size = 0.25f + 0.0075f * dsp_fx[FX_SIZE], in[CH + 14];
+    float x[2][CH / 2], w[2][CH / 2], tm, fb = fxp[FX_FEEDBACK] * 0.0105f, tone = fxp[FX_TONE] * 0.01f, pp = fxp[FX_PING] * 0.01f, beat, cl, ch, dg;
+    float g[4], dc = 1.0f - 0.0075f * fxp[FX_DAMP], t60 = 0.25f * fm_exp2f(0.055f * fxp[FX_DECAY]), size = 0.25f + 0.0075f * fxp[FX_SIZE], in[CH + 14], loud = 0.0f;
     int i, c, k, at[8], len[8];
     for (c = 0; c < 2; c++) {            /* down to SR / 2 */
         const float *s = c ? R : L;
@@ -51,13 +59,13 @@ static void fx_wet(float *L, float *R)   /* a chunk through the delay and the re
         }
         for (i = 0; i < 14; i++) fx.hi[c][i] = in[CH + i];
     }
-    beat = FX_BEATS[clampi((int)dsp_fx[FX_TIME], 0, 8)] * 60.0f / bpm;
+    beat = FX_BEATS[clampi((int)fxp[FX_TIME], 0, 8)] * 60.0f / bpm;
     while (beat > 0.69f) beat *= 0.5f;
     tm = beat * 0.5f * SR;
     if (fx.ddly < 1.0f) fx.ddly = tm;
     dg = (tm - fx.ddly) * 0.004f;                            /* turned: it slides there like a tape */
-    fx.mix += (dsp_fx[FX_MIX] * 0.01f - fx.mix) * 0.05f;
-    fx.rmix += (dsp_fx[FX_VERB] * 0.01f - fx.rmix) * 0.05f;
+    fx.mix += (fxp[FX_MIX] * 0.01f - fx.mix) * 0.3f;
+    fx.rmix += (fxp[FX_VERB] * 0.01f - fx.rmix) * 0.3f;
     fx.size += (size - fx.size) * 0.002f;
     cl = 1.0f - fm_expf(-FM_TWO_PI * 500.0f * fm_exp2f(4.4f * tone) / (0.5f * SR)); ch = 0.0228f;      /* 0.5..10 kHz; 80 Hz */
     for (k = 0; k < 8; k++) {
@@ -78,16 +86,17 @@ static void fx_wet(float *L, float *R)   /* a chunk through the delay and the re
             fx.hp[c] += (fx.lp[c] - fx.hp[c]) * ch;
             d[c] = fx.lp[c] - fx.hp[c];
         }
-        /* PING-PONG: into the left alone, and each side's echo back into the other */
+        /* DELAY and REVERB are how much goes in, so what is in there rings on when they are turned down (or a step's lock ends).
+         * PING-PONG: into the left alone, and each side's echo back into the other */
         m = 0.5f * (x[0][i] + x[1][i]);
-        a = x[0][i] + (m - x[0][i]) * pp + fb * (d[0] + (d[1] - d[0]) * pp);
-        b = x[1][i] * (1.0f - pp) + fb * (d[1] + (d[0] - d[1]) * pp);
+        a = (x[0][i] + (m - x[0][i]) * pp) * fx.mix + fb * (d[0] + (d[1] - d[0]) * pp);
+        b = x[1][i] * (1.0f - pp) * fx.mix + fb * (d[1] + (d[0] - d[1]) * pp);
         fxd[0][fx.wd] = (int16_t)(fx_soft(a) * 16384.0f);
         fxd[1][fx.wd] = (int16_t)(fx_soft(b) * 16384.0f);
         if (++fx.wd >= FXD) fx.wd = 0;
-        w[0][i] = d[0] * fx.mix; w[1][i] = d[1] * fx.mix;
+        w[0][i] = d[0]; w[1][i] = d[1];
         /* the reverb: four allpasses into four crossed lines */
-        m = 0.45f * (m + 0.5f * (w[0][i] + w[1][i]));
+        m = 0.45f * (m + 0.5f * (d[0] + d[1])) * fx.rmix;
         for (k = 4; k < 8; k++) {
             int16_t *l = fxr + at[k];
             uint32_t p = fx.wr % (uint32_t)len[k];
@@ -102,9 +111,11 @@ static void fx_wet(float *L, float *R)   /* a chunk through the delay and the re
         }
         for (k = 0; k < 4; k++) fxr[at[k] + (int)(fx.wr % (uint32_t)len[k])] = (int16_t)(fx_soft(m + o[k] - 0.5f * sum) * 16384.0f);
         fx.wr++;
-        w[0][i] += (o[0] - o[2] + 0.6f * o[1]) * 1.5f * fx.rmix;
-        w[1][i] += (o[1] - o[3] + 0.6f * o[0]) * 1.5f * fx.rmix;
+        loud = fm_maxf(loud, fm_maxf(fm_fabsf(d[0]) + fm_fabsf(d[1]), fm_fabsf(sum)));
+        w[0][i] += (o[0] - o[2] + 0.6f * o[1]) * 1.5f;
+        w[1][i] += (o[1] - o[3] + 0.6f * o[0]) * 1.5f;
     }
+    if (loud > 2e-4f || !fx_flat()) fx.still = 0; else fx.still++;
     for (c = 0; c < 2; c++) {            /* and up again */
         float *o = c ? R : L, dry = 1.0f - 0.35f * fx.mix * fx.mix - 0.35f * fx.rmix * fx.rmix;
         for (i = 0; i < 7; i++) in[i] = fx.ho[c][i];
@@ -121,12 +132,12 @@ static void fx_run(float *L, float *R)   /* a chunk */
 {
     float t;
     int i, c;
-    t = dsp_fx[FX_DRIVE] * 0.01f; fx.drv += (t - fx.drv) * 0.05f;
+    t = fxp[FX_DRIVE] * 0.01f; fx.drv += (t - fx.drv) * 0.05f;
     if (fx.drv > 1e-3f) {
         float k = 1.0f + 14.0f * fx.drv * fx.drv, in = fm_minf(1.0f, 12.0f * fx.drv), out = 1.0f / fm_powf(k, 0.62f);
         for (i = 0; i < CH; i++) { L[i] += (tanh_q(L[i] * k) * out - L[i]) * in; R[i] += (tanh_q(R[i] * k) * out - R[i]) * in; }
     }
-    t = dsp_fx[FX_CRUSH] * 0.01f;
+    t = fxp[FX_CRUSH] * 0.01f;
     if (t > 0.0f) {                      /* fewer samples and fewer bits */
         float step = 1.0f + 23.0f * t * t, q = fm_exp2f(14.0f - 10.5f * t), iq = 1.0f / q;
         for (i = 0; i < CH; i++) {
@@ -135,7 +146,7 @@ static void fx_run(float *L, float *R)   /* a chunk */
             L[i] = fx.hold[0]; R[i] = fx.hold[1];
         }
     }
-    t = dsp_fx[FX_WARBLE] * 0.01f;
+    t = fxp[FX_WARBLE] * 0.01f;
     if (t > 0.0f || fx.wow > 1e-4f) {    /* a short delay that wanders: none at 0, so it comes and goes without a click */
         float was = fx.wow, m0, m1;
         fx.wow += (t * t - fx.wow) * 0.01f;
@@ -156,15 +167,10 @@ static void fx_run(float *L, float *R)   /* a chunk */
         }
         fx.ww += CH;
     }
-    if (fx.wet ? !fx_flat() || fx.mix > 1e-4f || fx.rmix > 1e-4f : !fx_flat() && !fx.dirty) {
-        if (!fx.wet) {                   /* on: from silence, in lines wiped a piece at a time while they were off */
-            fx.wet = 1; fx.dirty = 1; fx.wd = 0; fx.mix = fx.rmix = 0.0f; fx.ddly = 0.0f; fx.size = 0.25f + 0.0075f * dsp_fx[FX_SIZE];
-        }
+    if (!fx.wet && !fx_flat()) { fx.wet = 1; fx.still = 0; fx.mix = fx.rmix = 0.0f; fx.ddly = 0.0f; fx.size = 0.25f + 0.0075f * fxp[FX_SIZE]; }
+    if (fx.wet) {
         fx_wet(L, R);
-    } else if (fx.wet || fx.dirty) {
-        if (fx.wet) { fx.wet = 0; fx.wd = 0; fx.lp[0] = fx.lp[1] = fx.hp[0] = fx.hp[1] = 0.0f; for (i = 0; i < 4; i++) fx.damp[i] = 0.0f; for (i = 0; i < 14; i++) fx.hi[0][i] = fx.hi[1][i] = fx.ho[0][i] = fx.ho[1][i] = 0.0f; }
-        for (i = 0; i < 128; i++) { uint32_t w = fx.wd++; if (w < FXD) fxd[0][w] = fxd[1][w] = 0; if (w < FXR) fxr[w] = 0; }
-        if (fx.wd >= FXD) fx.dirty = 0;
+        if (fx.still > SR / CH) fx.wet = 0;                  /* a second of nothing: off until it is wanted (the lines are empty then) */
     }
-    dsp_view.fx = !fx_flat() || dsp_fx[FX_DRIVE] > 0.0f || dsp_fx[FX_CRUSH] > 0.0f || dsp_fx[FX_WARBLE] > 0.0f;
+    dsp_view.fx = fx.wet || !fx_flat() || fxp[FX_DRIVE] > 0.0f || fxp[FX_CRUSH] > 0.0f || fxp[FX_WARBLE] > 0.0f;
 }

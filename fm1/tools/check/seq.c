@@ -16,7 +16,7 @@ static double run(int n)
 }
 static void fail(int c, const char *s) { if (c) { off++; printf("FAILED: %s\n", s); } }
 static int held(void) { int i, n = 0; for (i = 0; i < 8; i++) n += vm.v[i].active && vm.v[i].held; return n; }
-static void clear(void) { int p, i; memset(dsp_pat, 0, sizeof dsp_pat); for (p = 0; p < NPAT; p++) { dsp_pat[p].steps = 16; dsp_pat[p].rate = 3; for (i = 0; i < NSTEP; i++) { dsp_pat[p].s[i].vel = 100; dsp_pat[p].s[i].play = 10 << 4 | 1; } } }
+static void clear(void) { int p, i; memset(dsp_lock, 0, sizeof dsp_lock); dsp_lock_edits++; memset(dsp_pat, 0, sizeof dsp_pat); for (p = 0; p < NPAT; p++) { dsp_pat[p].steps = 16; dsp_pat[p].rate = 3; for (i = 0; i < NSTEP; i++) { dsp_pat[p].s[i].vel = 100; dsp_pat[p].s[i].play = 10 << 4 | 1; } } }
 static float u(void) { return (float)rand() / (float)RAND_MAX; }
 int main(void)
 {
@@ -37,6 +37,12 @@ int main(void)
             pat_t *p = &dsp_pat[rand() % 2];
             p->steps = (uint8_t)(1 + rand() % 64); p->rate = (uint8_t)(rand() % 6); p->swing = (uint8_t)(rand() % 61); p->mutate = (uint8_t)(rand() % 101); p->transpose = (int8_t)(rand() % 49 - 24);
             for (i = 0; i < NSTEP; i++) { int j; for (j = 0; j < 4; j++) p->s[i].n[j] = u() < 0.4f && (!j || p->s[i].n[j - 1]) ? (uint8_t)(1 + rand() % 127) : 0; p->s[i].len = (uint8_t)(rand() % (rand() % 4 ? 8 : 256)); p->s[i].play = (uint8_t)((rand() % 11) << 4 | (1 + rand() % 8)); }
+            for (i = 0; i < NLOCK; i++) {        /* any setting the page lets one lock */
+                int id = rand() % 3 ? e * MAXP + rand() % NPS[e] : LOCK_FX + rand() % (LOCK_IDS - LOCK_FX), q = id % MAXP; const pspec_t *sp = lock_spec(id);
+                if (!sp || (id < LOCK_FX && ((e == 0 && (q == OR_VOICES || q == OR_VOICE_MODE)) || (e == 1 && (q == MO_VOICES || q == MO_VOICE_MODE)) || (e == 2 && q == WO_LEGATO) || (e == 3 && (q == ZI_VOICES || q == ZI_VOICE_MODE || q == ZI_SOURCE)) || (e == 4 && q == CO_VOICES)))) dsp_lock[rand() % 2][i] = 0;
+                else dsp_lock[rand() % 2][i] = lock_word(id, rand() % 64, spec_value(sp, u()));
+            }
+            dsp_lock_edits++;
             dsp_patn = rand() % 2; dsp_play = 1; dsp_rec = u() < 0.3f; dsp_arp[AR_ON] = u() < 0.3f;
             for (i = 0; i < 12; i++) { int nn = 40 + rand() % 40; dsp_midi(0x90, nn, 90); run(1 + rand() % 6); dsp_midi(0x80, nn, 0); if (u() < 0.2f) dsp_patn ^= 1; }
             dsp_play = 0; dsp_rec = 0; dsp_arp[AR_ON] = 0; run(4);
@@ -54,6 +60,42 @@ int main(void)
         printf("MIDI clock: never more than %.0f ms from it\n", worst * 60000 / 133.7); fail(worst * 60000 / 133.7 > 20, "MIDI clock");
         dsp_clock(0xFC); run(2); fail(dsp_play || sq.on, "MIDI stop"); dsp_bpm(120);
     }
+    {   /* locks: every setting there and back, the step's own while it plays, as set before and after; a throw into the delay */
+        int id, n = 0; double wide = 0; float v0;
+        for (id = 0; id < LOCK_IDS; id++) {
+            const pspec_t *sp = lock_spec(id);
+            if (!sp) continue;
+            for (i = 0; i <= 50; i++) {
+                float v = spec_value(sp, i / 50.0f), b; uint32_t w;
+                if (sp->isint) v = floorf(v + 0.5f);
+                w = lock_word(id, i, v); b = lock_value(w);
+                wide = fmax(wide, fabs(spec_norm(sp, b) - spec_norm(sp, v))); n++;
+                if ((int)(w >> 22) - 1 != id || (int)(w >> 16 & 63) != i || (sp->isint && b != v)) { printf("lock %d at %g comes back as %g\n", id, v, b); off++; }
+            }
+        }
+        printf("locks: %d values, the furthest off by %.5f %% of its knob\n", n, 100 * wide); fail(wide > 1e-3, "lock values");
+        for (e = 0; e < NENG; e++) {
+            static const int WHAT[NENG] = {OR_CUTOFF, MO_MATERIAL, WO_CUTOFF, ZI_CUTOFF, CO_HARMONIC};
+            int q = WHAT[e], ok = 1;
+            clear(); dsp_patn = 0; dsp_set(e, T[e][0].v, 1); run(3); v0 = P[q];
+            dsp_pat[0].s[0].n[0] = dsp_pat[0].s[4].n[0] = dsp_pat[0].s[8].n[0] = 60; dsp_pat[0].s[0].len = dsp_pat[0].s[4].len = dsp_pat[0].s[8].len = 8;
+            dsp_lock[0][5] = lock_word(e * MAXP + q, 4, spec_value(&SPECS[e][q], 0.9f)); dsp_lock_edits++;
+            dsp_play = 1; run(2);
+            for (k = 0; k < 500; k++) { int st; float want_; run(1); st = sq.k; want_ = st >= 4 && st < 8 ? lock_value(dsp_lock[0][5]) : v0; if (fabsf(P[q] - want_) > 1e-6f) ok = 0; }
+            fail(!ok, "a step's lock holds until the next that plays");
+            while (sq.k != 5) run(1);
+            dsp_play = 0; run(2); fail(P[q] != v0, "stop brings the setting back");
+        }
+        clear(); dsp_set(3, T[3][0].v, 1); run(3); for (i = 0; i < FX_NP; i++) dsp_fx[i] = 0; dsp_fx[FX_TIME] = 5; dsp_fx[FX_FEEDBACK] = 70; dsp_fx[FX_TONE] = 80; dsp_bpm(120);
+        dsp_pat[0].s[0].n[0] = dsp_pat[0].s[2].n[0] = 60; dsp_pat[0].s[0].len = dsp_pat[0].s[2].len = 2; dsp_pat[0].steps = 64;
+        dsp_lock[0][0] = lock_word(LOCK_FX + FX_MIX, 0, 100); dsp_lock_edits++;
+        dsp_play = 1; run(50); fail(!fx.wet, "the throw opens the delay"); while (sq.k < 20) run(1);
+        { double a = run(40); int m = 0; while (fx.wet && m < 9000) { run(1); m++; } printf("a delay throw: echoes at %.3f two bars on, off %.1f s later\n", a, m * 256 / 44100.0); fail(a < 1e-3 || fx.wet, "the throw rings on, then ends"); }
+        dsp_play = 0; run(3);
+    }
+    {   /* MIDI's stop and continue */
+        clear(); dsp_clock(0xFA); run(1); while (sq.k < 6) run(1); dsp_clock(0xFC); run(5); dsp_clock(0xFB); run(1); fail(sq.k != 6, "continue goes on"); dsp_clock(0xFC); run(2); dsp_clock(0xFA); run(1); fail(sq.k > 0, "start starts over"); dsp_clock(0xFC); run(2);
+    }
     {   /* recorded while it plays: a note on step 4, held for two steps */
         clear(); dsp_patn = 0; dsp_set(0, T[0][0].v, 1); run(3); dsp_play = 1; dsp_rec = 1; run(2);
         while (sq.t < 4.1f) run(1);
@@ -63,7 +105,7 @@ int main(void)
         fail(dsp_pat[0].s[4].n[0] != 65 || abs(dsp_pat[0].s[4].len - 8) > 1, "recording");
     }
     {   /* the effects */
-        float a[CH], b[CH]; double q; int j;
+        float a[CH], b[CH]; double q; int j; for (i = 0; i < FX_NP; i++) dsp_fx[i] = 0; run(3000);
         for (i = 0; i < CH; i++) a[i] = b[i] = u();
         fx_run(a, a); fail(memcmp(a, b, sizeof a) != 0, "nothing at 0");
         dsp_panic(); dsp_set(4, T[4][0].v, 1); run(3);
@@ -75,7 +117,7 @@ int main(void)
         for (i = 0; i < FX_NP; i++) dsp_fx[i] = 100; dsp_fx[FX_TIME] = 5; dsp_fx[FX_CRUSH] = 0; run(2000); q = run(100); printf("feedback at 100 %%: settles at %.2f\n", q);
         dsp_midi(0xB0, 120, 0); dsp_fx[FX_FEEDBACK] = 60; dsp_fx[FX_DECAY] = 60; run(5000); q = run(100); printf("and 29 s after the last note: %.6f\n", q); fail(q > 1e-3, "the tails end");
         for (j = 0; j < FX_NP; j++) dsp_fx[j] = 0;
-        run(300); fail(fx.wet || fx.dirty, "the lines are wiped once off");
+        run(3000); fail(fx.wet, "off once the tails are gone");
         dsp_fx[FX_MIX] = 100; dsp_fx[FX_VERB] = 100; q = run(400); printf("on again without a note: %.6f\n", q); fail(q > 1e-3, "no old echo");
     }
     printf("not finite: %d; failures: %d\n", bad, off);

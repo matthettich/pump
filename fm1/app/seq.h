@@ -11,6 +11,7 @@ static struct {
     int on, k, pat, sn, reps, rk;        /* k the step last begun, -1 none; reps, rk: hits left of it, and which step */
     float t, beats, rt, rdt;             /* t in steps since the pattern began; rt, rdt: when its next hit comes and how far apart */
     struct { uint8_t note; float off; } s[16];           /* what sounds, and until when */
+    int cont;                            /* MIDI's continue: on from where it stopped */
     int skip;                            /* a step just recorded ahead of its time: not again this once */
     struct { uint8_t note, step; float at; } r[8];       /* recording: the keys held */
     int rn, entry;                       /* entry: keys held of the step being entered by hand */
@@ -19,6 +20,8 @@ static struct {
     rng_t rng;
 } sq = {.skip = -1, .rng = {0x5E9u}};
 
+static void locks_step(int pat, int step);
+static int locks_on(int pat, int step);
 static float seq_start(const pat_t *p, int k) { return (float)k + ((k & 1) ? 0.01f * (float)p->swing : 0.0f); }
 static void seq_quiet(void)
 {
@@ -59,11 +62,14 @@ static void seq_tick(void)               /* a chunk */
     pat_t *p;
     float inc;
     if (dsp_play && !sq.on) {
-        sq.on = 1; sq.k = -1; sq.t = sq.beats = 0.0f; sq.reps = 0; sq.skip = -1; sq.rn = 0; sq.pat = clampi(dsp_patn, 0, NPAT - 1);
+        if (!sq.cont) { sq.k = -1; sq.t = sq.beats = 0.0f; sq.pat = clampi(dsp_patn, 0, NPAT - 1); }
+        sq.on = 1; sq.cont = 0; sq.reps = 0; sq.skip = -1; sq.rn = 0;
     } else if (!dsp_play && sq.on) {
         seq_quiet(); sq.on = 0; sq.rn = 0; sq.ext = 0;
+        locks_step(0, -1);
     }
     dsp_view.step = sq.on ? sq.k : -1;
+    dsp_view.pat = sq.pat;
     if (!sq.on) return;
     p = &dsp_pat[sq.pat];
     if (p->steps < 1 || p->steps > NSTEP) p->steps = 16;
@@ -79,10 +85,13 @@ static void seq_tick(void)               /* a chunk */
         const step_t *s = &p->s[++sq.k];
         sq.reps = 0;
         if (sq.skip == sq.k) sq.skip = -1;
-        else if (s->n[0] && s->len && rng_uni(&sq.rng) * 10.0f < (float)(s->play >> 4)) {
+        else if (rng_uni(&sq.rng) * 10.0f < (float)(s->play >> 4) && ((s->n[0] && s->len) || locks_on(sq.pat, sq.k))) {
+            locks_step(sq.pat, sq.k);    /* (before its notes; a step may have locks and no notes) */
+            if (s->n[0] && s->len) {
             sq.reps = (s->play & 15) - 1;
             sq.rdt = 1.0f / (float)(sq.reps + 1); sq.rk = sq.k; sq.rt = seq_start(p, sq.k) + sq.rdt;
             seq_hit(p, sq.k, seq_start(p, sq.k), sq.reps ? 0.8f * sq.rdt : 64.0f);
+            }
         }
     }
     if (sq.reps > 0 && sq.t >= sq.rt) { seq_hit(p, sq.rk, sq.rt, 0.8f * sq.rdt); sq.rt += sq.rdt; sq.reps--; }
@@ -98,8 +107,8 @@ static void seq_tick(void)               /* a chunk */
 }
 void dsp_clock(int st)                   /* in the render: MIDI's clock, start, continue and stop */
 {
-    if (st == 0xFA) { if (sq.on) { seq_quiet(); sq.on = 0; } sq.ext = 0; sq.age = 0; dsp_play = 2; }
-    else if (st == 0xFB) dsp_play = 2;
+    if (st == 0xFA) { if (sq.on) { seq_quiet(); sq.on = 0; } sq.ext = 0; sq.age = 0; sq.cont = 0; dsp_play = 2; }
+    else if (st == 0xFB) { if (!sq.on) { sq.cont = 1; sq.ext = (uint32_t)(sq.beats * 24.0f + 0.5f); sq.age = 0; } dsp_play = 2; }
     else if (st == 0xFC) dsp_play = 0;
     else if (dsp_play == 2) { sq.ext++; sq.age = 0; }
 }

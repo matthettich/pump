@@ -7,7 +7,6 @@ volatile float dsp_arp[AR_NP] = {0.0f, 3.0f, 1.0f, 60.0f, 120.0f, 0.0f, 0.0f, 0.
 static const pspec_t *const SPECS[NENG] = {OR_SPEC, MO_SPEC, WO_SPEC, ZI_SPEC, CO_SPEC};
 static const int NPS[NENG] = {OR_NP, MO_NP, WO_NP, ZI_NP, CO_NP};
 volatile float dsp_tune;
-static float base[MAXP];                 /* the settings as set; P differs in the one the LFO moves */
 
 float spec_norm(const pspec_t *s, float v)
 {
@@ -25,13 +24,22 @@ float spec_value(const pspec_t *s, float n)
     return fm_clampf(v, s->lo, s->hi);
 }
 
+#include "locks.h"
+
 /* ------------------------------------------------------------------- LFO --- */
 static struct { float ph, a, b, w, trem; int id; rng_t rng; } lf = {0.0f, 0.0f, 0.0f, 0.0f, 1.0f, -1, {0x1F0u}};
+static void lfo_over(void)               /* settings worked out anew: the LFO's move over its own again */
+{
+    if (lf.id >= 0 && lf.id < NPS[eng]) {
+        const pspec_t *s = &SPECS[eng][lf.id];
+        P[lf.id] = spec_value(s, spec_norm(s, base[lf.id]) + 0.005f * lfop[LF_DEPTH] * lf.w);
+    }
+}
 /* a setting under the LFO, once a block: worked out again from where its knob stands */
 static void lfo_setting(void)
 {
-    int id = (int)dsp_lfo[LF_TO] - 3, moved = 0;
-    float d = dsp_lfo[LF_DEPTH] * 0.01f;
+    int id = (int)lfop[LF_TO] - 3, moved = 0;
+    float d = lfop[LF_DEPTH] * 0.01f;
     if (id >= NPS[eng] || d == 0.0f) id = -1;
     if (lf.id >= 0 && lf.id != id) { P[lf.id] = base[lf.id]; moved = 1; }
     lf.id = id;
@@ -44,11 +52,11 @@ static void lfo_setting(void)
 }
 static void lfo_tick(int c)              /* chunk c of a block */
 {
-    float d = dsp_lfo[LF_DEPTH] * 0.01f, w;
-    int to = (int)dsp_lfo[LF_TO];
-    lf.ph += dsp_lfo[LF_RATE] * ((float)CH / SR);
+    float d = lfop[LF_DEPTH] * 0.01f, w;
+    int to = (int)lfop[LF_TO];
+    lf.ph += lfop[LF_RATE] * ((float)CH / SR);
     if (lf.ph >= 1.0f) { lf.ph -= fm_floorf(lf.ph); lf.a = lf.b; lf.b = rng_bi(&lf.rng); }
-    switch ((int)dsp_lfo[LF_SHAPE]) {
+    switch ((int)lfop[LF_SHAPE]) {
     case LS_TRI: w = lf.ph < 0.25f ? 4.0f * lf.ph : lf.ph < 0.75f ? 2.0f - 4.0f * lf.ph : 4.0f * lf.ph - 4.0f; break;
     case LS_SAW: w = 1.0f - 2.0f * lf.ph; break;
     case LS_SQUARE: w = lf.ph < 0.5f ? 1.0f : -1.0f; break;
