@@ -258,6 +258,7 @@ static void input(void)
     }
     if (hit >> B_HOME & 1u) {
         load_preset(set.eng, set.preset);
+        dirty = 1;                       /* what is saved may be another */
         app_say("PRESET", "RELOADED");
     }
     if (hit >> B_SAVE & 1u) {
