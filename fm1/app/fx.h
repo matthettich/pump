@@ -1,19 +1,23 @@
 /* pump on the FM-1: the effects, after the engine and before the limiter. Copyright (c) 2026 wake. Part of dsp.c.
- * DRIVE, CRUSH and WARBLE (a tape's wow and flutter) at SR; the delay and the reverb at SR / 2, where their sound is dark
+ * DRIVE, CRUSH, RING, FLANGE and WARBLE (a tape's wow and flutter) at SR; the delay and the reverb at SR / 2, where their sound is dark
  * anyway, in 16-bit lines: 75 KB of memory in all, and a few per cent of the processor. */
 #pragma once
 #define FXD 15360                        /* the delay's line: 0.69 s a side */
 #define FXR 6600                         /* the reverb's: FX_LINE's sum and one each */
 #define FXW 512                          /* WARBLE's */
 static int16_t fxd[2][FXD] POOL, fxr[FXR] POOL;
-volatile float dsp_fx[FX_NP] = {5.0f, 40.0f, 60.0f, 0.0f, 60.0f, 40.0f, 40.0f, 0.0f, 0.0f, 0.0f, 0.0f, 50.0f};
+volatile float dsp_fx[FX_NP] = FX_DEFAULTS;
 static const float FX_BEATS[9] = {0.125f, 1.0f / 6.0f, 0.25f, 1.0f / 3.0f, 0.5f, 0.75f, 2.0f / 3.0f, 1.0f, 1.5f};
 static const int FX_LINE[8] = {1801, 1523, 1327, 1031, 379, 277, 142, 107};      /* four lines, four allpasses */
+#define FXF 512                          /* the flanger's, 11.6 ms */
+static int16_t fxf[2][FXF] PLAT_SPARE;
 static float fxw[2][FXW], fxh[4];        /* fxh: a half-band filter's odd taps, 1 3 5 7 from the middle */
 static struct {
     int wet, still;                      /* still: chunks since the lines last sounded */
     uint32_t wd, wr, ww;
     float ddly, mix, rmix, wow, drv, crush, hold[2], hn, lp[2], hp[2], damp[4], size, ph1, ph2;
+    float ring, rph, rinc, fla, fph, fdl[2], ffb[2];
+    uint32_t wf;
     float hi[2][14], ho[2][14];          /* the half-band filters' pasts, down and up */
 } fx;
 
@@ -36,6 +40,8 @@ static void fx_clear(void)
     for (i = 0; i < 2; i++) fx.lp[i] = fx.hp[i] = fx.hold[i] = 0.0f;
     for (i = 0; i < 14; i++) fx.hi[0][i] = fx.hi[1][i] = fx.ho[0][i] = fx.ho[1][i] = 0.0f;
     for (i = 0; i < FXW; i++) fxw[0][i] = fxw[1][i] = 0.0f;
+    for (i = 0; i < FXF; i++) fxf[0][i] = fxf[1][i] = 0;
+    fx.ffb[0] = fx.ffb[1] = 0.0f;
     fx.hn = 0.0f;
     for (i = 0; i < 4; i++) fx.damp[i] = 0.0f;
 }
@@ -157,6 +163,50 @@ static void fx_run(float *L, float *R)   /* a chunk */
             L[i] = fx.hold[0]; R[i] = fx.hold[1];
         }
     }
+    t = fxp[FX_RING] * 0.01f;
+    if (t > 0.0f || fx.ring > 1e-3f) {   /* times a sine: under some 20 Hz a tremolo */
+        float s, cs, e, m = fx.ring, dm;
+        fx.ring += (t - fx.ring) * 0.15f; dm = (fx.ring - m) * (1.0f / CH);
+        t = fxp[FX_RFREQ] * (1.0f / SR);
+        fx.rinc += fx.rinc > 0.0f ? (t - fx.rinc) * 0.3f : t;
+        s = fm_sin_turns(fx.rph); cs = fm_sin_turns(fx.rph + 0.25f - 0.5f * fx.rinc); e = 2.0f * fm_sin_turns(0.5f * fx.rinc);
+        for (i = 0; i < CH; i++) {       /* (as WOB's partials: round a circle) */
+            float g;
+            m += dm; g = 1.0f - m + m * 1.3f * s;
+            L[i] *= g; R[i] *= g;
+            cs -= e * s; s += e * cs;
+        }
+        fx.rph += fx.rinc * CH; fx.rph -= fm_floorf(fx.rph);
+    } else fx.ring = fx.rinc = 0.0f;
+    t = fxp[FX_FLANGE] * 0.01f;
+    if (t > 0.0f || fx.fla > 1e-3f) {    /* a second or two of a jet: 0.4 .. 5 ms, the right side a quarter turn behind */
+        float a = fx.fla, da, d[2], dd[2];
+        fx.fla += (t - fx.fla) * 0.1f; da = (fx.fla - a) * (1.0f / CH);
+        fx.fph += fxp[FX_FRATE] * (CH / SR); fx.fph -= fm_floorf(fx.fph);
+        for (c = 0; c < 2; c++) {
+            float p = fx.fph - 0.25f * (float)c, to;
+            p -= fm_floorf(p); p = p < 0.5f ? 2.0f * p : 2.0f - 2.0f * p;
+            to = 18.0f + 203.0f * p * p;
+            if (fx.fdl[c] < 1.0f) fx.fdl[c] = to;
+            d[c] = fx.fdl[c]; dd[c] = (to - fx.fdl[c]) * (1.0f / CH); fx.fdl[c] = to;
+        }
+        for (i = 0; i < CH; i++) {
+            float mix, fb;
+            float g;
+            a += da; mix = 0.75f * fm_minf(1.0f, 2.0f * a); fb = 0.82f * a; g = 1.0f - 0.35f * a;
+            for (c = 0; c < 2; c++) {
+                float *o = (c ? R : L) + i, y, z, f;
+                uint32_t n;
+                d[c] += dd[c]; n = (uint32_t)d[c]; f = d[c] - (float)n;
+                fxf[c][fx.wf & (FXF - 1)] = (int16_t)(fx_soft(*o + fb * fx.ffb[c]) * 16384.0f);
+                y = (float)fxf[c][(fx.wf - n) & (FXF - 1)]; z = (float)fxf[c][(fx.wf - n - 1u) & (FXF - 1)];
+                y = (y + (z - y) * f) * (1.0f / 16384.0f);
+                fx.ffb[c] = y;
+                *o = (*o * (1.0f - 0.3f * mix) + y * mix) * g;
+            }
+            fx.wf++;
+        }
+    } else fx.fla = fx.fdl[0] = fx.fdl[1] = 0.0f;
     t = fxp[FX_WARBLE] * 0.01f;
     if (t > 0.0f || fx.wow > 1e-4f) {    /* a short delay that wanders: none at 0, so it comes and goes without a click */
         float was = fx.wow, m0, m1;
@@ -187,5 +237,5 @@ static void fx_run(float *L, float *R)   /* a chunk */
             for (i = 0; i < FXR; i++) fxr[i] = 0;
         }
     }
-    dsp_view.fx = fx.wet || !fx_flat() || fxp[FX_DRIVE] > 0.0f || fxp[FX_CRUSH] > 0.0f || fxp[FX_WARBLE] > 0.0f;
+    dsp_view.fx = fx.wet || !fx_flat() || fxp[FX_DRIVE] > 0.0f || fxp[FX_CRUSH] > 0.0f || fxp[FX_WARBLE] > 0.0f || fxp[FX_RING] > 0.0f || fxp[FX_FLANGE] > 0.0f;
 }

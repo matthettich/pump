@@ -1,6 +1,6 @@
 # pump on the FM-1
 
-ORBIT, MODAL, WOB, ZIP and COIL as one firmware for the M-VAVE FM-1, on [fm1-base](https://github.com/charlesvestal/fm1-base) (MPL-2.0). PRESET runs through all 88 sounds and changes engine on the way; ALGORITHM goes straight to the next engine.
+ORBIT, MODAL, WOB, ZIP, COIL and ACID as one firmware for the M-VAVE FM-1, on [fm1-base](https://github.com/charlesvestal/fm1-base) (MPL-2.0). PRESET runs through all 102 sounds and changes engine on the way; ALGORITHM goes straight to the next engine.
 
 ## Firmware
 
@@ -27,6 +27,7 @@ Install files, newest last. Back up the unit first.
 | `firmware/pump-fm1-5-engines-r16.fwsc` | a speed test, a guard against too many notes, lighter high notes in ORBIT, fewer clicks in ZIP, SEL + K1 for the step, USB recording at full level. **Use r17: this one's guard takes notes away far too early, from 29 % on** | fm1-emu |
 | `firmware/pump-fm1-5-engines-r17.fwsc` | WOB a good deal lighter, steps with locks flash, a speed test that can't hold the FM-1 up | fm1-emu |
 | `firmware/pump-fm1-5-engines-r18.fwsc` | both of the FM-1's cores: the heavy sounds take a little over half the time | fm1-emu, at the speed measured on a real FM-1 |
+| `firmware/pump-fm1-r19.fwsc` | and ACID, a ring modulator and a flanger | the same |
 
 r2: the limiter sees a peak coming and turns down for it (it cut the tops off when loud notes lined up); COIL fades a ringing spring before another note takes it, and is 3 dB lower and lighter; LATE and a count take the place of CPU on the screen if a block was ever not ready in time.
 
@@ -59,6 +60,8 @@ r16: ZIP's new loop comes in over 4 ms where XFADE is 0 (the plugin cuts, a clic
 r17: WOB's partials turn round a circle instead of being looked up (the sound is the same to -99 dB): WALL OF PARTIALS overloaded a real FM-1. If a block still runs too long, WOB leaves out its highest partials.
 
 r18: each engine's voices are shared between the FM-1's two cores (`both` in `dsp.c`; ZIP's new loops too, and WOB's partials). The samples are the same as from one core. If the second one fails it is left out until power-off (`cpu2_fallback`); the SPEED table says 2 CORES, or 1 CORE and why.
+
+r19: ACID (pump ACID's voice, all five models; the tone within half a dB of the plugin's in most octaves, 6 dB lower to sit with the others; `tools/check/acmp.cpp`). FX has a fourth page, MOTION: RING and its FREQ (from 0.5 Hz, so a tremolo too), FLANGE and its RATE. What earlier versions saved loads, locks included (`LOCK_ENG`, `LOCK_FX`: a lock's number never moves).
 
 `firmware/SHA256SUMS` has their checksums. Add a file for each release; don't replace one.
 

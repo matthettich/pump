@@ -13,10 +13,10 @@ static double run(int n)
     while (n--) { dsp_render(L, R, 256); for (i = 0; i < 256; i++) { double a = fmax(fabs(L[i]), fabs(R[i])); if (!isfinite(a)) bad++; p = fmax(p, a); } }
     return p;
 }
-static float pitch_of(int e) { return e == ENG_ORBIT ? ov[newest].f : e == ENG_MODAL ? mv[newest].f1 : e == ENG_WOB ? w.inc : e == ENG_ZIP ? zv[newest].rate : cvv[newest].dl[0]; }
+static float pitch_of(int e) { return e == ENG_ORBIT ? ov[newest].f : e == ENG_MODAL ? mv[newest].f1 : e == ENG_WOB ? w.inc : e == ENG_ZIP ? zv[newest].rate : e == ENG_ACID ? ac.inc : cvv[newest].dl[0]; }
 int main(void)
 {
-    static const preset_t *const T[NENG] = {OR_PRESET, MO_PRESET, WO_PRESET, ZI_PRESET, CO_PRESET};
+    static const preset_t *const T[NENG] = {OR_PRESET, MO_PRESET, WO_PRESET, ZI_PRESET, CO_PRESET, AC_PRESET};
     int e, i, k, s, off = 0;
     dsp_init();
     for (e = 0; e < NENG; e++) {

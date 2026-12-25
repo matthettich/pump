@@ -27,7 +27,7 @@ li label { display: flex; gap: 12px; align-items: center; flex: 1 1 260px; min-h
 input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--go); flex: none; }
 .file input { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .eng { font-weight: 700; width: 4.5em; flex: none; }
-.e0 { color: #be8cff; } .e1 { color: #ffb45a; } .e2 { color: #ff7ab8; } .e3 { color: #f6f05a; } .e4 { color: #5cebd0; }
+.e0 { color: #be8cff; } .e1 { color: #ffb45a; } .e2 { color: #ff7ab8; } .e3 { color: #f6f05a; } .e4 { color: #5cebd0; } .e5 { color: #7cff5a; }
 .note { flex: 1 0 100%; max-width: none; color: var(--dim); font-size: .9rem; margin: 0; }
 #status { font-weight: 600; margin: 12px 0 0; min-height: 1.5em; color: var(--ink); } #status.bad { color: var(--bad); }
 </style>
@@ -52,7 +52,7 @@ input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--go); flex:
   </section>
   <section aria-labelledby="h2">
     <h2 id="h2">From Thunder Plus</h2>
-    <p>Open a presets file or a song. Every pad and preset that uses one of the five engines is listed.</p>
+    <p>Open a presets file or a song. Every pad and preset that uses one of the six engines is listed.</p>
     <span class="file" id="drop"><label>Open a file<input type="file" id="file" accept=".json,application/json"></label></span>
     <ul id="tp"></ul>
     <div class="row"><button class="main" id="storeall" disabled>Store the ticked ones on the FM-1</button></div>
@@ -62,7 +62,7 @@ input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--go); flex:
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
-const TP = ["porbit", "pmodal", "pwob", "pzip", "pcoil"];          // Thunder Plus's names; with an l at the end the live ones
+const TP = ["porbit", "pmodal", "pwob", "pzip", "pcoil", "pacid"];          // Thunder Plus's names; with an l at the end the live ones
 const NAME = 16, NOW = 127, FREE = 126, WHY = ["", "there is no room left (56 presets)", "the FM-1 didn’t understand it", "the FM-1 couldn’t save it", "there is nothing there", "that place has another preset now. Connect again to see it"];
 let dev = null, waiting = null, queue = Promise.resolve(), places = 0, safe = false, list = [], found = [];
 
@@ -171,7 +171,7 @@ async function exportFile() {
   say(picked.length ? "Saved " + sounds.length + " preset" + (sounds.length > 1 ? "s" : "") + " to a file." : "Nothing ticked, so the file has what’s playing now.");
 }
 
-/* ---- from Thunder Plus: engine presets, and pads (in presets, in a song's kit) that play one of the five */
+/* ---- from Thunder Plus: engine presets, and pads (in presets, in a song's kit) that play one of the six */
 function fromFile(j) {
   const all = [], seen = new Set();
   const add = (name, engine, p, drive) => {

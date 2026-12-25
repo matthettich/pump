@@ -14,7 +14,7 @@
  *   05 from            list             -> 45 from next (0: the end) { place engine 16 letters CHECK } ...
  * why: 0 done, 1 no room, 2 not understood, 3 the flash didn't take it, 4 nothing there, 5 another is there */
 #pragma once
-#define RELEASE 18
+#define RELEASE 19
 #define NUOBJ 2
 #define NUSER (UPER * NUOBJ)
 #define USER0 128
@@ -74,7 +74,7 @@ static int user_next(int e, int n, int d)       /* the engine's next preset of i
     for (n += d; n >= 0 && n < NUSER; n += d) if (user_eng[n] == e + 1) return n;
     return -1;
 }
-static float user_value(int e, int i, uint16_t x) { return lock_value((uint32_t)(e * MAXP + i + 1) << 22 | x); }
+static float user_value(int e, int i, uint16_t x) { return lock_value((uint32_t)(LOCK_ENG(e, i) + 1) << 22 | x); }
 static void user_from(user_t *u, int e, const char *name, const float *v)
 {
     int i;
@@ -82,7 +82,7 @@ static void user_from(user_t *u, int e, const char *name, const float *v)
     u->eng1 = (uint8_t)(e + 1);
     for (i = 0; i < UNAME && name[i]; i++) u->name[i] = name[i];
     while (i > 0 && u->name[i - 1] == ' ') u->name[--i] = 0;
-    for (i = 0; i < NPS[e]; i++) u->v[i] = (uint16_t)(lock_word(e * MAXP + i, 0, v[i]) & 65535u);
+    for (i = 0; i < NPS[e]; i++) u->v[i] = (uint16_t)(lock_word(LOCK_ENG(e, i), 0, v[i]) & 65535u);
 }
 static int own(int preset) { return preset >= USER0 && preset < USER0 + NUSER && user_eng[preset - USER0]; }
 static int pat_check(int preset) { return own(preset) ? user_sum[preset - USER0] & 255 : 0; }       /* what a pattern remembers of it */

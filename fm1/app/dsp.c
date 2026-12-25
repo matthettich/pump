@@ -1894,6 +1894,9 @@ static void coil_render(float *L, float *R)
     }
 }
 
+/* ------------------------------------------------------------------ ACID --- */
+#include "acid.h"
+
 /* ------------------------------------------------------------------ host --- */
 static void voice_cmd(int kind, int voice, int note, float vel)
 {
@@ -1901,6 +1904,7 @@ static void voice_cmd(int kind, int voice, int note, float vel)
     else if (eng == ENG_MODAL) modal_cmd(kind, voice, note, vel);
     else if (eng == ENG_WOB) wob_cmd(kind, voice, note, vel);
     else if (eng == ENG_ZIP) zip_cmd(kind, voice, note, vel);
+    else if (eng == ENG_ACID) acid_cmd(kind, voice, note, vel);
     else coil_cmd(kind, voice, note, vel);
 }
 static void apply(int fresh)
@@ -1909,12 +1913,13 @@ static void apply(int fresh)
     else if (eng == ENG_MODAL) modal_apply(fresh);
     else if (eng == ENG_WOB) wob_apply(fresh);
     else if (eng == ENG_ZIP) zip_apply(fresh);
+    else if (eng == ENG_ACID) acid_apply(fresh);
     else coil_apply(fresh);
     if (fresh) { vol_now = vol_to; newest = 0; }
     dsp_view.eng = eng;
 }
 
-static const int NV[NENG] = {ORBIT_VOICES, MODAL_VOICES, 1, ZIP_VOICES, COIL_VOICES};     /* the voices an engine has */
+static const int NV[NENG] = {ORBIT_VOICES, MODAL_VOICES, 1, ZIP_VOICES, COIL_VOICES, 1};     /* the voices an engine has */
 #include "seq.h"
 #include "play.h"
 #include "fx.h"
@@ -2137,6 +2142,7 @@ void dsp_render(float *l, float *r, int n)
         else if (eng == ENG_MODAL) modal_render(l + c, r + c);
         else if (eng == ENG_WOB) wob_render(l + c, r + c);
         else if (eng == ENG_ZIP) zip_render(l + c, r + c);
+        else if (eng == ENG_ACID) acid_render(l + c, r + c);
         else coil_render(l + c, r + c);
         for (i = c; i < c + CH; i++) {                   /* volume and the fade */
             float g;

@@ -1,9 +1,9 @@
-/* pump on the FM-1: ORBIT, MODAL, WOB, ZIP and COIL in single precision. Copyright (c) 2026 wake. */
+/* pump on the FM-1: ORBIT, MODAL, WOB, ZIP, COIL and ACID in single precision. Copyright (c) 2026 wake. */
 #pragma once
 #include <stdint.h>
 #include "presets.h"
 
-enum { ENG_ORBIT, ENG_MODAL, ENG_WOB, ENG_ZIP, ENG_COIL, NENG };
+enum { ENG_ORBIT, ENG_MODAL, ENG_WOB, ENG_ZIP, ENG_COIL, ENG_ACID, NENG };
 #define DSP_CHUNK 32                     /* the control tick, as in the plugins */
 #define ORBIT_VOICES 6                   /* the plugins have 8; these are what one core carries */
 #define MODAL_VOICES 6
@@ -21,8 +21,9 @@ enum { AR_PATTERN, AR_RATE, AR_OCT, AR_GATE, AR_TEMPO, AR_SWING, AR_HOLD, AR_ACC
 enum { AP_UP, AP_DOWN, AP_UPDOWN, AP_RANDOM, AP_PLAYED, AP_CHORD };
 extern volatile float dsp_lfo[LF_NP], dsp_arp[AR_NP];
 /* the effects */
-enum { FX_TIME, FX_FEEDBACK, FX_TONE, FX_MIX, FX_SIZE, FX_DECAY, FX_DAMP, FX_VERB, FX_DRIVE, FX_CRUSH, FX_WARBLE, FX_PING, FX_NP };
+enum { FX_TIME, FX_FEEDBACK, FX_TONE, FX_MIX, FX_SIZE, FX_DECAY, FX_DAMP, FX_VERB, FX_DRIVE, FX_CRUSH, FX_WARBLE, FX_PING, FX_RING, FX_RFREQ, FX_FLANGE, FX_FRATE, FX_NP };
 extern volatile float dsp_fx[FX_NP];
+#define FX_DEFAULTS {5.0f, 40.0f, 60.0f, 0.0f, 60.0f, 40.0f, 40.0f, 0.0f, 0.0f, 0.0f, 0.0f, 50.0f, 0.0f, 220.0f, 0.0f, 0.25f}
 extern volatile float dsp_tune;                          /* cents */
 /* the sequencer: patterns of bytes, edited by the main loop and the recording, played by the render */
 #define NPAT 8
@@ -46,9 +47,23 @@ extern volatile uint32_t dsp_seq_edits;                  /* goes up with every n
 void dsp_clock(int st);                                  /* render context: MIDI's F8, FA, FB, FC */
 /* parameter locks (locks.h) */
 #define NLOCK 116                        /* a pattern */
-#define LOCK_FX (NENG * MAXP)            /* a setting's number: engine * MAXP + setting, then the effects', then the LFO's */
-#define LOCK_LFO (LOCK_FX + FX_NP)
-#define LOCK_IDS (LOCK_LFO + LF_NP)
+/* a setting's number, as it stands in what is saved, so none may move: the first five engines' settings, MAXP each; the first
+ * twelve of the effects'; the LFO's four; ACID's; the later effects'; and on from LOCK_IDS what comes after */
+#define LOCK_FX(i) ((i) < 12 ? 280 + (i) : 340 + (i))
+#define LOCK_LFO(i) (292 + (i))
+#define LOCK_ENG(e, i) (((e) < 5 ? (e) * MAXP : 296) + (i))
+#define LOCK_IDS (LOCK_FX(FX_NP - 1) + 1)
+enum { LK_FX = -2, LK_LFO = -3, LK_NONE = -1 };
+static inline int lock_what(int id, int *i)      /* whose it is: an engine, LK_FX, LK_LFO; and *i which of theirs */
+{
+    *i = 0;
+    if (id < 0 || id >= LOCK_IDS) return LK_NONE;
+    if (id < 280) { *i = id % MAXP; return id / MAXP; }
+    if (id < 292) { *i = id - 280; return LK_FX; }
+    if (id < 296) { *i = id - 292; return LK_LFO; }
+    if (id < 296 + MAXP) { *i = id - 296; return ENG_ACID; }
+    *i = id - 340; return LK_FX;
+}
 extern const pspec_t LF_SPEC[LF_NP], FX_SPEC[FX_NP];
 extern uint32_t dsp_lock[NPAT][NLOCK];
 extern volatile uint32_t dsp_lock_edits; /* goes up with every change to them */
