@@ -14,7 +14,7 @@
  *   05 from            list             -> 45 from next (0: the end) { place engine 16 letters CHECK } ...
  * why: 0 done, 1 no room, 2 not understood, 3 the flash didn't take it, 4 nothing there, 5 another is there */
 #pragma once
-#define RELEASE 14
+#define RELEASE 15
 #define NUOBJ 2
 #define NUSER (UPER * NUOBJ)
 #define USER0 128
@@ -54,7 +54,7 @@ static void user_scan(void)
     int o, i;
     for (o = 0; o < NUOBJ; o++) { users_t *x = user_obj(o); for (i = 0; i < UPER; i++) { user_eng[o * UPER + i] = x->u[i].eng1; user_sum[o * UPER + i] = user_check(&x->u[i]); } }
 }
-static void sounds_back(void);
+static void sounds_back(int place);
 static int user_put(int n, const user_t *u)     /* a place's new preset (0: none): why */
 {
     users_t *x;
@@ -65,7 +65,7 @@ static int user_put(int n, const user_t *u)     /* a place's new preset (0: none
     if (plat_store_save(OBJ_USER + n / UPER, x, sizeof *x) != 0) return WHY_FLASH;
     user_eng[n] = u ? u->eng1 : 0;
     user_sum[n] = u ? user_check(u) : 0;
-    sounds_back();
+    sounds_back(n);
     return WHY_DONE;
 }
 static int user_free(void) { int i; for (i = 0; i < NUSER && user_eng[i]; i++) { } return i < NUSER ? i : -1; }
