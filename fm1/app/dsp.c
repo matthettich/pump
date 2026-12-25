@@ -1803,7 +1803,7 @@ static void midi_run(uint32_t st, uint32_t d1, uint32_t d2)
     case 0x90: if (d2) { note_in((int)d1, (float)d2 / 127.0f); break; }   /* fall through: velocity 0 is off */
     /* fallthrough */
     case 0x80: note_out((int)d1); break;
-    case 0xF0: if (dsp_play) seq_start_over(); break;    /* (MIDI's start, from dsp_clock) */
+    case 0xF0: if (dsp_play) seq_start_over(); else { while (sq.rn > 0) rec_end(0); seq_quiet(); seq_begin(0); } break;    /* (MIDI's start, from dsp_clock) */
     case 0xE0: vm.bend = ((float)(d2 << 7 | d1) - 8192.0f) / 8192.0f; break;
     case 0xB0:
         if (d1 == 1u) vm.wheel = (float)d2 / 127.0f;
@@ -1916,7 +1916,7 @@ void dsp_render(float *l, float *r, int n)
     if (!fading) { arp_switch(); lfo_setting(); }
     if (!fading && want_seq == want_done) {              /* the notes (they wait for a sound on its way, and while the old one fades) */
         while (mr != mw) { uint32_t m = mq[mr++ % KQ]; midi_run(m & 0xFFu, (m >> 8) & 0xFFu, m >> 16); }
-        if (sq.again) { sq.again = 0; if (dsp_play) seq_start_over(); }
+        if (sq.again) { sq.again = 0; midi_run(0xF0u, 0u, 0u); }
         while (kr != kw) {
             uint32_t k = kq[kr % KQ];
             kr++;

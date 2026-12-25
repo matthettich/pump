@@ -2,8 +2,8 @@
  * nothing at 0, finite and bounded at their limits, and silent again after.
  * gcc -O1 -g -fsanitize=address,undefined -DPLAT_HOST -I$FM1_BASE/include seq.c ../../app/zip_frames.c -lm */
 #include "../../app/dsp.c"
-static int rt_n[3], rt_at; static long rt_t, rt_sum; static double rt_worst;
-int plat_midi_rt(uint32_t p) { int b = (int)(p >> 8 & 255); rt_n[b == 0xFA ? 0 : b == 0xF8 ? 1 : 2]++; rt_at = b; return 1; }
+static int rt_n[3];
+static void tick(void) { int o = dsp_tick(); rt_n[2] += o & 1; rt_n[0] += o >> 1 & 1; rt_n[1] += o >> 2 & 1; }
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -170,6 +170,8 @@ int main(void)
         while (sq.t < 8.1f) run(1); dsp_midi(0x90, 60, 100); dsp_midi(0x90, 64, 100); while (sq.t < 10.1f) run(1); dsp_midi(0x80, 60, 0); while (sq.t < 12.1f) run(1); dsp_midi(0x80, 64, 0); run(2); fail(abs(dsp_pat[0].s[8].len - 16) > 1, "a chord let go in turn"); dsp_play = dsp_rec = 0; run(3);
         /* a start with no room in the queue: after the notes before it */
         clear(); dsp_cur = 5; dsp_rec = 1; dsp_midi(0x90, 60, 100); for (i = 0; i < 200; i++) dsp_midi(0xB0, 1, i & 127); dsp_clock(0xFA); run(1); fail(!sq.on || sq.k > 0 || dsp_pat[0].s[5].n[0] != 60, "a start with the queue full"); dsp_clock(0xFC); dsp_midi(0x80, 60, 0); dsp_rec = 0; dsp_cur = 0; run(3);
+        /* start and stop with the queue full, then continue: from the top */
+        clear(); dsp_play = 1; run(2); while (sq.k < 6) run(1); for (i = 0; i < 200; i++) dsp_midi(0xB0, 1, i & 127); dsp_clock(0xFA); dsp_clock(0xFC); run(2); dsp_clock(0xFB); run(1); fail(sq.k > 0, "continue after a start that had to wait"); dsp_clock(0xFC); run(3);
         /* the song: 1 twice, 3, 2; round again; from an entry on; a pattern's own sound comes with its first note, on time */
         {
             static const uint8_t W[8] = {0, 0, 2, 1, 0, 0, 2, 1}; int seen[8], m = 0, lastp = -1, lastk = 99; double at0 = 0, worst = 0; long blk = 0;
@@ -189,10 +191,10 @@ int main(void)
         /* clock out: 24 a beat, start before the first, evenly, stop */
         {
             double left = 0, tt_ = 0, last = -1, worst = 0; int n0;
-            clear(); dsp_set(0, T[0][0].v, 1); dsp_bpm(127); dsp_arp[AR_TEMPO] = 127; run(2); dsp_tick(); dsp_clock_out = 1; memset(rt_n, 0, sizeof rt_n); dsp_play = 1;
-            for (k = 0; k < 6000; k++) { run(1); left += 256 / 44100.0 * 10000; while (left >= 1) { left -= 1; tt_ += 1; n0 = rt_n[1]; dsp_tick(); if (rt_n[1] != n0) { if (last >= 0 && rt_n[1] > 50) worst = fmax(worst, fabs(tt_ - last - 10000 * 60 / 127.0 / 24)); last = tt_; } } }
+            clear(); dsp_set(0, T[0][0].v, 1); dsp_bpm(127); dsp_arp[AR_TEMPO] = 127; run(2); tick(); dsp_clock_out = 1; memset(rt_n, 0, sizeof rt_n); dsp_play = 1;
+            for (k = 0; k < 6000; k++) { run(1); left += 256 / 44100.0 * 10000; while (left >= 1) { left -= 1; tt_ += 1; n0 = rt_n[1]; tick(); if (rt_n[1] != n0) { if (last >= 0 && rt_n[1] > 50) worst = fmax(worst, fabs(tt_ - last - 10000 * 60 / 127.0 / 24)); last = tt_; } } }
             { double want_ = 6000 * 256 / 44100.0 * 127 / 60 * 24; printf("clock out: %d clocks for %.1f, a gap at most %.2f ms off, %d start\n", rt_n[1], want_, worst / 10, rt_n[0]); fail(fabs(rt_n[1] - want_) > 2 || worst > 5 || rt_n[0] != 1, "clock out"); }
-            dsp_play = 0; run(2); dsp_tick(); fail(rt_n[2] != 1, "and stop"); dsp_clock_out = 0; dsp_arp[AR_TEMPO] = 120; run(3);
+            dsp_play = 0; run(2); tick(); fail(rt_n[2] != 1, "and stop"); dsp_clock_out = 0; dsp_arp[AR_TEMPO] = 120; run(3);
         }
         /* from every engine to every other, notes held and the delay on or off */
         for (i = 0; i < 400; i++) {

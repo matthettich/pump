@@ -28,7 +28,7 @@ extern volatile float dsp_tune;                          /* cents */
 #define NPAT 8
 #define NSTEP 64
 typedef struct { uint8_t n[4], vel, len, play; } step_t; /* its notes (0 none), len in quarters of a step (0 a rest), play: CHANCE in tenths << 4 | hits */
-typedef struct { uint8_t steps, rate, swing, mutate; int8_t transpose; uint8_t snd_eng, snd_pre, spare; step_t s[NSTEP]; } pat_t;     /* snd_eng: the engine + 1 of the pattern's own sound, 0 none; snd_pre: its preset */
+typedef struct { uint8_t steps, rate, swing, mutate; int8_t transpose; uint8_t snd_eng, snd_pre, spare; step_t s[NSTEP]; } pat_t;     /* snd_eng: the engine + 1 of the pattern's own sound, 0 none; snd_pre: its preset, spare: a user preset's fingerprint */
 #define NSONG 31
 typedef struct { uint8_t n, on; struct { uint8_t pat, times; } e[NSONG]; } song_t;        /* on: PLAY goes through it */
 extern pat_t dsp_pat[NPAT];
@@ -37,7 +37,7 @@ extern volatile int dsp_song_at;                         /* where PLAY begins in
 int dsp_next_pat(void);                                  /* the pattern that comes after the one playing; stopped: the one PLAY begins with */
 void dsp_next_sound(int pat, int e, const float *v);     /* its sound, ready before it is due (main loop); pat -1: none */
 extern volatile int dsp_clock_out;
-void dsp_tick(void);                                     /* 10 kHz: MIDI clock out */
+int dsp_tick(void);                                      /* 10 kHz, MIDI clock out: what to send now, 1 stop, 2 start, 4 a clock, in this order */
 extern volatile int dsp_play, dsp_rec, dsp_cur, dsp_patn;       /* dsp_play 1 the button's, 2 MIDI's; dsp_cur the step to enter next */
 extern volatile uint32_t dsp_seq_moves[NPAT];            /* goes up when steps are moved or replaced (SHIFT, DICE, emptied) */
 extern volatile uint32_t dsp_seq_edits;                  /* goes up with every note recorded */

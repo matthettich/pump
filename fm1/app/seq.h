@@ -211,13 +211,13 @@ static void clock_block(void)            /* the start of a block */
     ck.inc = (uint32_t)(bpm * (24.0f / 60.0f / 10000.0f) * 16777216.0f);
     if (sq.on) { float c = sq.beats * 24.0f; ck.frac = (uint32_t)((c - fm_floorf(c)) * 16777215.0f); ck.sync++; }
 }
-void dsp_tick(void)
+int dsp_tick(void)
 {
     static uint32_t starts, stops, sync, ph;
-    int go = 0;
-    if (!dsp_clock_out || sq.ext) { starts = ck.starts; stops = ck.stops; return; }     /* (following another's clock: it has its own) */
-    if (stops != ck.stops) { stops = ck.stops; plat_midi_rt(0x0Fu | 0xFCu << 8); }
-    if (starts != ck.starts) { starts = ck.starts; sync = ck.sync; plat_midi_rt(0x0Fu | 0xFAu << 8); ph = 0; go = 1; }
+    int go = 0, out = 0;
+    if (!dsp_clock_out || sq.ext) { starts = ck.starts; stops = ck.stops; return 0; }     /* (following another's clock: it has its own) */
+    if (stops != ck.stops) { stops = ck.stops; out |= 1; }
+    if (starts != ck.starts) { starts = ck.starts; sync = ck.sync; out |= 2; ph = 0; go = 1; }
     else {
         ph += ck.inc;
         if (sync != ck.sync) {           /* (a block's start: drawn towards the render's beat, without a jump) */
@@ -227,7 +227,7 @@ void dsp_tick(void)
         }
         if (ph >= 16777216u) { ph -= 16777216u; go = 1; }
     }
-    if (go) plat_midi_rt(0x0Fu | 0xF8u << 8);
+    return out | (go ? 4 : 0);
 }
 
 /* ---- recording: every note as it goes to the voices, from the keys or the arpeggiator */

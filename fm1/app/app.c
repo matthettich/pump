@@ -68,7 +68,7 @@ typedef struct {
     int32_t pat;
     float more[4];                       /* MORE_ */
 } settings_t;
-enum { MORE_CLOCK };
+enum { MORE_CLOCK, MORE_USER };          /* MORE_USER: the fingerprint of the user preset playing (0: not said) */
 #define PAT_MAGIC 0x31544150u            /* "PAT1" */
 typedef struct { uint32_t magic; pat_t p[NPAT]; song_t song; } patterns_t;           /* (r11 and before: without the song) */
 #define LOCK_MAGIC 0x324B434Cu           /* "LCK2" */
@@ -296,6 +296,11 @@ void app_panic(void) { dsp_panic(); }
 
 /* ------------------------------------------------------------- settings --- */
 #include "user.h"
+static int settings_save(void)
+{
+    set.more[MORE_USER] = own(set.preset) ? (float)user_sum[set.preset - USER0] : 0.0f;
+    return plat_store_save(OBJ_SETTINGS, &set, sizeof set);
+}
 static void user_play(int e, int preset, const char *name, const float *v)     /* a sound that isn't one of the engine's own */
 {
     int i;
@@ -363,13 +368,13 @@ void app_init(void)
     for (i = 0; ok && i < AR_NP; i++) if (!(set.arp[i] >= AR_SPEC[i].lo && set.arp[i] <= AR_SPEC[i].hi)) ok = 0;
     for (i = 0; ok && i < FX_NP; i++) if (!(set.fx[i] >= FX_SPEC[i].lo && set.fx[i] <= FX_SPEC[i].hi)) ok = 0;
     for (i = 1; ok && i < GL_NP; i++) if (!(set.glo[i] >= GL_SPEC[i].lo && set.glo[i] <= GL_SPEC[i].hi)) ok = 0;
-    for (i = 0; ok && i < 4; i++) if (!(set.more[i] >= 0.0f && set.more[i] <= 1.0f)) set.more[i] = 0.0f;
+    for (i = 0; ok && i < 4; i++) if (!(set.more[i] >= 0.0f && set.more[i] <= (i == MORE_USER ? 65535.0f : 1.0f))) set.more[i] = 0.0f;
     if (ok && (set.pat < 0 || set.pat >= NPAT)) set.pat = 0;
     if (ok && !movable((int)set.lfo[LF_TO])) set.lfo[LF_TO] = 0.0f;
     if (ok && set.preset == VISITOR) set.preset = 0;
     if (ok && set.preset >= USER0) {
         const user_t *u = &user_obj((set.preset - USER0) / UPER)->u[(set.preset - USER0) % UPER];
-        if (u->eng1 != set.eng + 1) set.preset = 0;          /* (deleted since; the sound saved stays) */
+        if (u->eng1 != set.eng + 1 || (set.more[MORE_USER] > 0.0f && (int)set.more[MORE_USER] != user_check(u))) set.preset = 0;          /* (deleted since; the sound saved stays) */
         else for (i = 0; i <= UNAME; i++) user_now[i] = u->name[i];
     }
     if (ok) {
@@ -691,9 +696,9 @@ static void turn_seq(int i, int32_t e)
         }
     } else if (i == SQ_TIMES) { if (song_i() < dsp_song.n) dsp_song.e[song_i()].times = (uint8_t)n; }
     else if (i == SQ_SOUND) {            /* the preset playing becomes the pattern's, or it keeps whatever plays */
-        if (e < 0) { p->snd_eng = p->snd_pre = 0; app_say("SOUND", "AS IT IS"); }
+        if (e < 0) { p->snd_eng = p->snd_pre = p->spare = 0; app_say("SOUND", "AS IT IS"); }
         else if (set.preset == VISITOR) app_say("SOUND", "SAVE IT FIRST");
-        else { p->snd_pre = set.preset; p->snd_eng = (uint8_t)(set.eng + 1); app_say(ENG_NAME[set.eng], preset_name()); }
+        else { p->snd_pre = set.preset; p->spare = (uint8_t)pat_check(set.preset); p->snd_eng = (uint8_t)(set.eng + 1); app_say(ENG_NAME[set.eng], preset_name()); }
     } else if (i == SQ_EUCLID) { euclid(p, clamp(n, 0, p->steps)); }
     else if (i == SQ_DICE || i == SQ_ACID) {
         if (e > 0 || undo_of == dsp_patn) dsp_seq_moves[clamp(dsp_patn, 0, NPAT - 1)]++;
@@ -810,7 +815,7 @@ static int sound_of(int n, float *v)     /* the settings pattern n brings, 1; 0:
     if (e < 0 || (e == set.eng && p->snd_pre == set.preset)) return 0;
     if (p->snd_pre < USER0) { for (i = 0; i < MAXP; i++) v[i] = p->snd_pre < NPRE[e] ? PRE[e][p->snd_pre].v[i] : PRE[e][0].v[i]; return 1; }
     i = p->snd_pre - USER0;
-    if (i >= NUSER || user_eng[i] != e + 1) return 0;                /* (deleted since) */
+    if (i >= NUSER || user_eng[i] != e + 1 || p->spare != pat_check(p->snd_pre)) return 0;       /* (deleted since, or another's place now) */
     {
         const user_t *u = &user_obj(i / UPER)->u[i % UPER];
         for (i = 0; i < MAXP; i++) v[i] = i < NPS[e] ? user_value(e, i, u->v[i]) : 0.0f;
@@ -847,13 +852,24 @@ static void follow(void)                 /* each frame: the song's pattern on th
         if (playing >= 0 && dsp_view.step >= 0) pat_sound(playing);
     }
     n = dsp_next_pat();
-    k = (uint32_t)n | (uint32_t)dsp_pat[n].snd_eng << 4 | (uint32_t)dsp_pat[n].snd_pre << 8 | (uint32_t)set.eng << 16 | (uint32_t)set.preset << 20 | (uint32_t)(dsp_pat[n].snd_pre >= USER0 && dsp_pat[n].snd_pre - USER0 < NUSER ? user_eng[dsp_pat[n].snd_pre - USER0] : 0) << 28;
+    k = (uint32_t)n | (uint32_t)dsp_pat[n].snd_eng << 4 | (uint32_t)dsp_pat[n].snd_pre << 8 | (uint32_t)set.eng << 16 | (uint32_t)set.preset << 20 | (uint32_t)(dsp_pat[n].snd_pre >= USER0 && dsp_pat[n].snd_pre - USER0 < NUSER ? user_sum[dsp_pat[n].snd_pre - USER0] & 15 : 0) << 28;
     if (k == key) return;
     key = k;
     if (sound_of(n, v)) { ready_eng = dsp_pat[n].snd_eng - 1; ready_pre = dsp_pat[n].snd_pre; dsp_next_sound(n, ready_eng, v); }
     else dsp_next_sound(-1, 0, 0);
 }
-void app_tick_fast(void) { dsp_tick(); }
+#if FM1B_EMU || defined __wasm__
+#define clock_send(b) plat_midi_send(0x0Fu | (b) << 8, TO_USB)       /* (the browser has no other way) */
+#else
+#define clock_send(b) (void)plat_midi_rt(0x0Fu | (b) << 8)
+#endif
+void app_tick_fast(void)
+{
+    int out = dsp_tick();
+    if (out & 1) clock_send(0xFCu);
+    if (out & 2) clock_send(0xFAu);
+    if (out & 4) clock_send(0xF8u);
+}
 
 /* ---- a pattern copied */
 static pat_t clip;
@@ -893,7 +909,7 @@ static void user_store(void)             /* SAVE held: the sound as it is, a new
     if ((why = user_put(at, &u)) == WHY_DONE) {
         set.preset = (uint8_t)(USER0 + at);
         for (i = 0; i <= UNAME; i++) user_now[i] = u.name[i];
-        if (plat_store_save(OBJ_SETTINGS, &set, sizeof set) != 0) dirty = 1;
+        dirty = settings_save() != 0;
         ui.bar = 1;
     }
     app_say(why == WHY_DONE ? "NEW PRESET" : "SAVE FAILED", why == WHY_DONE ? user_now : "");
@@ -983,7 +999,7 @@ static void input(void)
         {
             pat_t *p = cur_pat(), was = *p;
             pat_clear(p);
-            p->snd_eng = was.snd_eng; p->snd_pre = was.snd_pre;
+            p->snd_eng = was.snd_eng; p->snd_pre = was.snd_pre; p->spare = was.spare;
             p->steps = was.steps; p->rate = was.rate; p->swing = was.swing;
         }
         dsp_cur = 0;
@@ -1026,7 +1042,7 @@ static void input(void)
         app_say(ok ? "DELETED" : "NOT DELETED", user_now);
     }
     if (hit >> B_SAVE & 1u) {
-        int ok = plat_store_save(OBJ_SETTINGS, &set, sizeof set) == 0;
+        int ok = settings_save() == 0;
         if (ok) dirty = 0;
         if (ui.edits != dsp_seq_edits) { ui.edits = dsp_seq_edits; ui.pdirty = 1; if (undo_of == dsp_patn) undo_of = -1; }     /* (recorded since the last look) */
         if (ok && ui.pdirty) { ok = patterns_save() == 0; if (ok) ui.pdirty = 0; }

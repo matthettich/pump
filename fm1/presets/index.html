@@ -35,7 +35,7 @@ input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--go); flex:
 <body>
 <header>
   <h1>pump FM-1 presets</h1>
-  <p>Move sounds between your FM-1 and Thunder Plus. Plug the FM-1 in by USB, with pump r11 or later on it.</p>
+  <p>Move sounds between your FM-1 and Thunder Plus. Plug the FM-1 in by USB, with pump r12 or later on it.</p>
   <button class="main" id="connect">Connect the FM-1</button>
   <p id="status" role="status"></p>
 </header>
@@ -63,8 +63,8 @@ input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--go); flex:
 "use strict";
 const $ = id => document.getElementById(id);
 const TP = ["porbit", "pmodal", "pwob", "pzip", "pcoil"];          // Thunder Plus's names; with an l at the end the live ones
-const NAME = 16, NOW = 127, FREE = 126, WHY = ["", "there is no room left (56 presets)", "the FM-1 didn’t understand it", "the FM-1 couldn’t save it", "there is nothing there"];
-let out = null, inp = null, waiting = null, queue = Promise.resolve(), places = 0, list = [], found = [];
+const NAME = 16, NOW = 127, FREE = 126, WHY = ["", "there is no room left (56 presets)", "the FM-1 didn’t understand it", "the FM-1 couldn’t save it", "there is nothing there", "that place has another preset now. Connect again to see it"];
+let dev = null, waiting = null, queue = Promise.resolve(), places = 0, list = [], found = [];
 
 function say(t, bad) { $("status").textContent = t; $("status").className = bad ? "bad" : ""; }
 
@@ -89,47 +89,52 @@ function decode(b, i) {
   return { eng, name: getName(b, i + 1), v };
 }
 function ask(cmd, ...args) {                                        // one at a time: the answer's bytes after its command
+  const to = dev;                                                   // (asked of this one, whatever is connected when its turn comes)
   const run = () => new Promise((ok, no) => {
-    if (!out) return no(new Error("Connect the FM-1 first."));
+    if (!to || to !== dev) return no(new Error(to ? "The connection changed, so this stopped." : "Connect the FM-1 first."));
     const t = setTimeout(() => { waiting = null; no(new Error("The FM-1 didn’t answer. Check the cable, then connect again.")); }, 2000);
-    waiting = b => { if (b[4] !== (cmd | 0x40) && !(b[4] === 0x4f && b[5] === cmd)) return; clearTimeout(t); waiting = null;
+    waiting = (b, from) => { if (from !== to.inp) return; if (b[4] !== (cmd | 0x40) && !(b[4] === 0x4f && b[5] === cmd)) return; clearTimeout(t); waiting = null;
       if (b[4] === 0x4f) no(new Error("That didn’t work: " + (WHY[b[6]] || "unknown") + ".")); else ok(b.slice(5, -1)); };
-    try { out.send([0xf0, 0x7d, 0x50, 0x4d, cmd, ...args, 0xf7]); } catch (e) { clearTimeout(t); waiting = null; no(e); }
+    try { to.out.send([0xf0, 0x7d, 0x50, 0x4d, cmd, ...args, 0xf7]); } catch (e) { clearTimeout(t); waiting = null; no(e); }
   });
   const p = queue.then(run); queue = p.catch(() => {}); return p;
 }
-function heard(e) { const b = Array.from(e.data); if (b[0] === 0xf0 && b[1] === 0x7d && b[2] === 0x50 && b[3] === 0x4d && waiting) waiting(b); }
+function heard(e) { const b = Array.from(e.data); if (b[0] === 0xf0 && b[1] === 0x7d && b[2] === 0x50 && b[3] === 0x4d && waiting) waiting(b, e.target || e.currentTarget); }
 
 /* ---- the FM-1 */
-async function connect() {
+async function find() {                                               // (in the queue, so it never cuts into a transfer)
   if (!navigator.requestMIDIAccess) return say("This browser can’t reach MIDI devices. Use Chrome or Edge, on a computer or an Android phone.", true);
   let m;
   say("Looking for the FM-1…");
   try { m = await navigator.requestMIDIAccess({ sysex: true }); } catch { return say("The browser didn’t allow MIDI. Allow MIDI devices for this page, then try again.", true); }
-  out = inp = null;
+  dev = null; buttons();
   const ins = [...m.inputs.values()], outs = [...m.outputs.values()].sort((a, b) => /fm-?1|pump/i.test(b.name) - /fm-?1|pump/i.test(a.name));
   for (const i of ins) i.onmidimessage = heard;
-  m.onstatechange = e => { if (out && e.port === out && e.port.state === "disconnected") { out = null; buttons(); say("The FM-1 was unplugged.", true); } };
+  m.onstatechange = e => { if (dev && (e.port === dev.out || e.port === dev.inp) && e.port.state === "disconnected") { dev = null; buttons(); say("The FM-1 was unplugged.", true); } };
   for (const o of outs) {
-    const hello = new Promise(r => { const t = setTimeout(() => { waiting = null; r(null); }, 500); waiting = b => { if (b[4] === 0x41) { clearTimeout(t); waiting = null; r(b); } }; });
-    try { o.send([0xf0, 0x7d, 0x50, 0x4d, 1, 0xf7]); } catch { continue; }
-    const b = await hello;
-    if (!b) continue;
-    if (b[5] !== 1) return say("This FM-1’s pump is newer than this page. Reload the page.", true);
-    out = o; places = b[8];
+    const tag = 1 + Math.floor(Math.random() * 126);               // (it comes back in the answer: the answer to this one, not to an earlier try)
+    const hello = new Promise(r => { const t = setTimeout(() => { waiting = null; r(null); }, 500); waiting = (b, from) => { if (b[4] === 0x41 && (b[11] === tag || b[5] === 1)) { clearTimeout(t); waiting = null; r({ b, from }); } }; });
+    try { o.send([0xf0, 0x7d, 0x50, 0x4d, 1, tag, 0xf7]); } catch { continue; }
+    const got = await hello;
+    if (!got) continue;
+    const b = got.b;
+    if (b[5] !== 2) return say(b[5] < 2 ? "This FM-1 has pump r" + b[6] + ". Update it to r12 or later." : "This FM-1’s pump is newer than this page. Reload the page.", true);
+    dev = { out: o, inp: got.from }; places = b[8];
     say("Connected: pump r" + b[6] + ".");
-    return refresh();
+    buttons();
+    return;
   }
   buttons();
-  say(outs.length ? "No FM-1 with pump r11 or later answered. Check the cable and the firmware." : "No MIDI device found. Plug the FM-1 in by USB, then try again.", true);
+  say(outs.length ? "No FM-1 with pump r12 or later answered. Check the cable and the firmware." : "No MIDI device found. Plug the FM-1 in by USB, then try again.", true);
 }
 async function refresh() {
-  list = [];
-  for (let from = 0, first = true; first || from; first = false) { const b = await ask(5, from); for (let i = 2; i + 2 + NAME <= b.length; i += 2 + NAME) list.push({ at: b[i], eng: b[i + 1], name: getName(b, i + 2) }); from = b[1]; }
+  const l = [];
+  for (let from = 0, first = true; first || from; first = false) { const b = await ask(5, from); for (let i = 2; i + 5 + NAME <= b.length; i += 5 + NAME) l.push({ at: b[i], eng: b[i + 1], name: getName(b, i + 2), check: b.slice(i + 2 + NAME, i + 5 + NAME) }); from = b[1]; }
+  list = l;
   $("fmhelp").textContent = list.length ? list.length + " of " + places + " places used. Tick the ones to save to a file." : "No presets of your own yet. Hold SAVE on the FM-1 for a second to make one, or store some from Thunder Plus below.";
   drawFm(); buttons();
 }
-function buttons() { $("export").disabled = !out; $("keep").disabled = !out; $("storeall").disabled = !out || !found.length; for (const b of document.querySelectorAll("li button")) b.disabled = !out; }
+function buttons() { $("export").disabled = !dev; $("keep").disabled = !dev; $("storeall").disabled = !dev || !found.length; for (const b of document.querySelectorAll("li button")) b.disabled = !dev; }
 function line(ul, s, i, ticked, note) {
   const li = document.createElement("li"), l = document.createElement("label"), c = document.createElement("input"), e = document.createElement("span"), n = document.createElement("span");
   c.type = "checkbox"; c.checked = ticked; c.dataset.i = i; e.className = "eng e" + s.eng; e.textContent = SPEC[s.eng].name; n.textContent = s.name;
@@ -145,7 +150,7 @@ function drawFm() {
   list.forEach((s, i) => {
     const li = line($("fm"), s, i, true);
     li.button("Play", async () => { await store(decode(await ask(2, s.at), 1), NOW); say("Playing “" + s.name + "” on the FM-1."); });
-    li.button("Delete", async () => { if (!confirm("Delete “" + s.name + "” from the FM-1?")) return; const b = await ask(4, s.at); if (b[1]) throw new Error("Not deleted: " + WHY[b[1]] + "."); await refresh(); say("Deleted “" + s.name + "”."); });
+    li.button("Delete", async () => { if (!confirm("Delete “" + s.name + "” from the FM-1?")) return; const b = await ask(4, s.at, ...s.check); if (b[1]) throw new Error("Not deleted: " + WHY[b[1]] + "."); await refresh(); say("Deleted “" + s.name + "”."); });
   });
 }
 const ticked = (ul, from) => [...ul.querySelectorAll("input:checked")].map(c => from[+c.dataset.i]);
@@ -178,6 +183,7 @@ function fromFile(j) {
     seen.add(key);
     if (eng === 4 && p.model > 3) notes.push("its digital spring model isn’t on the FM-1, so it plays a tank");
     if (eng === 4 && (p.bowed > 0 || Object.keys(p).some(k => /^mod\d+_amt$/.test(k) && p[k]))) notes.push("its bowing and modulation are left out");
+    if (eng === 3 && s.v.source < 1) notes.push("your own sample isn’t there, so it plays a built-in source");
     if (drive > 0) notes.push("the pad’s Drive is left out");
     if (s.name.length > NAME) notes.push("its name is cut to " + NAME + " letters");
     s.note = notes.length ? "On the FM-1: " + notes.join("; ") + "." : "";
@@ -199,7 +205,7 @@ async function openFile(f) {
   buttons();
   say(found.length ? "Found " + found.length + " sound" + (found.length > 1 ? "s" : "") + " for the FM-1 in “" + f.name + "”." : "Nothing in “" + f.name + "” uses Orbit, pump Modal, Wob, Zip or Coil.", !found.length);
 }
-$("connect").onclick = () => act(connect);
+$("connect").onclick = () => { $("connect").disabled = true; queue = queue.then(() => act(find)).then(() => { $("connect").disabled = false; }); queue.then(() => { if (dev) act(refresh); }); };
 $("export").onclick = () => act(exportFile);
 $("keep").onclick = () => act(async () => { const s = decode(await ask(2, NOW), 1); const at = await store(s, FREE); await refresh(); say("Stored “" + s.name + "” in place " + (at + 1) + "."); });
 $("storeall").onclick = () => act(async () => { let n = 0; const l = ticked($("tp"), found); try { for (const s of l) { await store(s, FREE); n++; say("Stored " + n + " of " + l.length + "…"); } } finally { await refresh(); } say("Stored " + n + " preset" + (n === 1 ? "" : "s") + " on the FM-1."); });

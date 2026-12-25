@@ -42,7 +42,7 @@ r10: notes that arrive together with a MIDI start are recorded into the take the
 
 r11: 56 places for presets of your own, and SysEx to move them (below). A step's LENGTH turned while its key is still down stands; a MIDI start keeps its place when 64 messages wait before it. What r10 saved still loads.
 
-r12: SEQ has two more pages, SONG and SEQ MAKE, and GLO a second with CLK OUT. What r11 saved still loads; r11 doesn't read the sound or the patterns r12 saves (the presets of your own it does).
+r12: SEQ has two more pages, SONG and SEQ MAKE, and GLO a second with CLK OUT. What r11 saved still loads; r11 doesn't read the sound or the patterns r12 saves (the presets of your own it does). r10 and before don't know presets of your own: go back to one with such a preset saved as the sound, and it starts from its default. Every preset has a fingerprint now, so a delete from the computer, a pattern's sound and the sound at the start only ever mean that one.
 
 `firmware/SHA256SUMS` has their checksums. Add a file for each release; don't replace one.
 

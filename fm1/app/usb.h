@@ -1,7 +1,7 @@
 /* pump on the FM-1: presets over USB, SysEx (user.h has the protocol). Copyright (c) 2026 wake. Part of app.c. */
 #pragma once
 /* ---- the computer */
-static uint8_t sx[16 + UPER * (2 + UNAME)];     /* an answer, made here */
+static uint8_t sx[16 + UPER * (5 + UNAME)];     /* an answer, made here */
 static uint32_t sxn;
 static void sx_begin(int cmd) { sx[0] = 0xF0; sx[1] = 0x7D; sx[2] = 0x50; sx[3] = 0x4D; sx[4] = (uint8_t)cmd; sxn = 5; }
 static void sx_byte(int b) { if (sxn < sizeof sx - 1u) sx[sxn++] = (uint8_t)(b & 127); }
@@ -31,6 +31,7 @@ static int sx_read(const uint8_t *p, uint32_t n, int *eng, char *name, float *v)
         for (k = 0; k < 5; k++) x.u |= (uint32_t)(p[2 + UNAME + 5 * i + k] & 127) << (7 * k);
         if (!(x.f >= s->lo)) x.f = x.f < s->lo ? s->lo : PRE[e][0].v[i];                 /* (no number at all: the first preset's) */
         if (x.f > s->hi) x.f = s->hi;
+        if (e == ENG_ZIP && i == ZI_SOURCE && x.f < 1.0f) x.f = 1.0f;                       /* (its own sound, 0, is the plugin's) */
         v[i] = s->isint ? (float)(int32_t)(x.f + (x.f < 0.0f ? -0.5f : 0.5f)) : x.f;
     }
     return 1;
@@ -43,9 +44,13 @@ int app_sysex(const uint8_t *p, uint32_t n)
     int cmd, at, e, i, why;
     if (n < 4u || p[0] != 0x7Du || p[1] != 0x50u || p[2] != 0x4Du) return 0;
     cmd = p[3]; at = n > 4u ? p[4] : 0;
+    if (cmd < 1 || cmd > 5 || n < 5u || ((cmd == 2 || cmd == 5) && n != 5u) || (cmd == 4 && n != 8u)) {      /* (a frame cut short must not act on place 0) */
+        sx_begin(0x4F); sx_byte(cmd); sx_byte(WHY_BAD); sx_end();
+        return 1;
+    }
     if (cmd == 1) {
         sx_begin(0x41);
-        sx_byte(1); sx_byte(RELEASE); sx_byte(NENG); sx_byte(NUSER); sx_byte(set.eng); sx_byte(set.preset >= USER0 ? set.preset - USER0 + 1 : 0);
+        sx_byte(2); sx_byte(RELEASE); sx_byte(NENG); sx_byte(NUSER); sx_byte(set.eng); sx_byte(own(set.preset) ? set.preset - USER0 + 1 : 0); sx_byte(at);
         sx_end();
     } else if (cmd == 2) {
         if (at == 127) { sx_begin(0x42); sx_byte(at); sx_sound(set.eng, preset_name(), set.v); sx_end(); }
@@ -71,14 +76,14 @@ int app_sysex(const uint8_t *p, uint32_t n)
         }
         sx_begin(0x43); sx_byte(at); sx_byte(why); sx_end();
     } else if (cmd == 4) {
-        why = at >= NUSER ? WHY_BAD : !user_eng[at] ? WHY_NONE : user_put(at, 0);
+        why = at >= NUSER ? WHY_BAD : !user_eng[at] ? WHY_NONE : user_sum[at] != (p[5] | p[6] << 7 | (p[7] & 3) << 14) ? WHY_OTHER : user_put(at, 0);
         if (why == WHY_DONE && set.preset == USER0 + at) { set.preset = 0; dirty = 1; ui.bar = 1; }      /* (the sound stays) */
         sx_begin(0x44); sx_byte(at); sx_byte(why); sx_end();
     } else if (cmd == 5) {
         int o = at / UPER;
         sx_begin(0x45); sx_byte(at); sx_byte(o + 1 < NUOBJ ? (o + 1) * UPER : 0);
-        if (o < NUOBJ) { const users_t *x = user_obj(o); for (i = at % UPER; i < UPER; i++) if (x->u[i].eng1) { sx_byte(o * UPER + i); sx_byte(x->u[i].eng1 - 1); sx_name(x->u[i].name); } }
+        if (o < NUOBJ) { const users_t *x = user_obj(o); for (i = at % UPER; i < UPER; i++) if (x->u[i].eng1) { sx_byte(o * UPER + i); sx_byte(x->u[i].eng1 - 1); sx_name(x->u[i].name); sx_byte(user_sum[o * UPER + i]); sx_byte(user_sum[o * UPER + i] >> 7); sx_byte(user_sum[o * UPER + i] >> 14); } }
         sx_end();
-    } else { sx_begin(0x4F); sx_byte(cmd); sx_byte(WHY_BAD); sx_end(); }
+    }
     return 1;
 }

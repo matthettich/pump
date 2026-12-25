@@ -1,8 +1,6 @@
 /* COIL with random settings, knobs, bends and engine changes: finite, never growing by itself, in tune when HARMONIC turns.
  * gcc -O1 -g -fsanitize=address,undefined -DPLAT_HOST -I$FM1_BASE/include fuzz.c ../../app/zip_frames.c -lm */
 #include "../../app/dsp.c"
-static int rt_n[3], rt_at; static long rt_t, rt_sum; static double rt_worst;
-int plat_midi_rt(uint32_t p) { int b = (int)(p >> 8 & 255); rt_n[b == 0xFA ? 0 : b == 0xF8 ? 1 : 2]++; rt_at = b; return 1; }
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>

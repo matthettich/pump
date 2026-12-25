@@ -6,12 +6,13 @@
  *
  * SysEx over USB, F0 7D 50 4D cmd ... F7. A SOUND is: engine, 16 letters (padded with spaces), how many settings, and each as
  * the 32 bits of its float in five bytes, the lowest seven bits first, in the order of the engine's enum in presets.h.
- *   01                 who are you      -> 41 protocol release engines places engine place+1 (0: not one's own)
+ * A CHECK is a preset's fingerprint, 16 bits in three bytes, lowest first: it says that it is still the one listed.
+ *   01 any             who are you      -> 41 protocol release engines places engine place+1 (0: not one's own) any
  *   02 place           read             -> 42 place SOUND, or 4F 02 why. Place 7F: what is playing now
  *   03 place SOUND     write            -> 43 place why. Place 7E: the first free one; 7F: play it, kept nowhere
- *   04 place           delete           -> 44 place why
- *   05 from            list             -> 45 from next (0: the end) { place engine 16 letters } ...
- * why: 0 done, 1 no room, 2 not understood, 3 the flash didn't take it, 4 nothing there */
+ *   04 place CHECK     delete           -> 44 place why
+ *   05 from            list             -> 45 from next (0: the end) { place engine 16 letters CHECK } ...
+ * why: 0 done, 1 no room, 2 not understood, 3 the flash didn't take it, 4 nothing there, 5 another is there now */
 #pragma once
 #define RELEASE 12
 #define NUOBJ 2
@@ -20,8 +21,17 @@
 #define VISITOR 255                      /* set.preset: a sound from the computer, in no place */
 #define USER_MAGIC 0x31525355u           /* "USR1" */
 _Static_assert(sizeof(users_t) <= PLAT_STORE_MAX, "an object of user presets fits");
-enum { WHY_DONE, WHY_FULL, WHY_BAD, WHY_FLASH, WHY_NONE };
+enum { WHY_DONE, WHY_FULL, WHY_BAD, WHY_FLASH, WHY_NONE, WHY_OTHER };
 
+static uint16_t user_sum[NUSER];         /* a fingerprint of each, never 0: a place may get another preset, and what meant the old one should know */
+static uint16_t user_check(const user_t *u)
+{
+    const uint8_t *b = (const uint8_t *)u;
+    uint32_t h = 2166136261u, i;
+    for (i = 0; i < sizeof *u; i++) h = (h ^ b[i]) * 16777619u;
+    h ^= h >> 16;
+    return (uint16_t)(h & 65535u ? h & 65535u : 1u);
+}
 static uint8_t user_eng[NUSER];          /* eng1 of every place, so that turning PRESET needn't read the flash */
 static char user_now[UNAME + 1];         /* the name of the one playing */
 
@@ -42,7 +52,7 @@ static users_t *user_obj(int o)          /* an object's presets, in pats: good u
 static void user_scan(void)
 {
     int o, i;
-    for (o = 0; o < NUOBJ; o++) { users_t *x = user_obj(o); for (i = 0; i < UPER; i++) user_eng[o * UPER + i] = x->u[i].eng1; }
+    for (o = 0; o < NUOBJ; o++) { users_t *x = user_obj(o); for (i = 0; i < UPER; i++) { user_eng[o * UPER + i] = x->u[i].eng1; user_sum[o * UPER + i] = user_check(&x->u[i]); } }
 }
 static int user_put(int n, const user_t *u)     /* a place's new preset (0: none): why */
 {
@@ -53,6 +63,7 @@ static int user_put(int n, const user_t *u)     /* a place's new preset (0: none
     x->u[n % UPER] = u ? *u : NONE;
     if (plat_store_save(OBJ_USER + n / UPER, x, sizeof *x) != 0) return WHY_FLASH;
     user_eng[n] = u ? u->eng1 : 0;
+    user_sum[n] = u ? user_check(u) : 0;
     return WHY_DONE;
 }
 static int user_free(void) { int i; for (i = 0; i < NUSER && user_eng[i]; i++) { } return i < NUSER ? i : -1; }
@@ -71,6 +82,8 @@ static void user_from(user_t *u, int e, const char *name, const float *v)
     while (i > 0 && u->name[i - 1] == ' ') u->name[--i] = 0;
     for (i = 0; i < NPS[e]; i++) u->v[i] = (uint16_t)(lock_word(e * MAXP + i, 0, v[i]) & 65535u);
 }
+static int own(int preset) { return preset >= USER0 && preset < USER0 + NUSER && user_eng[preset - USER0]; }
+static int pat_check(int preset) { return own(preset) ? user_sum[preset - USER0] & 255 : 0; }       /* what a pattern remembers of it */
 static const char *preset_name(void) { return set.preset >= USER0 ? user_now : PRE[set.eng][set.preset].name; }
 
 static void user_play(int e, int preset, const char *name, const float *v);
