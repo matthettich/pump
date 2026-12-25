@@ -5,6 +5,7 @@
  *   SELECT    the page of four settings on K1..K4 (ENV: straight to the envelope page and back)
  *   OCT- OCT+ octave          SAVE  keep this sound for the next power-on          HOME  the preset as it was
  * Part of fm1-base's unity build: gfx.c and announce.c are in scope. dsp.c is a unit of its own. */
+#include <stddef.h>
 #include "dsp.h"
 #include "fastmath.h"
 
@@ -28,20 +29,84 @@ static const uint8_t PAGE[NENG][NPAGE][4] = {
     {{CO_HARMONIC, CO_TENSION, CO_SPREAD, CO_DECAY}, {CO_MODEL, CO_DRIP, CO_TONE, CO_WOBBLE},
      {CO_EXCITE, CO_VELOCITY, CO_WIDTH, CO_VOLUME}, {CO_DECAY, CO_RELEASE, CO_OCTAVE, CO_VOICES}}};
 
-#define SET_MAGIC 0x504D5031u            /* "PMP1" */
+/* the other pages, by their button: every setting of the engine in turn (EDIT), the LFO, the arpeggiator */
+enum { V_SOUND, V_EDIT, V_LFO, V_ARP };
+static const char *const LF_SHAPES[] = {"SINE", "TRIANGLE", "SAW", "SQUARE", "RANDOM", "DRIFT"};
+static const char *const AR_PATTERNS[] = {"UP", "DOWN", "UP+DOWN", "RANDOM", "PLAYED", "CHORD"};
+static const char *const AR_RATES[] = {"1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32"};
+static const char *const OFF_ON[] = {"OFF", "ON"};
+static const pspec_t LF_SPEC[LF_NP] = {{"RATE", 0.05f, 20.0f, 1.0f, 1, 0, 2, 0}, {"DEPTH", -100.0f, 100.0f, 1.0f, 0, 0, 1, 0},
+    {"MOVES", 0.0f, 3.0f + MAXP, 1.0f, 0, 1, 0, 0}, {"SHAPE", 0.0f, 5.0f, 1.0f, 0, 1, 0, LF_SHAPES}};
+static const pspec_t AR_SPEC[AR_NP] = {{"PATTERN", 0.0f, 5.0f, 1.0f, 0, 1, 0, AR_PATTERNS}, {"RATE", 0.0f, 5.0f, 1.0f, 0, 1, 0, AR_RATES},
+    {"OCTAVES", 1.0f, 4.0f, 1.0f, 0, 1, 0, 0}, {"GATE", 5.0f, 100.0f, 1.0f, 0, 0, 1, 0}, {"TEMPO", 40.0f, 240.0f, 1.0f, 0, 1, 0, 0},
+    {"SWING", 0.0f, 60.0f, 1.0f, 0, 0, 1, 0}, {"HOLD", 0.0f, 1.0f, 1.0f, 0, 1, 0, OFF_ON}, {"ACCENT", 0.0f, 100.0f, 1.0f, 0, 0, 1, 0}, {"ON", 0.0f, 1.0f, 1.0f, 0, 1, 0, OFF_ON}};
+static const int NPS[NENG] = {OR_NP, MO_NP, WO_NP, ZI_NP, CO_NP};
+
+#define SET_MAGIC 0x504D5032u            /* "PMP2" */
+#define SET_MAGIC1 0x504D5031u           /* "PMP1": without the LFO and the arpeggiator */
 typedef struct {
     uint32_t magic;
     int8_t octave;
     uint8_t eng, preset, page;
     float v[MAXP];                       /* the sound itself, so a tweaked preset is kept */
+    float lfo[LF_NP], arp[AR_NP];
 } settings_t;
 static settings_t set;
 static uint8_t dirty;
-static int knob(int k)                   /* the setting K1..K4 turns now */
+static struct { uint8_t view, sub; } pg;      /* the page shown when it isn't one of the sound's four, and which of its own */
+static int unused(int e, int i) { return e == ENG_COIL && (i == CO_TANK || i == CO_GRIT); }      /* (nothing here plays them) */
+static int edit_at(int n)                /* the engine's nth setting that does something, -1 past the last */
 {
-    int i = PAGE[set.eng][set.page][k];
+    int i;
+    for (i = 0; i < NPS[set.eng]; i++) if (!unused(set.eng, i) && n-- == 0) return i;
+    return -1;
+}
+static int pages(void)
+{
+    int n = 0;
+    if (pg.view != V_EDIT) return pg.view == V_SOUND ? NPAGE : pg.view == V_ARP ? 2 : 1;
+    while (edit_at(n) >= 0) n++;
+    return (n + 3) / 4;
+}
+static int knob(int k)                   /* the engine's setting K1..K4 turns now, -1 if it turns none */
+{
+    int i;
+    if (pg.view == V_EDIT) return edit_at(pg.sub * 4 + k);
+    if (pg.view != V_SOUND) return -1;
+    i = PAGE[set.eng][set.page][k];
     if (set.eng == ENG_ZIP && i == ZI_REFRESH_HOPS && set.v[ZI_REFRESH] >= 1.5f) i = ZI_REFRESH_NOTE;   /* SYNC counts in notes */
     return i;
+}
+static const pspec_t *knob_of(int k, float **v)     /* what K1..K4 turns: its spec and its value, or none */
+{
+    int i = knob(k);
+    if (pg.view == V_LFO) { *v = &set.lfo[k]; return &LF_SPEC[k]; }
+    if (pg.view == V_ARP) { *v = &set.arp[pg.sub * 4 + k]; return &AR_SPEC[pg.sub * 4 + k]; }
+    if (i < 0) return 0;
+    *v = &set.v[i];
+    return &SPEC[set.eng][i];
+}
+static int movable(int to)               /* what the LFO may move: pitch, level, and the settings with a smooth range that is heard at once */
+{
+    const pspec_t *p;
+    int i = to - 3;
+    if (to < 3) return 1;
+    if (i >= NPS[set.eng] || unused(set.eng, i)) return 0;
+    p = &SPEC[set.eng][i];
+    return !p->isint && p->unit != 3 && p->unit != 4 && p->unit != 5;
+}
+static void send_play(void)
+{
+    int i;
+    for (i = 0; i < LF_NP; i++) dsp_lfo[i] = set.lfo[i];
+    for (i = 0; i < AR_NP; i++) dsp_arp[i] = set.arp[i];
+}
+static void play_defaults(void)
+{
+    static const float L[LF_NP] = {2.0f, 30.0f, 0.0f, 0.0f}, A[AR_NP] = {0.0f, 3.0f, 1.0f, 60.0f, 120.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+    int i;
+    for (i = 0; i < LF_NP; i++) set.lfo[i] = L[i];
+    for (i = 0; i < AR_NP; i++) set.arp[i] = A[i];
 }
 
 /* ---------------------------------------------------------------- audio --- */
@@ -85,6 +150,9 @@ void app_panic(void) { dsp_panic(); }
 static void load_preset(int e, int p)
 {
     int i;
+    if (e != set.eng && set.lfo[LF_TO] >= 3.0f) set.lfo[LF_TO] = 0.0f;       /* it moved a setting of the other engine's */
+    send_play();
+    if (e != set.eng && pg.view == V_EDIT) pg.sub = 0;
     set.eng = (uint8_t)e;
     set.preset = (uint8_t)p;
     for (i = 0; i < MAXP; i++)
@@ -93,29 +161,40 @@ static void load_preset(int e, int p)
 }
 void app_init(void)
 {
-    static const int NP[NENG] = {OR_NP, MO_NP, WO_NP, ZI_NP, CO_NP};
-    int ok, i;
+    int ok, i, n;
     dsp_init();
-    ok = plat_store_load(OBJ_SETTINGS, &set, sizeof set) == (int)sizeof set && set.magic == SET_MAGIC && set.eng < NENG
+    n = plat_store_load(OBJ_SETTINGS, &set, sizeof set);
+    if (n == (int)offsetof(settings_t, lfo) && set.magic == SET_MAGIC1) {        /* saved by an older version: the sound carries over */
+        play_defaults();
+        set.magic = SET_MAGIC;
+        n = (int)sizeof set;
+    }
+    ok = n == (int)sizeof set && set.magic == SET_MAGIC && set.eng < NENG
          && set.preset < NPRE[set.eng] && set.page < NPAGE && set.octave >= -3 && set.octave <= 3;
-    for (i = 0; ok && i < NP[set.eng]; i++)      /* (written so that a NaN fails) */
+    for (i = 0; ok && i < NPS[set.eng]; i++)     /* (written so that a NaN fails) */
         if (!(set.v[i] >= SPEC[set.eng][i].lo && set.v[i] <= SPEC[set.eng][i].hi))
             ok = 0;
+    for (i = 0; ok && i < LF_NP; i++) if (!(set.lfo[i] >= LF_SPEC[i].lo && set.lfo[i] <= LF_SPEC[i].hi)) ok = 0;
+    for (i = 0; ok && i < AR_NP; i++) if (!(set.arp[i] >= AR_SPEC[i].lo && set.arp[i] <= AR_SPEC[i].hi)) ok = 0;
+    if (ok && !movable((int)set.lfo[LF_TO])) set.lfo[LF_TO] = 0.0f;
     if (ok) {
+        send_play();
         dsp_set(set.eng, set.v, 1);
         return;
     }
     set.magic = SET_MAGIC;
     set.octave = 0;
     set.page = 0;
+    play_defaults();
     load_preset(ENG_ORBIT, 0);
 }
 
 /* ------------------------------------------------------------------- UI --- */
 static struct {
     char msg[2][24];
-    uint32_t msg_until, keys, btn, view_t, turned[4], cap_t;
+    uint32_t msg_until, keys, btn, view_t, turned[4], cap_t, arp_t;     /* arp_t: ARP went down then, 0 not or done with */
     int8_t down[NKEYS];                  /* the note each held key plays (an octave change must not strand it), -1 none */
+    uint8_t say;                         /* for a screen reader: 1..4 that knob's setting, 5 the page */
     uint8_t bar, back;                   /* bar: draw the header, knobs and footer; back: the page ENV came from */
     float spin, glow;                    /* ORBIT's turn, and how lit its path is */
     int cap, last_pct;
@@ -161,21 +240,6 @@ void app_say(const char *a, const char *b)
     }
 }
 
-static float to_norm(const pspec_t *s, float v)
-{
-    float n = (v - s->lo) / (s->hi - s->lo);
-    if (s->scale == 1) return fm_log2f(v / s->lo) / fm_log2f(s->hi / s->lo);
-    if (s->scale == 2) return fm_powf(n, 1.0f / s->skew);
-    return n;
-}
-static float from_norm(const pspec_t *s, float n)
-{
-    float v;
-    n = fm_clampf(n, 0.0f, 1.0f);
-    if (s->scale == 1) v = s->lo * fm_exp2f(n * fm_log2f(s->hi / s->lo));
-    else v = s->lo + (s->hi - s->lo) * (s->scale == 2 ? fm_powf(n, s->skew) : n);
-    return fm_clampf(v, s->lo, s->hi);
-}
 static void value_text(const pspec_t *s, float v, char *b)
 {
     b[0] = 0;
@@ -186,25 +250,62 @@ static void value_text(const pspec_t *s, float v, char *b)
     else if (s->unit == 3) { num(b, (int32_t)(v + 0.5f)); cat(b, "MS"); }
     else if (s->unit == 2 && v >= 1000.0f) { num1(b, v * 0.001f); cat(b, "K"); }
     else if (s->unit == 2 && v >= 100.0f) num(b, (int32_t)(v + 0.5f));
+    else if (s->unit == 2 && v < 1.0f) { cat(b, v < 0.095f ? "0.0" : "0."); num(b, (int32_t)(v * 100.0f + 0.5f)); }
     else { num1(b, v); if (s->unit == 4) cat(b, "S"); }
 }
 
+static void moves_text(char *b)          /* what the LFO moves */
+{
+    int to = (int)set.lfo[LF_TO];
+    b[0] = 0;
+    cat(b, to == 0 ? "NOTHING" : to == 1 ? "PITCH" : to == 2 ? "LEVEL" : SPEC[set.eng][to - 3].name);
+}
 static void turn_k(int k, int32_t e)
 {
-    int i = knob(k);
-    const pspec_t *s = &SPEC[set.eng][i];
+    float *v;
+    const pspec_t *s = knob_of(k, &v);
+    int i = knob(k), again = 0;
+    if (!s) return;
+    ui.turned[k] = plat_ms();
+    ui.bar = dirty = 1;
+    ui.say = (uint8_t)(k + 1);
+    if (pg.view == V_LFO && k == LF_TO) {            /* from one thing it can move to the next */
+        int to = (int)*v, t = to;
+        for (; e > 0; e--) { for (t = to + 1; t < 3 + NPS[set.eng] && !movable(t); t++) { } if (t < 3 + NPS[set.eng]) to = t; }
+        for (; e < 0; e++) { for (t = to - 1; t > 0 && !movable(t); t--) { } if (t >= 0) to = t; }
+        *v = (float)to;
+        send_play();
+        return;
+    }
     if (s->isint && s->scale == 1) {                 /* a long range of whole numbers: by a thirtieth, a sample at the least */
-        int32_t v = (int32_t)set.v[i], d = v / 32 + 1;
-        set.v[i] = fm_clampf((float)(v + e * d), s->lo, (float)ZIP_LOOP);
-    } else if (s->isint) set.v[i] = fm_clampf(set.v[i] + (float)e, s->lo, s->hi);
-    else set.v[i] = from_norm(s, to_norm(s, set.v[i]) + 0.01f * (float)e);
+        int32_t n = (int32_t)*v, d = n / 32 + 1;
+        *v = fm_clampf((float)(n + e * d), s->lo, (float)ZIP_LOOP);
+    } else if (s->isint) *v = fm_clampf(*v + (float)e, s->lo, s->hi);
+    else *v = spec_value(s, spec_norm(s, *v) + 0.01f * (float)e);
+    if (i < 0) { send_play(); return; }
     if (set.eng == ENG_ZIP && i == ZI_SOURCE && set.v[i] < 1.0f)     /* (no files here) */
         set.v[i] = 1.0f;
     if (set.eng == ENG_WOB && i == WO_WOB_RATE)      /* turning the rate frees the wobble from the tempo */
         set.v[WO_WOB_SYNC] = 0.0f;
-    ui.turned[k] = plat_ms();
-    ui.bar = dirty = 1;
-    dsp_set(set.eng, set.v, 0);
+    if (set.eng == ENG_ORBIT) again = i == OR_VOICES || i == OR_VOICE_MODE;      /* these set the voices up anew */
+    else if (set.eng == ENG_MODAL) again = i == MO_VOICES;
+    else if (set.eng == ENG_ZIP) again = i == ZI_VOICES || i == ZI_VOICE_MODE;
+    dsp_set(set.eng, set.v, again);
+}
+static void show(int view)               /* a page's button: there, or back from it */
+{
+    pg.view = (uint8_t)(pg.view == view ? V_SOUND : view);
+    pg.sub = 0;
+    ui.bar = 1;
+    ui.say = 5;
+}
+static void step_page(int d, int wrap)
+{
+    int n = pages(), p = (pg.view == V_SOUND ? set.page : pg.sub) + d;
+    p = wrap ? (p + n) % n : (int)clamp(p, 0, n - 1);
+    if (pg.view == V_SOUND) set.page = (uint8_t)p; else pg.sub = (uint8_t)p;
+    ui.bar = 1;
+    ui.say = 5;
 }
 static void step_preset(int32_t d)
 {
@@ -252,11 +353,32 @@ static void input(void)
         app_say("OCTAVE", t);
     }
     if (hit >> B_ENV & 1u) {
-        if (set.page == 3) set.page = ui.back;
-        else { ui.back = set.page; set.page = 3; }
+        if (pg.view == V_SOUND && set.page == 3) set.page = ui.back;
+        else { if (set.page != 3) ui.back = set.page; set.page = 3; }
+        pg.view = V_SOUND;
         ui.bar = 1;
+        ui.say = 5;
     }
-    if (hit >> B_HOME & 1u) {
+    if (hit >> B_SEL & 1u) step_page(1, 1);
+    if (hit >> B_EDIT & 1u) show(V_EDIT);
+    if (hit >> B_LFO & 1u) show(V_LFO);
+    if (hit >> B_ARP & 1u) ui.arp_t = plat_ms() | 1u;
+    if (ui.arp_t && !(btn >> B_ARP & 1u)) {          /* a tap: on or off */
+        ui.arp_t = 0;
+        set.arp[AR_ON] = set.arp[AR_ON] >= 0.5f ? 0.0f : 1.0f;
+        dirty = 1;
+        send_play();
+        app_say("ARP", OFF_ON[(int)set.arp[AR_ON]]);
+    } else if (ui.arp_t && plat_ms() - ui.arp_t >= 350u) {      /* held: its page, or back */
+        ui.arp_t = 0;
+        show(V_ARP);
+    }
+    if (hit >> B_HOME & 1u && pg.view != V_SOUND) {  /* from another page: back to the sound's own first */
+        pg.view = V_SOUND;
+        ui.bar = 1;
+        ui.say = 5;
+    } else if (hit >> B_HOME & 1u) {
+        set.lfo[LF_TO] = 0.0f;
         load_preset(set.eng, set.preset);
         dirty = 1;                       /* what is saved may be another */
         app_say("PRESET", "RELOADED");
@@ -268,13 +390,15 @@ static void input(void)
     }
     if ((e = plat_enc(EN_PRESET)) != 0) step_preset(e);
     if ((e = plat_enc(EN_ALGO)) != 0) step_engine(e);
-    if ((e = plat_enc(EN_SELECT)) != 0) { set.page = (uint8_t)clamp(set.page + (e > 0 ? 1 : -1), 0, NPAGE - 1); ui.bar = 1; }
+    if ((e = plat_enc(EN_SELECT)) != 0) step_page((int)e, 0);
     for (k = 0; k < 4u; k++)
         if ((e = plat_enc(EN_K1 + (int)k)) != 0) turn_k((int)k, e);
     ui.keys = keys;
     ui.btn = btn;
     plat_glow(1);
-    plat_leds(btn | (dirty ? 1u << B_SAVE : 0u) | (set.page == 3 ? 1u << B_ENV : 0u), keys);
+    plat_leds(btn | (dirty ? 1u << B_SAVE : 0u) | (pg.view == V_SOUND && set.page == 3 ? 1u << B_ENV : 0u)
+              | (pg.view == V_EDIT ? 1u << B_EDIT : 0u) | (set.arp[AR_ON] >= 0.5f || pg.view == V_ARP ? 1u << B_ARP : 0u)
+              | (pg.view == V_LFO || (set.lfo[LF_TO] >= 0.5f && set.lfo[LF_DEPTH] != 0.0f && dsp_view.lfo > 0.0f) ? 1u << B_LFO : 0u), keys);     /* (LFO blinks with it) */
 }
 void app_input_only(void) { input(); }
 
@@ -505,6 +629,47 @@ static void draw_view(uint32_t now)
     }
     cv_blit(0, VY);
 }
+static const char *page_name(void)
+{
+    return pg.view == V_EDIT ? "EDIT" : pg.view == V_LFO ? "LFO" : pg.view == V_ARP ? set.arp[AR_ON] >= 0.5f ? "ARP ON" : "ARP OFF" : PAGE_NAME[set.eng][set.page];
+}
+static void knob_text(int k, char *t)    /* what K1..K4 stands at */
+{
+    float *v;
+    const pspec_t *s = knob_of(k, &v);
+    t[0] = 0;
+    if (!s) return;
+    if (pg.view == V_LFO && k == LF_TO) moves_text(t);
+    else if (set.eng == ENG_WOB && knob(k) == WO_WOB_RATE && set.v[WO_WOB_SYNC] >= 0.5f) cat(t, WO_SPEC[WO_WOB_DIV].ch[(int)set.v[WO_WOB_DIV]]);
+    else value_text(s, *v, t);
+}
+static void tell(uint32_t now)           /* a screen reader: the knob being turned, or the page and its four */
+{
+    char t[140] = "", x[24];
+    float *v;
+    const pspec_t *s;
+    int k, one = ui.say < 5;
+    if (!one) cat(t, page_name());
+    for (k = one ? ui.say - 1 : 0; k < (one ? (int)ui.say : 4); k++) {
+        if (!(s = knob_of(k, &v))) continue;
+        knob_text(k, x);
+        cat(t, " ");
+        cat(t, s->name);
+        cat(t, " ");
+        cat(t, x);
+        if (!one) cat(t, ",");
+    }
+    ui.say = 0;
+    ann_later(t, 0, 250u, now);
+}
+static void fit(char *t)                 /* a long name keeps to its column */
+{
+    while (text_w(&FONT_XS, t) > 56) {
+        int l = 0;
+        while (t[l]) l++;
+        t[l - 1] = 0;
+    }
+}
 static void draw_bars(uint32_t now)
 {
     int k, x;
@@ -518,27 +683,24 @@ static void draw_bars(uint32_t now)
     cv_begin(240, 68, C_BLACK);
     for (k = 0; k < 4; k++) {
         int i = knob(k), hot = ui.turned[k] && now - ui.turned[k] < 700u;
-        const pspec_t *s = &SPEC[set.eng][i];
+        float *v, n;
+        const pspec_t *s = knob_of(k, &v);
         int32_t cx = 4 + k * 59, w;
-        float n = to_norm(s, set.v[i]);
-        if (set.eng == ENG_WOB && i == WO_WOB_RATE && set.v[WO_WOB_SYNC] >= 0.5f) {
-            t[0] = 0;
-            cat(t, WO_SPEC[WO_WOB_DIV].ch[(int)set.v[WO_WOB_DIV]]);
-        } else {
-            value_text(s, set.v[i], t);
-        }
-        while (text_w(&FONT_XS, t) > 56) {               /* a long name keeps to its column */
-            int l = 0;
-            while (t[l]) l++;
-            t[l - 1] = 0;
-        }
-        cv_text(cx, 2, &FONT_XS, set.eng == ENG_WOB && i == WO_WOB_CUT ? "WOBBLE" : s->name, hot ? C_WHITE : C_GRAY);
+        if (!s) continue;
+        n = spec_norm(s, *v);
+        if (pg.view == V_LFO && k == LF_TO) n = 0.0f;
+        knob_text(k, t);
+        fit(t);
         cv_text(cx, 17, &FONT_XS, t, hot ? C_WHITE : hue);
+        t[0] = 0;
+        cat(t, pg.view == V_SOUND && set.eng == ENG_WOB && i == WO_WOB_CUT ? "WOBBLE" : s->name);
+        fit(t);
+        cv_text(cx, 2, &FONT_XS, t, hot ? C_WHITE : C_GRAY);
         cv_rect(cx, 35, 55, 4, C_LINE);
         if (s->lo < 0.0f && !s->ch) {                    /* a setting with a middle fills from it */
-            int32_t z = (int32_t)(to_norm(s, 0.0f) * 55.0f), v = (int32_t)(n * 55.0f);
-            w = v - z;
-            cv_rect(cx + (w < 0 ? v : z), 35, w < 0 ? -w : w > 0 ? w : 1, 4, hue);
+            int32_t z = (int32_t)(spec_norm(s, 0.0f) * 55.0f), at = (int32_t)(n * 55.0f);
+            w = at - z;
+            cv_rect(cx + (w < 0 ? at : z), 35, w < 0 ? -w : w > 0 ? w : 1, 4, hue);
         } else {
             cv_rect(cx, 35, (int32_t)(n * 55.0f + 0.5f), 4, hue);
         }
@@ -548,8 +710,15 @@ static void draw_bars(uint32_t now)
         x = cv_text(4, 49, &FONT_XS, ui.msg[0], C_GRAY);
         cv_text(x + 7, 49, &FONT_XS, ui.msg[1], C_WHITE);
     } else {
-        cv_text(4, 49, &FONT_XS, PAGE_NAME[set.eng][set.page], C_GRAY);
-        for (k = 0; k < NPAGE; k++) cv_rect(84 + k * 9, 55, 5, 5, k == set.page ? hue : C_DIM);
+        int np = pages(), at = pg.view == V_SOUND ? set.page : pg.sub;
+        cv_text(4, 49, &FONT_XS, page_name(), C_GRAY);
+        if (np > 4) {
+            t[0] = 0;
+            num(t, at + 1);
+            cat(t, "/");
+            num(t, np);
+            cv_text(84, 49, &FONT_XS, t, hue);
+        } else for (k = 0; k < np && np > 1; k++) cv_rect(84 + k * 9, 55, 5, 5, k == at ? hue : C_DIM);
         t[0] = 0;
         cat(t, "OCT ");
         num(t, set.octave);
@@ -593,7 +762,8 @@ void app_frame(void)
     if (ui.msg_until && now >= ui.msg_until) { ui.msg_until = 0; ui.bar = 1; }
     if (ui.bar) { ui.bar = 0; draw_bars(now); }
     if (now - ui.view_t >= 33u) draw_view(now);
-    if (ann_on() && ann_where()) app_say(ENG_NAME[set.eng], PRE[set.eng][set.preset].name);
+    if (ann_on() && ann_where()) { app_say(ENG_NAME[set.eng], PRE[set.eng][set.preset].name); ui.say = 5; }
+    if (ui.say) tell(now);
     ann_tick(now);
 }
 
@@ -607,7 +777,13 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "octave")) *got = set.octave;
     else if (!strcmp(what, "voices")) *got = dsp_view.voices;
     else if (!strcmp(what, "dirty")) *got = dirty;
-    else if (!strcmp(what, "k1")) *got = (int)(set.v[PAGE[set.eng][set.page][0]] + 0.5f);
+    else if (!strcmp(what, "view")) *got = pg.view;
+    else if (!strcmp(what, "sub")) *got = pg.sub;
+    else if (!strcmp(what, "pages")) *got = pages();
+    else if (!strcmp(what, "arp")) *got = (int)set.arp[AR_ON];
+    else if (!strcmp(what, "arps")) *got = (int)dsp_view.arps;
+    else if (!strcmp(what, "lfo_to")) *got = (int)set.lfo[LF_TO];
+    else if (!strcmp(what, "k1")) { float *v; *got = knob_of(0, &v) ? (int)(*v + 0.5f) : -1; }
     else return 0;
     return 1;
 }

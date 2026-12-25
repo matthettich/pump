@@ -14,6 +14,14 @@ enum { ENG_ORBIT, ENG_MODAL, ENG_WOB, ENG_ZIP, ENG_COIL, NENG };
 #define COIL_VOICES 4
 #define TRAIL 512                        /* points of ORBIT's path (a power of two) */
 
+/* the LFO and the arpeggiator: written by the main loop a float at a time, read by the render */
+enum { LF_RATE, LF_DEPTH, LF_TO, LF_SHAPE, LF_NP };      /* TO: 0 nothing, 1 pitch, 2 level, 3 + i the engine's setting i */
+enum { LS_SINE, LS_TRI, LS_SAW, LS_SQUARE, LS_RANDOM, LS_DRIFT };
+enum { AR_PATTERN, AR_RATE, AR_OCT, AR_GATE, AR_TEMPO, AR_SWING, AR_HOLD, AR_ACCENT, AR_ON, AR_NP };
+enum { AP_UP, AP_DOWN, AP_UPDOWN, AP_RANDOM, AP_PLAYED, AP_CHORD };
+extern volatile float dsp_lfo[LF_NP], dsp_arp[AR_NP];
+float spec_norm(const pspec_t *s, float v);              /* a setting's value <-> 0..1 along its knob */
+float spec_value(const pspec_t *s, float n);
 void dsp_init(void);
 /* main loop: play these settings from the next block on (another engine or preset: after a short fade) */
 void dsp_set(int eng, const float *v, int fresh);
@@ -27,7 +35,8 @@ void dsp_panic(void);
 /* what the screen reads: written by the render, a torn read only misplaces a pixel */
 typedef struct {
     volatile int eng, voices;
-    volatile float level;
+    volatile float level, lfo;           /* lfo: where it is, -1..1 */
+    volatile uint32_t arps;              /* the arpeggiator's steps so far */
     float trail[TRAIL][3];               /* ORBIT: the newest voice's path, centred and scaled */
     volatile uint32_t trail_w;
     volatile float chaos;

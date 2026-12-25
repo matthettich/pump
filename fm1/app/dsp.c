@@ -97,7 +97,7 @@ enum { M_POLY, M_MONO, M_LEGATO };
 static struct {
     struct { uint8_t active, held, sus; int note; uint32_t age; } v[8];
     int n, mode, stack[32], sn, sustain;
-    float bend, wheel;
+    float bend, wheel, lfo;              /* lfo: the LFO's part of the pitch, semitones */
     uint32_t count;
 } vm;
 static void voice_cmd(int kind, int voice, int note, float vel);    /* vel < 0: none, a return to a held note */
@@ -247,7 +247,7 @@ static void lad_set(lad_t *l, float fc, float res)
 }
 static void orbit_tune(ov_t *v)
 {
-    float semis = v->pitch + 12.0f * P[OR_OCTAVE] + P[OR_FINE] * 0.01f + vm.bend * 2.0f + 0.02f * P[OR_DRIFT_PITCH] * drift_n(v, 0);
+    float semis = v->pitch + 12.0f * P[OR_OCTAVE] + P[OR_FINE] * 0.01f + vm.bend * 2.0f + vm.lfo + 0.02f * P[OR_DRIFT_PITCH] * drift_n(v, 0);
     float dts, r, fc;
     v->f = fm_minf(hz(semis), 0.3f * SR);
     v->chaos = orbit_chaos(v);
@@ -451,7 +451,7 @@ static inline void modal_turn(mv_t *v, int m, float f)
 }
 static void modal_tune(mv_t *v)
 {
-    float f1 = hz(v->pitch + 12.0f * P[MO_OCTAVE] + vm.bend * 2.0f + P[MO_VIBRATO] * 0.005f * fm_sinf(FM_TWO_PI * m_vib));
+    float f1 = hz(v->pitch + 12.0f * P[MO_OCTAVE] + vm.bend * 2.0f + vm.lfo + P[MO_VIBRATO] * 0.005f * fm_sinf(FM_TWO_PI * m_vib));
     float D = 1.0f - P[MO_MATERIAL] * 0.01f, vg = 1.0f - P[MO_VELOCITY] * 0.01f * (1.0f - v->vel), norm = 0.0f, k;
     int ex = (int)P[MO_EXCITER], m, nm = 0;
     if (v->stale == 1 && v->nm && f1 * m_rr[v->nm - 1] <= SR * 0.45f && (v->nm == m_modes || f1 * m_rr[v->nm] > SR * 0.45f)) {
@@ -571,9 +571,9 @@ static void modal_render(float *L, float *R)
 {
     static uint32_t tick;
     float d[CH], amt[CH + 1], bus[4][CH], gk = P[MO_GLIDE] > 0.0f ? 1.0f - fm_expf(-(float)CH / SR * 3000.0f / P[MO_GLIDE]) : 1.0f;
-    static float bend_was;
-    int at[CH + 1], vi, m, i, act = 0, bent = vm.bend != bend_was;
-    bend_was = vm.bend;
+    static float bend_was, lfo_was;
+    int at[CH + 1], vi, m, i, act = 0, bent = vm.bend != bend_was || vm.lfo != lfo_was;
+    bend_was = vm.bend; lfo_was = vm.lfo;
     m_vib += P[MO_VIB_RATE] * (float)CH / SR;
     if (m_vib >= 1.0f) m_vib -= 1.0f;
     tick++;
@@ -756,7 +756,7 @@ static void wob_render(float *L, float *R)
     dsp_view.voices = w.sounding;
     if (!w.sounding) { for (k = 1; k <= WN; k++) dsp_view.plev[k] = 0.0f; return; }
 
-    semis = (float)w.note + P[WO_OCTAVE] * 12.0f + P[WO_TUNE] + vm.bend * 2.0f + P[WO_WOB_PITCH] * u;
+    semis = (float)w.note + P[WO_OCTAVE] * 12.0f + P[WO_TUNE] + vm.bend * 2.0f + vm.lfo + P[WO_WOB_PITCH] * u;
     lt = (semis - 69.0f) * (1.0f / 12.0f);               /* octaves from A 440 */
     if (w.go) { w.go = 0; if (!w.glidefrom) w.lf = lt; }
     if (w.glidefrom) { w.lf += (lt - w.lf) * (1.0f - fm_expf(-dt * 3000.0f / P[WO_GLIDE])); if (fm_fabsf(w.lf - lt) < 1e-4f) w.glidefrom = 0; }
@@ -911,7 +911,7 @@ static inline void zip_at(int t, float *a, float *b)
     }
     *a = x; *b = y;
 }
-static float zip_semis(void) { return 12.0f * P[ZI_OCTAVE] + P[ZI_TUNE] + vm.bend * 2.0f; }
+static float zip_semis(void) { return 12.0f * P[ZI_OCTAVE] + P[ZI_TUNE] + vm.bend * 2.0f + vm.lfo; }
 static void zip_tune(zv_t *v)
 {
     float s = zip_semis();
@@ -1261,7 +1261,7 @@ static csec_t csec[COIL_VOICES][COIL_LANES][COIL_SECT + 1] POOL;
 static float chs[COIL_VOICES][COIL_HF + 1];
 static float cfir[65][COIL_LAG], cupf[4][COIL_UP];
 static float cbus[2][2][COIL_UP - 1 + CH];             /* SR / 2 and SR / 4, left and right, with the last inputs in front */
-static struct { float voices, bend, hp[2][2], pk[2][2], ha1, ha2, ha3, hk, pa1, pa2, pa3, pk1, pg; rng_t rng; } cc;
+static struct { float voices, bend, lfo, hp[2][2], pk[2][2], ha1, ha2, ha3, hk, pa1, pa2, pa3, pk1, pg; rng_t rng; } cc;
 
 static const float COIL_TRAVEL[4][3] = { { 0.0165f, 0.0205f, 0 }, { 0.0140f, 0.0176f, 0.0213f }, { 0.0091f, 0.0112f, 0 }, { 0.0222f, 0.0268f, 0.0311f } };
 static const float COIL_PAN[4][3] = { { -1, 1, 0 }, { -1, 0, 1 }, { -1, 1, 0 }, { -1, 0.15f, 1 } };
@@ -1397,7 +1397,7 @@ again:
     if (fresh)
         for (l = 0; l < v->lanes; l++) { v->dl[l] = v->dlt[l]; v->g[l] = v->gt[l]; v->ap[l] = v->apt[l]; }
 }
-static float coil_hz(int note) { return fm_clampf(440.0f * fm_exp2f(((float)note + 12.0f * P[CO_OCTAVE] + vm.bend * P[CO_BEND] - 69.0f) * (1.0f / 12.0f)), 30.0f, 4300.0f); }
+static float coil_hz(int note) { return fm_clampf(440.0f * fm_exp2f(((float)note + 12.0f * P[CO_OCTAVE] + vm.bend * P[CO_BEND] + vm.lfo - 69.0f) * (1.0f / 12.0f)), 30.0f, 4300.0f); }
 static void coil_clear(int i)
 {
     cv_t *v = &cvv[i];
@@ -1669,8 +1669,8 @@ static void coil_render(float *L, float *R)
     int i, j, c, act = 0, any[2] = { 0, 0 };
     static int tail[2];
     for (c = 0; c < 2; c++) for (j = 0; j < 2; j++) for (i = 0; i < CH / (c ? 4 : 2); i++) cbus[c][j][COIL_UP - 1 + i] = 0.0f;
-    if (cc.bend != vm.bend) {
-        cc.bend = vm.bend;
+    if (cc.bend != vm.bend || cc.lfo != vm.lfo) {
+        cc.bend = vm.bend; cc.lfo = vm.lfo;
         for (i = 0; i < COIL_VOICES; i++) if (cvv[i].active) { cvv[i].freq = coil_hz(cvv[i].note); coil_design(&cvv[i], 0); }
     }
     for (i = 0; i < COIL_VOICES; i++) {
@@ -1748,6 +1748,8 @@ static void apply(int fresh)
     dsp_view.eng = eng;
 }
 
+#include "play.h"
+
 /* the main loop's side: one set of settings waiting (seq odd while it is written), and the keys */
 static float want[MAXP];
 static int want_eng, want_fresh;
@@ -1785,9 +1787,9 @@ static void midi_run(uint32_t st, uint32_t d1, uint32_t d2)
     static const int NV[NENG] = {ORBIT_VOICES, MODAL_VOICES, 1, ZIP_VOICES, COIL_VOICES};
     int i;
     switch (st & 0xF0u) {
-    case 0x90: if (d2) { vm_on((int)d1, (float)d2 / 127.0f); break; }   /* fall through: velocity 0 is off */
+    case 0x90: if (d2) { note_in((int)d1, (float)d2 / 127.0f); break; }   /* fall through: velocity 0 is off */
     /* fallthrough */
-    case 0x80: vm_off((int)d1); break;
+    case 0x80: note_out((int)d1); break;
     case 0xE0: vm.bend = ((float)(d2 << 7 | d1) - 8192.0f) / 8192.0f; break;
     case 0xB0:
         if (d1 == 1u) vm.wheel = (float)d2 / 127.0f;
@@ -1805,6 +1807,7 @@ static void midi_run(uint32_t st, uint32_t d1, uint32_t d2)
             }
             if (d1 == 120u) for (i = 0; i < NV[eng]; i++) voice_cmd(V_KILL, i, 0, 0.0f);        /* (also those a new VOICES let go of) */
             vm.sn = 0;
+            ar.n = ar.sn = 0;
         }
         break;
     default: break;
@@ -1865,6 +1868,8 @@ static float limit(float *l, float *r)
 }
 void dsp_render(float *l, float *r, int n)
 {
+    static float tempo = 120.0f, trem = 1.0f;
+    float tt[8];
     int i, c, take = want_seq != want_done && !(want_seq & 1u), fresh = 0;
     float peak = 0.0f;
     if (take && want_fresh && !fading && dsp_view.voices) { fading = 1; take = 0; }      /* one block down to silence first */
@@ -1872,20 +1877,26 @@ void dsp_render(float *l, float *r, int n)
     if (take) {
         fresh = want_fresh || want_eng != eng;
         want_done = want_seq; want_fresh = 0;
-        for (i = 0; i < MAXP; i++) P[i] = want[i];
+        for (i = 0; i < MAXP; i++) P[i] = base[i] = want[i];
         eng = want_eng;
+        lf.id = -1;
         apply(fresh);
     }
+    if (dsp_arp[AR_TEMPO] != tempo) { tempo = dsp_arp[AR_TEMPO]; dsp_bpm(tempo); }     /* (a MIDI clock sets it over again) */
+    if (!fading) { arp_switch(); lfo_setting(); }
     if (!fading && want_seq == want_done) {              /* the notes (they wait for a sound on its way, and while the old one fades) */
         while (mr != mw) { uint32_t m = mq[mr++ % KQ]; midi_run(m & 0xFFu, (m >> 8) & 0xFFu, m >> 16); }
         while (kr != kw) {
             uint32_t k = kq[kr % KQ];
             kr++;
-            if (k >> 8) vm_on((int)(k & 127u), (float)(k >> 8) / 127.0f); else vm_off((int)(k & 127u));
+            if (k >> 8) note_in((int)(k & 127u), (float)(k >> 8) / 127.0f); else note_out((int)(k & 127u));
         }
     }
     for (i = 0; i < n; i++) l[i] = r[i] = 0.0f;
     for (c = 0; c + CH <= n; c += CH) {
+        if (!fading) arp_tick();
+        lfo_tick(c / CH);
+        tt[(c / CH) & 7] = lf.trem;
         if (eng == ENG_ORBIT) orbit_render(l + c, r + c);
         else if (eng == ENG_MODAL) modal_render(l + c, r + c);
         else if (eng == ENG_WOB) wob_render(l + c, r + c);
@@ -1895,7 +1906,8 @@ void dsp_render(float *l, float *r, int n)
     for (i = 0; i < n; i++) {                            /* volume and the fade */
         float g;
         vol_now += (vol_to - vol_now) * 0.0011f;
-        g = fading ? vol_now * (float)(n - 1 - i) / (float)n : vol_now;
+        trem += (tt[(i / CH) & 7] - trem) * 0.01f;       /* the LFO's LEVEL, its corners rounded (2 ms) */
+        g = (fading ? vol_now * (float)(n - 1 - i) / (float)n : vol_now) * trem;
         l[i] *= g; r[i] *= g;
     }
     for (c = 0; c + CH <= n; c += CH) peak = fm_maxf(peak, limit(l + c, r + c));

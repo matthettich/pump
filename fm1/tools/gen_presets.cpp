@@ -20,7 +20,8 @@ static void one(FILE*f,const char*E,const std::vector<ParamSpec>&ps,const std::v
   fprintf(f,"enum {");for(auto&p:ps)fprintf(f," %s_%s,",E,up(p.symbol).c_str());fprintf(f," %s_NP };\n",E);
   for(size_t i=0;i<ps.size();i++)if(ps[i].choices){fprintf(f,"static const char *const %s_CH%zu[] = {",E,i);for(int k=0;k<ps[i].numChoices();k++)fprintf(f,"\"%s\",",up(ps[i].choices[k]).c_str());fprintf(f,"};\n");}
   fprintf(f,"static const pspec_t %s_SPEC[] = {\n",E);
-  for(size_t i=0;i<ps.size();i++){auto&p=ps[i];fprintf(f,"    {\"%s\", ",up(p.shortName).c_str());fl(f,p.min);fprintf(f,", ");fl(f,p.max);fprintf(f,", ");fl(f,p.skew);
+  for(size_t i=0;i<ps.size();i++){auto&p=ps[i];std::string nm=p.shortName;int same=0;for(auto&q:ps)same+=!strcmp(q.shortName,p.shortName);const char*us=strchr(p.symbol,'_');if(same>1&&us)nm=std::string(p.symbol,std::min<size_t>(3,us-p.symbol))+" "+nm;   /* a name used twice says whose it is */
+    fprintf(f,"    {\"%s\", ",up(nm.c_str()).c_str());fl(f,p.min);fprintf(f,", ");fl(f,p.max);fprintf(f,", ");fl(f,p.skew);
     fprintf(f,", %d, %d, %d, ",(int)(p.scale==PScale::Log?1:p.scale==PScale::Power?2:0),(p.flags&(kPInteger|kPBoolean))?1:0,(int)(p.unit==PUnit::Percent?1:p.unit==PUnit::Hz?2:p.unit==PUnit::ms?3:p.unit==PUnit::Seconds?4:p.unit==PUnit::dB?5:0));
     if(p.choices)fprintf(f,"%s_CH%zu",E,i);else fprintf(f,"0");fprintf(f,"},\n");}
   fprintf(f,"};\nstatic const preset_t %s_PRESET[] = {\n",E);
