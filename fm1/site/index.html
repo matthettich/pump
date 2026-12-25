@@ -712,22 +712,28 @@ $("again").addEventListener("click", () => last && speak(last.text, true, last.k
 
 // ---------------------------------------------------------------- storage
 const kept = {};                                                      // (what this page loaded or saved last)
+const PAIR = ["2", "3"];                                            // (the patterns and their locks: only ever saved together)
+function bytes(b64) { if (typeof b64 !== "string") throw 0; return Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)); }
 function rawStore() {
   let s = null;
   try { s = JSON.parse(localStorage.getItem(STORE_KEY)); } catch { /* not ours, or damaged: from new */ }
-  return s && typeof s === "object" && !Array.isArray(s) ? s : {};
+  if (!s || typeof s !== "object" || Array.isArray(s)) return {};
+  for (const o of Object.keys(s)) try { bytes(s[o]); } catch { delete s[o]; }        // (one damaged: the others stay)
+  return s;
 }
 function loadStore() {
   try {
     const raw = rawStore(), out = {};
-    for (const [o, b64] of Object.entries(raw)) kept[o] = b64, out[o] = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)).buffer;
+    for (const [o, b64] of Object.entries(raw)) { out[o] = bytes(b64).buffer; kept[o] = b64; }
     return out;
   } catch { return {}; }
 }
 function saveStore(store) {
   try {
-    const raw = rawStore(), now = {};                                 // (what this version doesn't know stays, and what only another tab changed)
-    for (const [o, u8] of Object.entries(store)) { let s = ""; for (const c of u8) s += String.fromCharCode(c); s = btoa(s); if (s !== kept[o]) now[o] = raw[o] = s; }
+    const raw = rawStore(), all = {}, now = {};                                 // (what this version doesn't know stays, and what only another tab changed)
+    for (const [o, u8] of Object.entries(store)) { let s = ""; for (const c of u8) s += String.fromCharCode(c); all[o] = btoa(s); }
+    const changed = (o) => o in all && all[o] !== kept[o];
+    for (const o of Object.keys(all)) if (changed(o) || (PAIR.includes(o) && PAIR.some(changed))) now[o] = raw[o] = all[o];
     localStorage.setItem(STORE_KEY, JSON.stringify(raw));
     Object.assign(kept, now);
     if ($("alert").textContent.startsWith("Not saved:")) showAlert("");

@@ -60,7 +60,7 @@ expect k1 35
 # the computer: who, the list, a place read, one written over it, one played, one deleted
 sysex F0 7D 50 4D 01 33 F7
 wait 50
-expect_sysex F0 7D 50 4D 41 02 0D 05 38 00 01 33 F7
+expect_sysex F0 7D 50 4D 41 02 0E 05 38 00 01 33 F7
 sysex F0 7D 50 4D 04 F7
 wait 50
 expect_sysex F0 7D 50 4D 4F 04 02 F7
@@ -150,3 +150,58 @@ wait 2200
 expect eng 2
 tap PLAY
 wait 100
+# HOME held while the pattern changes to another preset of one's own: neither is deleted
+press SAVE
+wait 900
+release SAVE
+wait 300
+expect users 1
+expect preset 128
+expect pat 0
+turn SELECT 3
+wait 60
+turn K1 -1
+turn K1 1
+wait 60
+turn SELECT -3
+wait 60
+turn K1 1
+wait 200
+expect pat 1
+turn ALGO 1
+wait 200
+press SAVE
+wait 900
+release SAVE
+wait 300
+expect users 2
+expect preset 129
+turn SELECT 3
+wait 60
+turn K1 -1
+turn K1 1
+wait 60
+tap PLAY
+wait 200
+turn SELECT -3
+wait 60
+turn K1 -1
+wait 60
+expect pat 0
+tap HOME
+wait 60
+expect view 0
+expect preset 129
+press HOME
+wait 2600
+release HOME
+wait 100
+expect preset 128
+expect users 2
+tap PLAY
+wait 100
+press HOME
+wait 2300
+release HOME
+wait 100
+expect users 1

@@ -395,6 +395,7 @@ void app_init(void)
 static struct {
     char msg[2][24];
     uint32_t save_t, home_t;             /* SAVE and HOME went down then */
+    int home_p;                          /* and HOME on this preset */
     uint32_t rec_t, edits, bars_t;       /* rec_t: REC went down then */
     int32_t step;
     uint8_t pdirty;                      /* the patterns are not saved */
@@ -830,6 +831,11 @@ static void pat_sound(int n)             /* now (nothing plays) */
 }
 static struct { float v[MAXP]; int eng, pre; uint32_t key, sum; } ready[2] = {{.key = ~0u}, {.key = ~0u}};        /* the sounds the render has waiting */
 static uint32_t took;
+static void sounds_back(void)            /* a preset is gone or another: nothing waits with what it was */
+{
+    int i;
+    for (i = 0; i < 2; i++) { dsp_next_sound(i, -1, 0, 0); ready[i].key = ~0u; }
+}
 static void prepare(int at, int n)
 {
     const pat_t *p = &dsp_pat[n];
@@ -853,6 +859,7 @@ static void follow(void)                 /* each frame: the song's pattern on th
         b = dsp_brought();
         if (b) {
             int e = ready[b - 1].eng, pre = ready[b - 1].pre;
+            if (pre >= USER0 && pre - USER0 < NUSER && user_eng[pre - USER0] != e + 1) pre = 0;     /* (deleted this very moment: the sound stays) */
             if (pre >= USER0 && pre - USER0 < NUSER) { const user_t *u = &user_obj((pre - USER0) / UPER)->u[(pre - USER0) % UPER]; for (n = 0; n <= UNAME; n++) user_now[n] = u->name[n]; }
             if (e != set.eng && pg.view == V_EDIT) pg.sub = 0;
             if (e != set.eng && set.lfo[LF_TO] >= 3.0f) { set.lfo[LF_TO] = 0.0f; send_play(); }
@@ -1045,8 +1052,8 @@ static void input(void)
     if (hit >> B_SAVE & 1u) ui.save_t = plat_ms() | 1u;
     if (!(btn >> B_SAVE & 1u)) ui.save_t = 0;
     else if (ui.save_t && held_for(ui.save_t, 800)) { ui.save_t = 0; user_store(); }
-    if (hit >> B_HOME & 1u && !ui.lock && pg.view == V_SOUND && set.preset >= USER0 && set.preset != VISITOR) ui.home_t = plat_ms() | 1u;
-    if (!(btn >> B_HOME & 1u)) ui.home_t = 0;
+    if (hit >> B_HOME & 1u && !ui.lock && pg.view == V_SOUND && set.preset >= USER0 && set.preset != VISITOR) { ui.home_t = plat_ms() | 1u; ui.home_p = set.preset; }
+    if (!(btn >> B_HOME & 1u) || set.preset != ui.home_p) ui.home_t = 0;      /* (the song has gone on to another: not that one) */
     else if (ui.home_t && held_for(ui.home_t, 2000)) {       /* HOME held on a preset of one's own: gone (the sound stays) */
         int ok = set.preset >= USER0 && user_put(set.preset - USER0, 0) == WHY_DONE;
         ui.home_t = 0;
