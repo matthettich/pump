@@ -1,0 +1,11 @@
+--- /home/claude/ref/fm1-base/device/main_fm1.c	2026-12-24 17:40:46.773513275 -0600
++++ /home/claude/ref/fm1-diag/device/main_fm1.c	2026-12-24 19:03:46.168643188 -0600
+@@ -146,7 +146,7 @@
+      * a steady load settles within half a percent of its true value from either side. us * 4096 wraps above about
+      * 1 s in one block, which only an interrupt stuck that long reaches: the reading is then wrong until it decays. */
+     fm1b_dbg.cpu_q12 = (fm1b_dbg.cpu_q12 * 15u + us * 4096u / budget + 8u) / 16u;
+-    audio_cpu_pct = (fm1b_dbg.cpu_q12 * 100u + 2048u) >> 12;   /* whole percent, rounded to nearest */
++    { static uint32_t pk; if (fm1b_dbg.halves > 255u) { uint32_t c = us * 100u / budget; if (c > pk) pk = c; } audio_cpu_pct = pk; }
+     fm1b_dbg.halves++;
+     fm1b_dbg.last_us = us;
+     if (us > fm1b_dbg.max_us)
