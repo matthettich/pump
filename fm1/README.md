@@ -8,10 +8,10 @@ Install files, newest last. Back up the unit first.
 
 | File | Engines | Tested on |
 |---|---|---|
-| `firmware/pump-fm1-4-engines.fwsc` | ORBIT, MODAL, WOB, ZIP | fm1-emu. The owner reports ORBIT works well (2026-12-24) |
-| `firmware/pump-fm1-5-engines.fwsc` | the same and COIL | fm1-emu |
+| `firmware/pump-fm1-4-engines.fwsc` | ORBIT, MODAL, WOB, ZIP | fm1-emu |
+| `firmware/pump-fm1-5-engines.fwsc` | the same and COIL | fm1-emu; the owner played the browser version and all is well so far (2026-12-24) |
 
-`firmware/SHA256SUMS` has their checksums. Add a file for each release; don't replace one.
+Neither has run on a real FM-1 yet. `firmware/SHA256SUMS` has their checksums. Add a file for each release; don't replace one.
 
 ## Source
 
