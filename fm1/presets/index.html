@@ -64,7 +64,7 @@ input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--go); flex:
 const $ = id => document.getElementById(id);
 const TP = ["porbit", "pmodal", "pwob", "pzip", "pcoil"];          // Thunder Plus's names; with an l at the end the live ones
 const NAME = 16, NOW = 127, FREE = 126, WHY = ["", "there is no room left (56 presets)", "the FM-1 didn’t understand it", "the FM-1 couldn’t save it", "there is nothing there", "that place has another preset now. Connect again to see it"];
-let dev = null, waiting = null, queue = Promise.resolve(), places = 0, list = [], found = [];
+let dev = null, waiting = null, queue = Promise.resolve(), places = 0, safe = false, list = [], found = [];
 
 function say(t, bad) { $("status").textContent = t; $("status").className = bad ? "bad" : ""; }
 
@@ -119,7 +119,7 @@ async function find() {                                               // (in the
     if (!got) continue;
     const b = got.b;
     if (b[5] !== 2) return say(b[5] < 2 ? "This FM-1 has pump r" + b[6] + ". Update it to r12 or later." : "This FM-1’s pump is newer than this page. Reload the page.", true);
-    dev = { out: o, inp: got.from }; places = b[8];
+    dev = { out: o, inp: got.from }; places = b[8]; safe = b[6] >= 13;
     say("Connected: pump r" + b[6] + ".");
     buttons();
     return;
@@ -144,12 +144,13 @@ function line(ul, s, i, ticked, note) {
   ul.append(li); if (note) li.tell(note); return li;
 }
 async function act(f) { try { await f(); } catch (e) { say(e.message, true); } }
+const read = s => ask(2, s.at, ...(safe ? s.check : []));              // (from r13 on only if it is still the one listed)
 async function store(s, at) { const b = await ask(3, at, ...encode(s)); if (b[1]) throw new Error("“" + s.name + "” wasn’t stored: " + (WHY[b[1]] || "unknown") + "."); return b[0]; }
 function drawFm() {
   $("fm").replaceChildren();
   list.forEach((s, i) => {
     const li = line($("fm"), s, i, true);
-    li.button("Play", async () => { await store(decode(await ask(2, s.at), 1), NOW); say("Playing “" + s.name + "” on the FM-1."); });
+    li.button("Play", async () => { await store(decode(await read(s), 1), NOW); say("Playing “" + s.name + "” on the FM-1."); });
     li.button("Delete", async () => { if (!confirm("Delete “" + s.name + "” from the FM-1?")) return; const b = await ask(4, s.at, ...s.check); if (b[1]) throw new Error("Not deleted: " + WHY[b[1]] + "."); await refresh(); say("Deleted “" + s.name + "”."); });
   });
 }
@@ -163,7 +164,7 @@ function toFile(sounds) {
 }
 async function exportFile() {
   const picked = ticked($("fm"), list), sounds = [];
-  if (picked.length) for (const s of picked) sounds.push(decode(await ask(2, s.at), 1)); else sounds.push(decode(await ask(2, NOW), 1));
+  if (picked.length) for (const s of picked) sounds.push(decode(await read(s), 1)); else sounds.push(decode(await ask(2, NOW), 1));
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([toFile(sounds)], { type: "application/json" })); a.download = "FM-1 presets.json"; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);

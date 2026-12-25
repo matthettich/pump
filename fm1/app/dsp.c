@@ -1796,6 +1796,20 @@ int dsp_midi(uint32_t st, uint32_t d1, uint32_t d2)
     mq[mw++ % KQ] = st | d1 << 8 | d2 << 16;
     return 1;
 }
+static volatile int brought;
+int dsp_brought(void) { return want_seq == want_done ? brought : 0; }
+static void sound_take(int at)           /* a pattern begins and brings its sound */
+{
+    int i;
+    seq_quiet();
+    for (i = 0; i < MAXP; i++) setv[i] = nx[at].v[i];
+    eng = nx[at].eng;
+    lf.id = -1; lk.step = -1;
+    locks_run(2);
+    nx[at].pat = -1;
+    brought = at + 1;
+    dsp_view.sounds++;
+}
 static void midi_run(uint32_t st, uint32_t d1, uint32_t d2)
 {
     int i;
@@ -1803,7 +1817,10 @@ static void midi_run(uint32_t st, uint32_t d1, uint32_t d2)
     case 0x90: if (d2) { note_in((int)d1, (float)d2 / 127.0f); break; }   /* fall through: velocity 0 is off */
     /* fallthrough */
     case 0x80: note_out((int)d1); break;
-    case 0xF0: if (dsp_play) seq_start_over(); else { while (sq.rn > 0) rec_end(0); seq_quiet(); seq_begin(0); } break;    /* (MIDI's start, from dsp_clock) */
+    case 0xF0:
+        sq.fa = 0;
+        if (start_sound()) { sound_take(1); lfo_setting(); }
+        if (dsp_play) seq_start_over(); else { while (sq.rn > 0) rec_end(0); seq_quiet(); seq_begin(0); } break;    /* (MIDI's start, from dsp_clock) */
     case 0xE0: vm.bend = ((float)(d2 << 7 | d1) - 8192.0f) / 8192.0f; break;
     case 0xB0:
         if (d1 == 1u) vm.wheel = (float)d2 / 127.0f;
@@ -1890,24 +1907,21 @@ void dsp_render(float *l, float *r, int n)
     static float tempo = 120.0f, trem = 1.0f;
     int i, c, take = want_seq != want_done && !(want_seq & 1u), fresh = 0, due = seq_sound_due(n), dip = due == 1;      /* dip: this block down to silence, for the sound of the pattern after it */
     float peak = 0.0f;
-    if (take && want_fresh && !fading && dsp_view.voices) { fading = 1; take = 0; }      /* one block down to silence first */
+    int hush = (take && want_fresh && (due != 2 || !sq.on)) || (sq.fa && start_sound());       /* (due 2: the block before went down for it) */
+    if (hush && !fading && dsp_view.voices) { fading = 1; take = 0; }      /* one block down to silence first */
     else fading = 0;
+    if (due == 2 && !fading) {           /* a pattern begins in this block: its sound, not one set for the pattern before */
+        if (take) { want_done = want_seq; want_fresh = 0; take = 0; }
+        sound_take(0);
+    }
     if (take) {
         fresh = want_fresh || want_eng != eng;
         want_done = want_seq; want_fresh = 0;
         for (i = 0; i < MAXP; i++) setv[i] = want[i];
         eng = want_eng;
+        brought = 0;
         if (fresh) lf.id = -1;
         locks_run(1 + fresh);
-    }
-    if (due == 2 && !take && !fading) {                  /* a pattern begins in this block and brings its sound */
-        seq_quiet();
-        for (i = 0; i < MAXP; i++) setv[i] = nx.v[i];
-        eng = nx.eng;
-        lf.id = -1; lk.step = -1;
-        locks_run(2);
-        nx.pat = -1;
-        dsp_view.sounds++;
     }
     clock_block();
     if (dsp_arp[AR_TEMPO] != tempo) { tempo = dsp_arp[AR_TEMPO]; dsp_bpm(tempo); }     /* (a MIDI clock sets it over again) */

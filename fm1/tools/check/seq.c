@@ -177,16 +177,39 @@ int main(void)
             static const uint8_t W[8] = {0, 0, 2, 1, 0, 0, 2, 1}; int seen[8], m = 0, lastp = -1, lastk = 99; double at0 = 0, worst = 0; long blk = 0;
             clear(); dsp_song.n = 3; dsp_song.on = 1; dsp_song.e[0].pat = 0; dsp_song.e[0].times = 2; dsp_song.e[1].pat = 2; dsp_song.e[1].times = 1; dsp_song.e[2].pat = 1; dsp_song.e[2].times = 1; dsp_song_at = 0;
             for (i = 0; i < 3; i++) { dsp_pat[i].s[0].n[0] = 60; dsp_pat[i].s[0].len = 8; }
-            dsp_set(0, T[0][0].v, 1); run(3); dsp_next_sound(-1, 0, 0); dsp_play = 1;
+            dsp_set(0, T[0][0].v, 1); run(3); dsp_next_sound(0, -1, 0, 0); dsp_play = 1;
             while (m < 8) {
                 int np; double q; run(1); blk++;
                 if (dsp_view.step == 0 && lastk != 0) { seen[m] = dsp_view.pat; if (!m) at0 = blk; worst = fmax(worst, fabs((blk - at0) * 256.0 - m * 16 * 5512.5)); if (m && dsp_view.pat != lastp && dsp_view.eng != (dsp_view.pat == 2 ? 4 : dsp_view.pat == 1 ? 2 : 0)) { printf("pattern %d with engine %d\n", dsp_view.pat, dsp_view.eng); off++; } if (!held()) { printf("no first note in pattern %d\n", dsp_view.pat); off++; } lastp = dsp_view.pat; m++; }
                 lastk = dsp_view.step; np = dsp_next_pat();
-                if (np != dsp_view.pat && nx.pat != np) dsp_next_sound(np, np == 2 ? 4 : np == 1 ? 2 : 0, T[np == 2 ? 4 : np == 1 ? 2 : 0][0].v);
+                if (np != dsp_view.pat && nx[0].pat != np) dsp_next_sound(0, np, np == 2 ? 4 : np == 1 ? 2 : 0, T[np == 2 ? 4 : np == 1 ? 2 : 0][0].v);
                 (void)q;
             }
             fail(memcmp(seen, (int[8]){W[0], W[1], W[2], W[3], W[4], W[5], W[6], W[7]}, sizeof seen) != 0, "the song's order"); printf("song: the furthest from its time %.1f ms, over changes of engine\n", worst / 44.1); fail(worst > 600, "the song keeps time");
-            dsp_play = 0; run(3); dsp_song_at = 2; dsp_play = 1; run(3); fail(dsp_view.pat != 1, "from the third entry"); dsp_play = 0; run(3); dsp_song.on = 0; dsp_next_sound(-1, 0, 0);
+            dsp_play = 0; run(3); dsp_song_at = 2; dsp_play = 1; run(3); fail(dsp_view.pat != 1, "from the third entry"); dsp_play = 0; run(3); dsp_song.on = 0; dsp_next_sound(0, -1, 0, 0);
+        }
+        /* sounds: MIDI's start brings the first entry's, not that of the one chosen; a knob turned as a pattern begins doesn't keep its sound away */
+        {
+            static const char *const HOW[5] = {"stopped", "queue full", "while playing", "with a preset on its way", "without one ready"};
+            for (d = 0; d < 5; d++) {
+                clear(); dsp_song.n = 3; dsp_song.on = 1; for (i = 0; i < 3; i++) { dsp_song.e[i].pat = (uint8_t)i; dsp_song.e[i].times = 1; dsp_pat[i].s[0].n[0] = 60; dsp_pat[i].s[0].len = 8; }
+                dsp_song_at = 2; dsp_set(1, T[1][0].v, 1); run(4); dsp_next_sound(0, 2, 4, T[4][0].v); if (d < 4) dsp_next_sound(1, 0, 2, T[2][0].v);
+                if (d == 1) for (i = 0; i < 200; i++) dsp_midi(0xB0, 1, i & 127);
+                if (d == 2) { dsp_play = 1; run(3); fail(dsp_view.eng != 4 || dsp_brought() != 1, "PLAY from the third entry with its sound"); while (sq.t < 5) run(1); }
+                if (d == 3) dsp_set(3, T[3][0].v, 1);
+                dsp_clock(0xFA); for (i = 0; i < 4 && !(sq.on && !sq.fa && sq.k == 0 && sq.pat == 0); i++) run(1);
+                if (i > 2 || eng != (d < 4 ? 2 : 1) || !held() || dsp_brought() != (d < 4 ? 2 : 0)) { printf("MIDI's start %s: %d blocks, engine %d\n", HOW[d], i, eng); off++; }
+                dsp_clock(0xFC); run(3);
+            }
+            for (d = 0; d < 6; d++) {
+                clear(); dsp_song.on = 1; dsp_song.n = 2; dsp_song.e[0].pat = 0; dsp_song.e[1].pat = 1; dsp_song.e[0].times = dsp_song.e[1].times = 1; dsp_song_at = 0; for (i = 0; i < 2; i++) { dsp_pat[i].s[0].n[0] = 60; dsp_pat[i].s[0].len = 60; }
+                dsp_next_sound(0, -1, 0, 0); dsp_next_sound(1, -1, 0, 0); dsp_set(0, T[0][0].v, 1); run(4); dsp_play = 1; run(3); dsp_next_sound(0, 1, 2, T[2][0].v); while (seq_sound_due(256) != (d & 1 ? 1 : 2)) run(1);
+                dsp_set(d / 2 == 2 ? 3 : 0, T[d / 2 == 2 ? 3 : 0][0].v, d / 2 == 2); if (d / 2 == 1) run(1);
+                for (i = 0; i < 6 && !(sq.pat == 1 && sq.k == 0); i++) run(1);
+                if (sq.pat != 1 || eng != 2 || !held() || dsp_brought() != 1) { printf("set as a pattern begins, %d: pattern %d engine %d\n", d, sq.pat, eng); off++; }
+                run(1); dsp_set(0, T[0][0].v, 1); fail(dsp_brought() != 0, "a preset on its way"); run(3); fail(dsp_brought() != 0 || eng != 0, "a preset after it"); dsp_play = 0; run(3);
+            }
+            dsp_song.on = 0; dsp_song_at = 0; dsp_next_sound(0, -1, 0, 0); dsp_next_sound(1, -1, 0, 0);
         }
         /* clock out: 24 a beat, start before the first, evenly, stop */
         {

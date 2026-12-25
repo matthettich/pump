@@ -15,6 +15,7 @@ static struct {
     struct { uint8_t note; float off; } s[16];           /* what sounds, and until when */
     int sp, sr;                          /* the song: which entry, and how often it has been played through */
     int again;                           /* MIDI's start found the queue full */
+    int fa;                              /* it is waiting in the queue (or for it) */
     int cont;                            /* MIDI's continue: on from where it stopped */
     int skip;                            /* a step just recorded ahead of its time: not again this once */
     struct { uint8_t note, step, pat; uint32_t mv; float at; uint8_t len; } r[16];       /* recording: the keys held; at in beats, mv the pattern's dsp_seq_moves then */
@@ -87,6 +88,7 @@ static void seq_hit(const pat_t *p, int k, float at, float most)
 }
 static int song_on(void) { return dsp_song.on && dsp_song.n >= 1 && dsp_song.n <= NSONG; }
 static int song_pat(int i) { return clampi(dsp_song.e[i].pat, 0, NPAT - 1); }
+int dsp_first_pat(void) { return song_on() ? song_pat(0) : clampi(dsp_patn, 0, NPAT - 1); }
 int dsp_next_pat(void)
 {
     int i = sq.sp;
@@ -172,33 +174,34 @@ static void seq_start_over(void)         /* MIDI's start, in its place among the
 }
 void dsp_clock(int st)                   /* in the render: MIDI's clock, start, continue and stop */
 {
-    if (st == 0xFA) { sq.ext = 0; sq.age = 0; dsp_play = 2; if (!dsp_midi(0xFAu, 0u, 0u)) sq.again = 1; }     /* (no room: once those waiting are through) */
+    if (st == 0xFA) { sq.ext = 0; sq.age = 0; dsp_play = 2; sq.fa = 1; if (!dsp_midi(0xFAu, 0u, 0u)) sq.again = 1; }     /* (no room: once those waiting are through) */
     else if (st == 0xFB) { if (!sq.on) { sq.cont = 1; sq.ext = (uint32_t)(sq.beats * 24.0f + 0.5f); sq.age = 0; } dsp_play = 2; }
     else if (st == 0xFC) dsp_play = 0;
     else if (dsp_play == 2) { sq.ext++; sq.age = 0; }
 }
 
 /* ---- a pattern's own sound: put here by the main loop before the pattern is due, taken as it begins */
-static struct { volatile uint32_t seq; int pat, eng; float v[MAXP]; } nx = {.pat = -1};
-void dsp_next_sound(int pat, int e, const float *v)
+static struct { volatile uint32_t seq; int pat, eng; float v[MAXP]; } nx[2] = {{.pat = -1}, {.pat = -1}};        /* the next pattern's; the one MIDI's start begins with */
+void dsp_next_sound(int at, int pat, int e, const float *v)
 {
     int i;
-    nx.seq++;
+    nx[at].seq++;
     BARRIER();
-    nx.pat = pat;
-    if (pat >= 0) { nx.eng = e; for (i = 0; i < MAXP; i++) nx.v[i] = v[i]; }
+    nx[at].pat = pat;
+    if (pat >= 0) { nx[at].eng = e; for (i = 0; i < MAXP; i++) nx[at].v[i] = v[i]; }
     BARRIER();
-    nx.seq++;
+    nx[at].seq++;
 }
+static int start_sound(void) { return nx[1].pat >= 0 && !(nx[1].seq & 1u) && nx[1].pat == dsp_first_pat(); }
 /* a block from now: 0 nothing, 1 the pattern with a sound of its own begins in the block after it, 2 in this one */
 static int seq_sound_due(int n)
 {
     const pat_t *p;
     float left, inc;
-    if (nx.pat < 0 || (nx.seq & 1u) || !dsp_play || sq.cont) return 0;
-    if (nx.pat != dsp_next_pat()) return 0;
+    if (nx[0].pat < 0 || (nx[0].seq & 1u) || !dsp_play || sq.cont || sq.fa) return 0;      /* (MIDI's start brings its own) */
+    if (nx[0].pat != dsp_next_pat()) return 0;
     if (!sq.on) return 2;
-    if (nx.pat == sq.pat) return 0;
+    if (nx[0].pat == sq.pat) return 0;
     p = &dsp_pat[sq.pat];
     inc = bpm * (1.0f / 60.0f) * ((float)n / SR) * STEPS_A_BEAT[clampi(p->rate, 0, 5)];
     left = (float)p->steps - sq.t;

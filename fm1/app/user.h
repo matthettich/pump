@@ -8,13 +8,13 @@
  * the 32 bits of its float in five bytes, the lowest seven bits first, in the order of the engine's enum in presets.h.
  * A CHECK is a preset's fingerprint, 16 bits in three bytes, lowest first: it says that it is still the one listed.
  *   01 any             who are you      -> 41 protocol release engines places engine place+1 (0: not one's own) any
- *   02 place           read             -> 42 place SOUND, or 4F 02 why. Place 7F: what is playing now
- *   03 place SOUND     write            -> 43 place why. Place 7E: the first free one; 7F: play it, kept nowhere
+ *   02 place [CHECK]   read             -> 42 place SOUND, or 4F 02 why. Place 7F: what is playing now
+ *   03 place SOUND     write            -> 43 place why. An empty place; 7E: the first of them; 7F: play it, kept nowhere
  *   04 place CHECK     delete           -> 44 place why
  *   05 from            list             -> 45 from next (0: the end) { place engine 16 letters CHECK } ...
- * why: 0 done, 1 no room, 2 not understood, 3 the flash didn't take it, 4 nothing there, 5 another is there now */
+ * why: 0 done, 1 no room, 2 not understood, 3 the flash didn't take it, 4 nothing there, 5 another is there */
 #pragma once
-#define RELEASE 12
+#define RELEASE 13
 #define NUOBJ 2
 #define NUSER (UPER * NUOBJ)
 #define USER0 128

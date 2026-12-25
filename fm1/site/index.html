@@ -711,18 +711,25 @@ $("where").addEventListener("click", () => sysex(SR_WHERE));
 $("again").addEventListener("click", () => last && speak(last.text, true, last.keep));
 
 // ---------------------------------------------------------------- storage
+const kept = {};                                                      // (what this page loaded or saved last)
+function rawStore() {
+  let s = null;
+  try { s = JSON.parse(localStorage.getItem(STORE_KEY)); } catch { /* not ours, or damaged: from new */ }
+  return s && typeof s === "object" && !Array.isArray(s) ? s : {};
+}
 function loadStore() {
   try {
-    const raw = JSON.parse(localStorage.getItem(STORE_KEY) || "{}"), out = {};
-    for (const [o, b64] of Object.entries(raw)) out[o] = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)).buffer;
+    const raw = rawStore(), out = {};
+    for (const [o, b64] of Object.entries(raw)) kept[o] = b64, out[o] = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)).buffer;
     return out;
   } catch { return {}; }
 }
 function saveStore(store) {
   try {
-    const raw = JSON.parse(localStorage.getItem(STORE_KEY) || "{}");   // (what this version doesn't know stays)
-    for (const [o, u8] of Object.entries(store)) { let s = ""; for (const c of u8) s += String.fromCharCode(c); raw[o] = btoa(s); }
+    const raw = rawStore(), now = {};                                 // (what this version doesn't know stays, and what only another tab changed)
+    for (const [o, u8] of Object.entries(store)) { let s = ""; for (const c of u8) s += String.fromCharCode(c); s = btoa(s); if (s !== kept[o]) now[o] = raw[o] = s; }
     localStorage.setItem(STORE_KEY, JSON.stringify(raw));
+    Object.assign(kept, now);
     if ($("alert").textContent.startsWith("Not saved:")) showAlert("");
   } catch { showAlert("Not saved: this browser won't keep anything for this page (a private window, or its storage is full). It lasts until you close it."); }
 }

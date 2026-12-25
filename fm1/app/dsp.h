@@ -35,7 +35,9 @@ extern pat_t dsp_pat[NPAT];
 extern song_t dsp_song;
 extern volatile int dsp_song_at;                         /* where PLAY begins in it */
 int dsp_next_pat(void);                                  /* the pattern that comes after the one playing; stopped: the one PLAY begins with */
-void dsp_next_sound(int pat, int e, const float *v);     /* its sound, ready before it is due (main loop); pat -1: none */
+int dsp_first_pat(void);                                 /* the one MIDI's start begins with */
+void dsp_next_sound(int at, int pat, int e, const float *v);     /* the sound of the next (at 0) or the first (1), ready before it is due (main loop); pat -1: none */
+int dsp_brought(void);                                   /* what plays: 1 or 2, such a sound (at + 1); 0, dsp_set's, or one is on its way */
 extern volatile int dsp_clock_out;
 int dsp_tick(void);                                      /* 10 kHz, MIDI clock out: what to send now, 1 stop, 2 start, 4 a clock, in this order */
 extern volatile int dsp_play, dsp_rec, dsp_cur, dsp_patn;       /* dsp_play 1 the button's, 2 MIDI's; dsp_cur the step to enter next */

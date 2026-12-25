@@ -21,6 +21,7 @@ Install files, newest last. Back up the unit first.
 | `firmware/pump-fm1-5-engines-r10.fwsc` | the same, with a fifth review's: for recording from MIDI | fm1-emu |
 | `firmware/pump-fm1-5-engines-r11.fwsc` | the same, with presets of your own, to and from Thunder Plus | fm1-emu |
 | `firmware/pump-fm1-5-engines-r12.fwsc` | the same, with a song mode, patterns with a sound of their own, copy and paste, an acid line and even rhythms, MIDI clock out | fm1-emu |
+| `firmware/pump-fm1-5-engines-r13.fwsc` | the same, with a review's fixes for the song and the presets | fm1-emu |
 
 r2: the limiter sees a peak coming and turns down for it (it cut the tops off when loud notes lined up); COIL fades a ringing spring before another note takes it, and is 3 dB lower and lighter; LATE and a count take the place of CPU on the screen if a block was ever not ready in time.
 
@@ -43,6 +44,8 @@ r10: notes that arrive together with a MIDI start are recorded into the take the
 r11: 56 places for presets of your own, and SysEx to move them (below). A step's LENGTH turned while its key is still down stands; a MIDI start keeps its place when 64 messages wait before it. What r10 saved still loads.
 
 r12: SEQ has two more pages, SONG and SEQ MAKE, and GLO a second with CLK OUT. What r11 saved still loads; r11 doesn't read the sound or the patterns r12 saves (the presets of your own it does). r10 and before don't know presets of your own: go back to one with such a preset saved as the sound, and it starts from its default. Every preset has a fingerprint now, so a delete from the computer, a pattern's sound and the sound at the start only ever mean that one.
+
+r13: MIDI's start brings the first pattern's sound with its first note (it could begin with that of the entry chosen); a pattern's sound comes also if a knob is turned at that moment; a preset deleted while a pattern waits with it isn't played any more; and the computer can't write over a place that has a preset in it. It reads what r12 saved and the other way round.
 
 `firmware/SHA256SUMS` has their checksums. Add a file for each release; don't replace one.
 
