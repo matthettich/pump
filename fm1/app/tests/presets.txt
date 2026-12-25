@@ -60,7 +60,7 @@ expect k1 35
 # the computer: who, the list, a place read, one written over it, one played, one deleted
 sysex F0 7D 50 4D 01 F7
 wait 50
-expect_sysex F0 7D 50 4D 41 01 0B 05 38 00 01 F7
+expect_sysex F0 7D 50 4D 41 01 0C 05 38 00 01 F7
 sysex_out
 sysex F0 7D 50 4D 05 00 F7
 wait 50

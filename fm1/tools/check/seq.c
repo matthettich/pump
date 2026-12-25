@@ -2,6 +2,8 @@
  * nothing at 0, finite and bounded at their limits, and silent again after.
  * gcc -O1 -g -fsanitize=address,undefined -DPLAT_HOST -I$FM1_BASE/include seq.c ../../app/zip_frames.c -lm */
 #include "../../app/dsp.c"
+static int rt_n[3], rt_at; static long rt_t, rt_sum; static double rt_worst;
+int plat_midi_rt(uint32_t p) { int b = (int)(p >> 8 & 255); rt_n[b == 0xFA ? 0 : b == 0xF8 ? 1 : 2]++; rt_at = b; return 1; }
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -168,6 +170,30 @@ int main(void)
         while (sq.t < 8.1f) run(1); dsp_midi(0x90, 60, 100); dsp_midi(0x90, 64, 100); while (sq.t < 10.1f) run(1); dsp_midi(0x80, 60, 0); while (sq.t < 12.1f) run(1); dsp_midi(0x80, 64, 0); run(2); fail(abs(dsp_pat[0].s[8].len - 16) > 1, "a chord let go in turn"); dsp_play = dsp_rec = 0; run(3);
         /* a start with no room in the queue: after the notes before it */
         clear(); dsp_cur = 5; dsp_rec = 1; dsp_midi(0x90, 60, 100); for (i = 0; i < 200; i++) dsp_midi(0xB0, 1, i & 127); dsp_clock(0xFA); run(1); fail(!sq.on || sq.k > 0 || dsp_pat[0].s[5].n[0] != 60, "a start with the queue full"); dsp_clock(0xFC); dsp_midi(0x80, 60, 0); dsp_rec = 0; dsp_cur = 0; run(3);
+        /* the song: 1 twice, 3, 2; round again; from an entry on; a pattern's own sound comes with its first note, on time */
+        {
+            static const uint8_t W[8] = {0, 0, 2, 1, 0, 0, 2, 1}; int seen[8], m = 0, lastp = -1, lastk = 99; double at0 = 0, worst = 0; long blk = 0;
+            clear(); dsp_song.n = 3; dsp_song.on = 1; dsp_song.e[0].pat = 0; dsp_song.e[0].times = 2; dsp_song.e[1].pat = 2; dsp_song.e[1].times = 1; dsp_song.e[2].pat = 1; dsp_song.e[2].times = 1; dsp_song_at = 0;
+            for (i = 0; i < 3; i++) { dsp_pat[i].s[0].n[0] = 60; dsp_pat[i].s[0].len = 8; }
+            dsp_set(0, T[0][0].v, 1); run(3); dsp_next_sound(-1, 0, 0); dsp_play = 1;
+            while (m < 8) {
+                int np; double q; run(1); blk++;
+                if (dsp_view.step == 0 && lastk != 0) { seen[m] = dsp_view.pat; if (!m) at0 = blk; worst = fmax(worst, fabs((blk - at0) * 256.0 - m * 16 * 5512.5)); if (m && dsp_view.pat != lastp && dsp_view.eng != (dsp_view.pat == 2 ? 4 : dsp_view.pat == 1 ? 2 : 0)) { printf("pattern %d with engine %d\n", dsp_view.pat, dsp_view.eng); off++; } if (!held()) { printf("no first note in pattern %d\n", dsp_view.pat); off++; } lastp = dsp_view.pat; m++; }
+                lastk = dsp_view.step; np = dsp_next_pat();
+                if (np != dsp_view.pat && nx.pat != np) dsp_next_sound(np, np == 2 ? 4 : np == 1 ? 2 : 0, T[np == 2 ? 4 : np == 1 ? 2 : 0][0].v);
+                (void)q;
+            }
+            fail(memcmp(seen, (int[8]){W[0], W[1], W[2], W[3], W[4], W[5], W[6], W[7]}, sizeof seen) != 0, "the song's order"); printf("song: the furthest from its time %.1f ms, over changes of engine\n", worst / 44.1); fail(worst > 600, "the song keeps time");
+            dsp_play = 0; run(3); dsp_song_at = 2; dsp_play = 1; run(3); fail(dsp_view.pat != 1, "from the third entry"); dsp_play = 0; run(3); dsp_song.on = 0; dsp_next_sound(-1, 0, 0);
+        }
+        /* clock out: 24 a beat, start before the first, evenly, stop */
+        {
+            double left = 0, tt_ = 0, last = -1, worst = 0; int n0;
+            clear(); dsp_set(0, T[0][0].v, 1); dsp_bpm(127); dsp_arp[AR_TEMPO] = 127; run(2); dsp_tick(); dsp_clock_out = 1; memset(rt_n, 0, sizeof rt_n); dsp_play = 1;
+            for (k = 0; k < 6000; k++) { run(1); left += 256 / 44100.0 * 10000; while (left >= 1) { left -= 1; tt_ += 1; n0 = rt_n[1]; dsp_tick(); if (rt_n[1] != n0) { if (last >= 0 && rt_n[1] > 50) worst = fmax(worst, fabs(tt_ - last - 10000 * 60 / 127.0 / 24)); last = tt_; } } }
+            { double want_ = 6000 * 256 / 44100.0 * 127 / 60 * 24; printf("clock out: %d clocks for %.1f, a gap at most %.2f ms off, %d start\n", rt_n[1], want_, worst / 10, rt_n[0]); fail(fabs(rt_n[1] - want_) > 2 || worst > 5 || rt_n[0] != 1, "clock out"); }
+            dsp_play = 0; run(2); dsp_tick(); fail(rt_n[2] != 1, "and stop"); dsp_clock_out = 0; dsp_arp[AR_TEMPO] = 120; run(3);
+        }
         /* from every engine to every other, notes held and the delay on or off */
         for (i = 0; i < 400; i++) {
             dsp_fx[FX_MIX] = rand() % 2 * 50; dsp_set(i % 5, T[i % 5][0].v, 1); run(rand() % 3); for (d = 0; d < 8; d++) dsp_midi(0x90, 36 + 5 * d, 100); run(1 + rand() % 3);

@@ -2,6 +2,8 @@
  * the settings come back, no note left behind.
  * gcc -O1 -g -fsanitize=address,undefined -DPLAT_HOST -I$FM1_BASE/include play.c ../../app/zip_frames.c -lm */
 #include "../../app/dsp.c"
+static int rt_n[3], rt_at; static long rt_t, rt_sum; static double rt_worst;
+int plat_midi_rt(uint32_t p) { int b = (int)(p >> 8 & 255); rt_n[b == 0xFA ? 0 : b == 0xF8 ? 1 : 2]++; rt_at = b; return 1; }
 #include <stdio.h>
 #include <math.h>
 static float L[256], R[256];

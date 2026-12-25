@@ -13,7 +13,7 @@
  *   05 from            list             -> 45 from next (0: the end) { place engine 16 letters } ...
  * why: 0 done, 1 no room, 2 not understood, 3 the flash didn't take it, 4 nothing there */
 #pragma once
-#define RELEASE 11
+#define RELEASE 12
 #define NUOBJ 2
 #define NUSER (UPER * NUOBJ)
 #define USER0 128

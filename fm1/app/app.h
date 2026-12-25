@@ -19,6 +19,8 @@ void app_frame(void);
 void app_input_only(void);
 void app_say(const char *a, const char *b);
 
+#define APP_TICK_FAST                    /* MIDI clock out */
+void app_tick_fast(void);
 #define APP_SYSEX                        /* presets to and from a computer (user.h) */
 int app_sysex(const uint8_t *p, uint32_t n);
 

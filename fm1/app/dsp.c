@@ -1888,7 +1888,7 @@ static float limit(float *l, float *r)
 void dsp_render(float *l, float *r, int n)
 {
     static float tempo = 120.0f, trem = 1.0f;
-    int i, c, take = want_seq != want_done && !(want_seq & 1u), fresh = 0;
+    int i, c, take = want_seq != want_done && !(want_seq & 1u), fresh = 0, due = seq_sound_due(n), dip = due == 1;      /* dip: this block down to silence, for the sound of the pattern after it */
     float peak = 0.0f;
     if (take && want_fresh && !fading && dsp_view.voices) { fading = 1; take = 0; }      /* one block down to silence first */
     else fading = 0;
@@ -1900,6 +1900,16 @@ void dsp_render(float *l, float *r, int n)
         if (fresh) lf.id = -1;
         locks_run(1 + fresh);
     }
+    if (due == 2 && !take && !fading) {                  /* a pattern begins in this block and brings its sound */
+        seq_quiet();
+        for (i = 0; i < MAXP; i++) setv[i] = nx.v[i];
+        eng = nx.eng;
+        lf.id = -1; lk.step = -1;
+        locks_run(2);
+        nx.pat = -1;
+        dsp_view.sounds++;
+    }
+    clock_block();
     if (dsp_arp[AR_TEMPO] != tempo) { tempo = dsp_arp[AR_TEMPO]; dsp_bpm(tempo); }     /* (a MIDI clock sets it over again) */
     coil_room = 2;
     if (!take && !fading) locks_run(0);  /* (a lock changed, or the effects' or the LFO's settings) */
@@ -1926,7 +1936,7 @@ void dsp_render(float *l, float *r, int n)
             float g;
             vol_now += (vol_to - vol_now) * 0.0011f;
             trem += (lf.trem - trem) * 0.01f;       /* the LFO's LEVEL, its corners rounded (2 ms) */
-            g = (fading ? vol_now * (float)(n - 1 - i) / (float)n : vol_now) * trem;
+            g = (fading || dip ? vol_now * (float)(n - 1 - i) / (float)n : vol_now) * trem;
             l[i] *= g; r[i] *= g;
         }
         fx_run(l + c, r + c);                            /* (chunk by chunk: a step's locks may change them within the block) */

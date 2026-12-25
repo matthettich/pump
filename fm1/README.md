@@ -20,6 +20,7 @@ Install files, newest last. Back up the unit first.
 | `firmware/pump-fm1-5-engines-r9.fwsc` | the same, with a fourth review's: smaller still | fm1-emu |
 | `firmware/pump-fm1-5-engines-r10.fwsc` | the same, with a fifth review's: for recording from MIDI | fm1-emu |
 | `firmware/pump-fm1-5-engines-r11.fwsc` | the same, with presets of your own, to and from Thunder Plus | fm1-emu |
+| `firmware/pump-fm1-5-engines-r12.fwsc` | the same, with a song mode, patterns with a sound of their own, copy and paste, an acid line and even rhythms, MIDI clock out | fm1-emu |
 
 r2: the limiter sees a peak coming and turns down for it (it cut the tops off when loud notes lined up); COIL fades a ringing spring before another note takes it, and is 3 dB lower and lighter; LATE and a count take the place of CPU on the screen if a block was ever not ready in time.
 
@@ -41,6 +42,8 @@ r10: notes that arrive together with a MIDI start are recorded into the take the
 
 r11: 56 places for presets of your own, and SysEx to move them (below). A step's LENGTH turned while its key is still down stands; a MIDI start keeps its place when 64 messages wait before it. What r10 saved still loads.
 
+r12: SEQ has two more pages, SONG and SEQ MAKE, and GLO a second with CLK OUT. What r11 saved still loads; r11 doesn't read the sound or the patterns r12 saves (the presets of your own it does).
+
 `firmware/SHA256SUMS` has their checksums. Add a file for each release; don't replace one.
 
 ## Buttons
@@ -57,7 +60,7 @@ r11: 56 places for presets of your own, and SysEx to move them (below). A step's
 | PLAY | starts and stops the pattern, on any page |
 | REC | tap: record. Hold a second: empty the pattern (DICE to the left brings it back) |
 | FX | three pages: delay (TIME, FEEDBACK, TONE, DELAY), reverb (SIZE, DECAY, DAMP, REVERB), dirt (DRIVE, CRUSH, WARBLE and PING, the delay's ping-pong). Lit while any is on |
-| GLO | TEMPO, MIDI CH (ALL or one), TOUCH (how hard the keys must be hit), TUNE in cents |
+| GLO | a second page has CLK OUT: MIDI clock, start and stop over USB, unless it follows another's clock. The first: TEMPO, MIDI CH (ALL or one), TOUCH (how hard the keys must be hit), TUNE in cents |
 | SAVE | keeps the sound, the LFO, the arpeggiator, the effects, GLO and all eight patterns. Held a second: also a new preset of your own |
 
 TEMPO also times WOB's wobble and ZIP's SYNC; a MIDI clock takes over from it.
@@ -74,7 +77,10 @@ Eight patterns of up to 64 steps, up to 4 notes a step.
 
 - **Step by step:** stopped, tap REC and play: each note or chord fills a step and moves on. K1 to the right skips one (a rest).
 - **Live:** with PLAY running, tap REC and play over it. Notes land on the nearest step and keep the length they were held. The arpeggiator is recorded too.
-- SEL goes through its four pages: STEP, NOTE, LENGTH (0 is a rest), VELOCITY; STEP, CHANCE, HITS (up to 8 in the step), SHIFT; PATTERN, STEPS, RATE, SWING; TEMPO, TRANSP, MUTATE, DICE.
+- SEL goes through its six pages: STEP, NOTE, LENGTH (0 is a rest), VELOCITY; STEP, CHANCE, HITS (up to 8 in the step), SHIFT; PATTERN, STEPS, RATE, SWING; TEMPO, TRANSP, MUTATE, DICE; and the two below.
+- **SONG:** POS picks a place, PATTERN what plays there (on the +, it adds one; below 1 it takes it out), TIMES how often. PLAY set to SONG makes the PLAY button go through it, from POS on, round and round. Up to 31 places.
+- **SEQ MAKE:** SOUND to the right ties the preset now playing to the pattern, engine and all: it changes with the pattern, on the beat. To the left: the pattern plays whatever is on. A tweaked sound has to be kept as a preset first (hold SAVE). ACID writes a bass line from ROOT up, with slides (they glide where VOICE MODE is MONO or LEGATO) and accents; to the left the old pattern comes back. EUCLID spreads so many hits evenly, with the notes that were there.
+- **Copy and paste:** hold SEQ; OCT- copies the pattern, OCT+ puts it in the one chosen now. Its locks and its sound go along.
 - MUTATE is the chance that a step borrows another's notes or jumps an octave, that once; the pattern stays. DICE to the right makes a new pattern of the notes already in it, to the left brings the old one back.
 - **Parameter locks**, a step's own settings: hold SEQ, tap one of the 16 white keys to pick a step (the first black keys pick the bar), and turn K1 to K4. SEL, EDIT, LFO and FX change what they turn, still holding SEQ. A locked value is white and underlined, a step with locks has a white mark. HOME, still holding SEQ, clears the step's.
 - With REC on while it plays, turning a knob records locks as it goes; the sound itself stays as it was.
