@@ -116,8 +116,11 @@ static void vm_pop(int note)
     vm.sn = k;
 }
 static volatile int voice_cap = 8;
+static int wob_room = 64;                /* and WOB's: partials */
+static int setting;                      /* this block took new settings */
 static int room = 8, shed;               /* what this sound turned out to leave time for, until another is chosen */
-#define BLOCK_TICKS (256u * 24000000u / 44100u)
+#define BLOCK_TICKS (256u * 240000u / 441u)      /* (24000000 / 44100: that product passes 32 bits) */
+_Static_assert(BLOCK_TICKS == 139319u, "a block in 1/24 us");
 #define DROP 6
 static uint8_t drop[8];                 /* a voice on its way out to make room: the chunks left */
 static int fx_cap = 8;                   /* and with the delay or the reverb on */
@@ -748,6 +751,8 @@ static void wob_cmd(int kind, int vi, int note, float vel)
     if (!w.sounding) { w.sounding = 1; w.glidefrom = 0; }
     w.go = 1;
 }
+/* WOB_TURN: a partial within a chunk is a point going round, c a half step behind: c -= e s, s += e c with e = 2 sin(step / 2)
+ * stays on the circle, for two products a sample where the table took a dozen operations. Each chunk starts from the table */
 static void wob_render(float *L, float *R)
 {
     static const float Q[18] = {0.0625f, 0.0833333f, 0.125f, 0.1875f, 0.1666667f, 0.25f, 0.375f, 0.3333333f, 0.5f, 0.75f, 0.6666667f, 1.0f, 1.5f, 1.3333333f, 2.0f, 3.0f, 4.0f, 8.0f};
@@ -790,7 +795,7 @@ static void wob_render(float *L, float *R)
     kk = 1.0f - fm_expf(-dt * P[WO_DRIFT_RATE] * 3.0f);
 
     for (k = 1; k <= w.n; k++) {
-        float b0 = w.base[k] * na + w.bb[k] * nb, a = 0.0f, m = w.m0[k], fk, a0 = w.a[k], da, dph;
+        float b0 = k > wob_room ? 0.0f : w.base[k] * na + w.bb[k] * nb, a = 0.0f, m = w.m0[k], fk, a0 = w.a[k], da, dph;
         uint32_t pa, ia, pb, ib;
         if (dr > 0.0f) {
             w.dph[k] += dt * P[WO_DRIFT_RATE] * w.drate[k];
@@ -826,24 +831,32 @@ static void wob_render(float *L, float *R)
             float pl = w.pl[k], pr = w.pr[k];
             pb = w.pb[k];
             ia = (uint32_t)(dph / det * 4294967296.0f); ib = (uint32_t)(dph * det * 4294967296.0f);
-            for (i = 0; i < CH; i++) {
-                float sa, sb;
-                a0 += da;
-                sa = sin_u(pa) * a0; sb = sin_u(pb) * a0;
-                L[i] += sa * pl + sb * pr; R[i] += sa * pr + sb * pl;
-                pa += ia; pb += ib;
+            {
+                float s1 = sin_u(pa), c1 = sin_u(pa - ia / 2u + 0x40000000u), e1 = 2.0f * sin_u(ia / 2u), s2 = sin_u(pb), c2 = sin_u(pb - ib / 2u + 0x40000000u), e2 = 2.0f * sin_u(ib / 2u);
+                for (i = 0; i < CH; i++) {               /* (WOB_TURN) */
+                    float sa, sb;
+                    a0 += da;
+                    sa = s1 * a0; sb = s2 * a0;
+                    L[i] += sa * pl + sb * pr; R[i] += sa * pr + sb * pl;
+                    c1 -= e1 * s1; s1 += e1 * c1; c2 -= e2 * s2; s2 += e2 * c2;
+                }
             }
+            pa += ia * CH; pb += ib * CH;
             w.pb[k] = pb;
         } else {
             float pl = w.pl[k], pr = w.pr[k];
             ia = (uint32_t)(dph * 4294967296.0f);
-            for (i = 0; i < CH; i++) {
-                float s;
-                a0 += da;
-                s = sin_u(pa) * a0;
-                L[i] += s * pl; R[i] += s * pr;
-                pa += ia;
+            {
+                float s1 = sin_u(pa), c1 = sin_u(pa - ia / 2u + 0x40000000u), e1 = 2.0f * sin_u(ia / 2u);
+                for (i = 0; i < CH; i++) {
+                    float s;
+                    a0 += da;
+                    s = s1 * a0;
+                    L[i] += s * pl; R[i] += s * pr;
+                    c1 -= e1 * s1; s1 += e1 * c1;
+                }
             }
+            pa += ia * CH;
         }
         w.pa[k] = pa;
     }
@@ -1830,7 +1843,7 @@ static void sound_take(int at)           /* a pattern begins and brings its soun
     int i;
     seq_quiet();
     for (i = 0; i < MAXP; i++) setv[i] = nx[at].v[i];
-    room = 8; shed = 0; for (i = 0; i < 8; i++) drop[i] = 0;
+    room = 8; wob_room = WOB_PARTIALS; shed = 0; for (i = 0; i < 8; i++) drop[i] = 0;
     eng = nx[at].eng;
     lf.id = -1; lk.step = -1;
     locks_run(2);
@@ -1882,12 +1895,19 @@ dsp_speed_t dsp_speed;
 #include "speed.h"
 void dsp_took(uint32_t t)
 {
-    if (dsp_speed.on) { dsp_speed.sum += t; dsp_speed.n++; if (t > dsp_speed.most) dsp_speed.most = t; return; }
+    if (dsp_speed.on) {
+        if (dsp_speed.rest) { dsp_speed.rest = 0; return; }
+        dsp_speed.rest = t > BLOCK_TICKS * 9u / 10u;     /* the next one silent: or nothing else on the FM-1 would get a turn, the test's own end included */
+        dsp_speed.sum += t; dsp_speed.n++; if (t > dsp_speed.most) dsp_speed.most = t;
+        return;
+    }
 #if !defined PLAT_HOST && !defined __wasm__
     static uint32_t calm;
+    if (setting) return;                 /* (a preset or a setting being taken in: once, and not the notes' doing) */
     if (t > BLOCK_TICKS * 97u / 100u && dsp_view.voices > 2 && !shed) { room = dsp_view.voices - 1; shed = 1; }      /* too much for this FM-1: a note less from here on */
     calm = t < BLOCK_TICKS * 6u / 10u ? calm + 1u : 0u;
-    if (calm > 860u) { calm = 0u; if (room < 8) room++; }        /* (five easy seconds: one may come back) */
+    if (t > BLOCK_TICKS * 97u / 100u && eng == ENG_WOB && wob_room > 16) wob_room -= 4;
+    if (calm > 860u) { calm = 0u; if (room < 8) room++; if (wob_room < WOB_PARTIALS) wob_room += 4; }        /* (five easy seconds: one may come back) */
 #endif
 }
 void dsp_voice_cap(int cap) { voice_cap = clampi(cap, 1, 8); }
@@ -1970,7 +1990,7 @@ void dsp_render(float *l, float *r, int n)
         for (i = 0; i < MAXP; i++) setv[i] = want[i];
         eng = want_eng;
         brought = 0;
-        if (fresh) { lf.id = -1; room = 8; shed = 0; for (i = 0; i < 8; i++) drop[i] = 0; }
+        if (fresh) { lf.id = -1; room = 8; wob_room = WOB_PARTIALS; shed = 0; for (i = 0; i < 8; i++) drop[i] = 0; }
         locks_run(1 + fresh);
     }
     clock_block();
@@ -1988,6 +2008,8 @@ void dsp_render(float *l, float *r, int n)
         }
     }
     for (i = 0; i < n; i++) l[i] = r[i] = 0.0f;
+    setting = take || due == 2;
+    if (dsp_speed.on && dsp_speed.rest) return;
     if (dsp_speed.kern) { uint32_t t = sp_kernel(dsp_speed.kern - 1) / 24u; if (t < dsp_speed.us) dsp_speed.us = t; return; }
     for (c = 0; c + CH <= n; c += CH) {
         if (!fading) { seq_tick(); arp_tick(); }
