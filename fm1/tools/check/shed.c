@@ -3,7 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
-uint32_t plat_ticks24(void) { return 0u; }
+#include "cores.h"
 static float A[256], B[256], x[256 * 400];
 static double top(int a, int b) { double m = 0; int i; for (i = a; i < b; i++) { double d = fabs((double)x[i] - 4.0 * x[i - 1] + 6.0 * x[i - 2] - 4.0 * x[i - 3] + x[i - 4]); if (d > m) m = d; } return m; }
 int main(void)

@@ -182,7 +182,7 @@ static void pat_clear(pat_t *p)
 #define UNAME 16
 typedef struct { uint8_t eng1; char name[UNAME + 1]; uint8_t rsv[2]; uint16_t v[MAXP]; } user_t;       /* eng1: engine + 1, 0 a free place; v as locks keep theirs */
 typedef struct { uint32_t magic; user_t u[UPER]; } users_t;
-static union { patterns_t s; locks_t l; users_t u; } pats;       /* the patterns, and the user presets, on their way to and from the flash */
+static union { patterns_t s; locks_t l; users_t u; } pats PLAT_SPARE;       /* the patterns, and the user presets, on their way to and from the flash */
 static uint32_t pat_sum(const pat_t *p)
 {
     const uint8_t *b = (const uint8_t *)p;
@@ -344,6 +344,7 @@ void app_init(void)
 {
     int ok, i, n;
     dsp_init();
+    plat_cpu2_set(1);                    /* (now or never; without it the render does it all) */
     n = plat_store_load(OBJ_SETTINGS, &set, sizeof set);
     if (n == (int)offsetof(settings_t, lfo) && set.magic == SET_MAGIC1) {        /* saved by an older version: the sound carries over */
         play_defaults();
@@ -581,9 +582,9 @@ static uint32_t dice(uint32_t n)         /* 0 .. n - 1 */
     r ^= r << 13; r ^= r >> 17; r ^= r << 5;
     return n ? r % n : 0u;
 }
-static pat_t undo;
+static pat_t undo PLAT_SPARE;
 static int undo_of = -1;                 /* the pattern undo holds, -1 none */
-static uint32_t undo_lock[NLOCK];
+static uint32_t undo_lock[NLOCK] PLAT_SPARE;
 static void keep(void)                   /* the pattern as it is, for DICE to the left */
 {
     int i;
@@ -907,8 +908,8 @@ void app_tick_fast(void)
 }
 
 /* ---- a pattern copied */
-static pat_t clip;
-static uint32_t clip_lock[NLOCK];
+static pat_t clip PLAT_SPARE;
+static uint32_t clip_lock[NLOCK] PLAT_SPARE;
 static uint8_t clip_full;
 static void copy_pattern(void)
 {
@@ -1439,7 +1440,9 @@ static void view_speed(void)
         if (sp.lates[i]) { t[0] = 0; cat(t, "LATE "); num(t, sp.lates[i]); cv_text(176, 2 + i * 15, &FONT_XS, t, C_WHITE); }
     }
     if (sp.at <= SPN) cv_text(4, 2 + i * 15, &FONT_XS, "TESTING...", C_GRAY);
-    if (sp.at > SPN + 5) { t[0] = 0; for (i = 0; i < 5; i++) { num(t, sp.us[i]); cat(t, "  "); } cv_text(4, 2 + SPN * 15, &FONT_XS, t, C_WHITE); }
+    if (sp.at > SPN + 5) { t[0] = 0; for (i = 0; i < 5; i++) { num(t, sp.us[i]); cat(t, "  "); }
+        if (plat_cpu2_on()) { cat(t, "2 CORES"); } else { cat(t, "1 CORE "); num(t, plat_cpu2_gave_up()); }     /* (why it is off: plat.h) */
+        cv_text(4, 2 + SPN * 15, &FONT_XS, t, C_WHITE); }
 }
 static void draw_view(uint32_t now)
 {

@@ -2,7 +2,7 @@
  * the settings come back, no note left behind.
  * gcc -O1 -g -fsanitize=address,undefined -DPLAT_HOST -I$FM1_BASE/include play.c ../../app/zip_frames.c -lm */
 #include "../../app/dsp.c"
-uint32_t plat_ticks24(void) { return 0u; }
+#include "cores.h"
 #include <stdio.h>
 #include <math.h>
 static float L[256], R[256];

@@ -11,7 +11,7 @@ const pspec_t FX_SPEC[FX_NP] = {{"TIME", 0.0f, 8.0f, 1.0f, 0, 1, 0, FX_TIMES}, {
     {"DECAY", 0.0f, 100.0f, 1.0f, 0, 0, 1, 0}, {"DAMP", 0.0f, 100.0f, 1.0f, 0, 0, 1, 0}, {"REVERB", 0.0f, 100.0f, 1.0f, 0, 0, 1, 0},
     {"DRIVE", 0.0f, 100.0f, 1.0f, 0, 0, 1, 0}, {"CRUSH", 0.0f, 100.0f, 1.0f, 0, 0, 1, 0}, {"WARBLE", 0.0f, 100.0f, 1.0f, 0, 0, 1, 0}, {"PING", 0.0f, 100.0f, 1.0f, 0, 0, 1, 0}};
 
-uint32_t dsp_lock[NPAT][NLOCK];
+uint32_t dsp_lock[NPAT][NLOCK] PLAT_SPARE;
 volatile uint32_t dsp_lock_edits;
 static float base[MAXP];                 /* the settings as set, or locked; P differs in the one the LFO moves */
 static float setv[MAXP];                 /* as set */

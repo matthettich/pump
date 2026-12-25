@@ -2,7 +2,7 @@
  * before play.h); it runs in the render. The patterns are plain bytes that the main loop edits and saves while they play. */
 #pragma once
 
-pat_t dsp_pat[NPAT];
+pat_t dsp_pat[NPAT] PLAT_SPARE;
 song_t dsp_song;
 volatile int dsp_song_at, dsp_clock_out;
 volatile int dsp_play, dsp_rec, dsp_cur, dsp_patn;

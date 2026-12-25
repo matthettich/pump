@@ -10,6 +10,7 @@
  *   - COIL is built anew: see there */
 #include "dsp.h"
 #include "fastmath.h"
+#include "plat.h"
 #include "orbit_cal.h"
 #include "zip_frames.h"
 
@@ -101,6 +102,30 @@ static struct {
     uint32_t count;
 } vm;
 static void voice_cmd(int kind, int voice, int note, float vel);    /* vel < 0: none, a return to a held note */
+/* The FM-1's second core: each engine's voices in two halves, one a core, each into a buffer of its own. The render hands over
+ * a half, does the other, and waits. No second core (or it gave up): both here. half: the voices each takes, a bit each */
+static float hl[2][CH], hr[2][CH];
+static uint32_t half[2];
+static void (*volatile half_fn)(int h);
+static void half_job(uint32_t arg) { (void)arg; half_fn(1); }
+static void both(void (*fn)(int h))
+{
+    int on2, h, i;
+    for (h = 0; h < 2; h++) for (i = 0; i < CH; i++) hl[h][i] = hr[h][i] = 0.0f;
+    half_fn = fn;
+    BARRIER();
+    on2 = half[1] && plat_cpu2_on() && plat_cpu2_run(half_job, 0);
+    fn(0);
+    if (half[1] && (!on2 || plat_cpu2_wait() != 0)) fn(1);
+    BARRIER();
+}
+static void halves(uint32_t voices)      /* turn about */
+{
+    int i, h = 0;
+    half[0] = half[1] = 0u;
+    for (i = 0; i < 32; i++) if (voices >> i & 1u) { half[h] |= 1u << i; h ^= 1; }
+}
+static void halves_add(float *L, float *R) { int i; for (i = 0; i < CH; i++) { L[i] += hl[0][i] + hl[1][i]; R[i] += hr[0][i] + hr[1][i]; } }
 static void vm_setup(int n, int mode)
 {
     int i;
@@ -336,15 +361,15 @@ static inline float lad_run(lad_t *l, float in, float inv)
     for (i = 0; i < 4; i++) { d = (y - l->s[i]) * G; y = d + l->s[i]; l->s[i] = y + d; }
     return y;
 }
-static void orbit_render(float *L, float *R)
+static void orbit_half(int hh)
 {
-    int vi, i, k, act = 0;
+    float *L = hl[hh], *R = hr[hh];
+    int vi, i, k;
     float gk = P[OR_GLIDE] > 0.0f ? 1.0f - fm_expf(-(float)CH / SR * 3000.0f / P[OR_GLIDE]) : 1.0f;
     for (vi = 0; vi < ORBIT_VOICES; vi++) {
         ov_t *v = &ov[vi];
         float G4, comp, invl;
-        if (!v->active) continue;
-        act++;
+        if (!(half[hh] >> vi & 1u)) continue;
         v->pitch += (v->target - v->pitch) * gk;
         rk_lorenz(&v->drift, 28.0f, 0.78f * P[OR_DRIFT_RATE] * (float)CH / SR);
         orbit_tune(v);
@@ -408,6 +433,15 @@ static void orbit_render(float *L, float *R)
             if (v->amp.st == A_IDLE) { v->active = 0; vm.v[vi].active = 0; break; }
         }
     }
+}
+static void orbit_render(float *L, float *R)
+{
+    int i, act = 0;
+    uint32_t m = 0u;
+    for (i = 0; i < ORBIT_VOICES; i++) if (ov[i].active) { m |= 1u << i; act++; }
+    halves(m);
+    both(orbit_half);
+    halves_add(L, R);
     dsp_view.voices = act;
 }
 
@@ -578,23 +612,20 @@ static int modal_excite(mv_t *v, float *d, int *at, float *amt, int *np)
         return 2;
     }
 }
-static void modal_render(float *L, float *R)
+static struct { float gk, bus[2][4][CH]; int bent; uint32_t tick; } mj;
+static void modal_half(int hh)
 {
-    static uint32_t tick;
-    float d[CH], amt[CH + 1], bus[4][CH], gk = P[MO_GLIDE] > 0.0f ? 1.0f - fm_expf(-(float)CH / SR * 3000.0f / P[MO_GLIDE]) : 1.0f;
-    static float bend_was, lfo_was;
-    int at[CH + 1], vi, m, i, act = 0, bent = vm.bend != bend_was || vm.lfo != lfo_was;
-    bend_was = vm.bend; lfo_was = vm.lfo;
-    m_vib += P[MO_VIB_RATE] * (float)CH / SR;
-    if (m_vib >= 1.0f) m_vib -= 1.0f;
-    tick++;
+    float d[CH], amt[CH + 1], (*bus)[CH] = mj.bus[hh], *L = hl[hh], *R = hr[hh];
+    const float gk = mj.gk;
+    const int bent = mj.bent;
+    const uint32_t tick = mj.tick;
+    int at[CH + 1], vi, m, i;
     for (i = 0; i < CH; i++) bus[0][i] = bus[1][i] = bus[2][i] = bus[3][i] = 0.0f;     /* 0 the middle, 2 left, 3 right */
     for (vi = 0; vi < MODAL_VOICES; vi++) {
         mv_t *v = &mv[vi];
         float en = 0.0f;
         int on, np = 0;
-        if (!v->active) continue;
-        act++;
+        if (!(half[hh] >> vi & 1u)) continue;
         if (fm_fabsf(v->target - v->pitch) > 0.001f) { v->pitch += (v->target - v->pitch) * gk; if (!v->stale) v->stale = 1; }
         if ((bent || (P[MO_VIBRATO] > 0.0f && ((tick + (uint32_t)vi) & 3u) == 0u)) && !v->stale) v->stale = 1;    /* a bend: all at once; vibrato: every 4th chunk, voices in turn */
         if (v->stale) modal_tune(v);
@@ -646,10 +677,27 @@ static void modal_render(float *L, float *R)
         }
         if (!v->gate && !on && en < 1e-12f && v->ext > 0.05f) { v->active = 0; vm.v[vi].active = 0; }
     }
+}
+static void modal_render(float *L, float *R)
+{
+    static uint32_t tick;
+    float gk = P[MO_GLIDE] > 0.0f ? 1.0f - fm_expf(-(float)CH / SR * 3000.0f / P[MO_GLIDE]) : 1.0f;
+    static float bend_was, lfo_was;
+    int vi, m, i, act = 0, bent = vm.bend != bend_was || vm.lfo != lfo_was;
+    bend_was = vm.bend; lfo_was = vm.lfo;
+    m_vib += P[MO_VIB_RATE] * (float)CH / SR;
+    if (m_vib >= 1.0f) m_vib -= 1.0f;
+    tick++;
+    { uint32_t mm = 0u; for (vi = 0; vi < MODAL_VOICES; vi++) if (mv[vi].active) { mm |= 1u << vi; act++; } halves(mm); }
+    mj.gk = gk; mj.bent = bent; mj.tick = tick;
+    both(modal_half);
+    halves_add(L, R);
+    if (!half[1]) for (i = 0; i < CH; i++) mj.bus[1][0][i] = mj.bus[1][2][i] = mj.bus[1][3][i] = 0.0f;
     if (act)
         for (i = 0; i < CH; i++) {
-            L[i] += bus[0][i] * 0.70710678f + bus[2][i] * m_pl[2] + bus[3][i] * m_pr[2];
-            R[i] += bus[0][i] * 0.70710678f + bus[2][i] * m_pr[2] + bus[3][i] * m_pl[2];
+            float c = (mj.bus[0][0][i] + mj.bus[1][0][i]) * 0.70710678f, a = mj.bus[0][2][i] + mj.bus[1][2][i], e = mj.bus[0][3][i] + mj.bus[1][3][i];
+            L[i] += c + a * m_pl[2] + e * m_pr[2];
+            R[i] += c + a * m_pr[2] + e * m_pl[2];
         }
     if ((tick & 7u) == 0u) {
         mv_t *v = &mv[clampi(newest, 0, MODAL_VOICES - 1)];
@@ -672,6 +720,7 @@ static struct {
     int note, sounding, go, glidefrom, n;
     adsr_t env; env_t e;
     rng_t rng;
+    rng_t r2[2];                         /* DRIFT's, one a core */
 } w;
 static volatile float bpm = 120.0f;
 
@@ -753,53 +802,19 @@ static void wob_cmd(int kind, int vi, int note, float vel)
 }
 /* WOB_TURN: a partial within a chunk is a point going round, c a half step behind: c -= e s, s += e c with e = 2 sin(step / 2)
  * stays on the circle, for two products a sample where the table took a dozen operations. Each chunk starts from the table */
-static void wob_render(float *L, float *R)
+static struct { float f, dr, kk, rfc, iq2, form, F1, F2, comb, chz, na, nb, gain, det; int mode; } wj;
+static void wob_half(int hh)
 {
-    static const float Q[18] = {0.0625f, 0.0833333f, 0.125f, 0.1875f, 0.1666667f, 0.25f, 0.375f, 0.3333333f, 0.5f, 0.75f, 0.6666667f, 1.0f, 1.5f, 1.3333333f, 2.0f, 3.0f, 4.0f, 8.0f};
-    static const float VOW[5][2] = {{730.0f, 1090.0f}, {530.0f, 1840.0f}, {270.0f, 2290.0f}, {570.0f, 840.0f}, {300.0f, 870.0f}};
-    const float dt = (float)CH / SR, nyq = SR * 0.5f;
-    float u, depth, wd = 1.0f, semis, lt, f, fc, vow, form = P[WO_FORMANT] * 0.01f, comb = P[WO_COMB] * 0.01f, chz, mo, na, nb, gain, dr = P[WO_DRIFT] * 0.01f;
-    float q, iq2, rfc, F1 = 0.0f, F2 = 0.0f, det = P[WO_DETUNE] > 0.5f ? fm_exp2f(P[WO_DETUNE] * (1.0f / 2400.0f)) : 0.0f, kk;
-    int k, i, mode = (int)P[WO_FILTER_MODE];
-    w.lph += P[WO_WOB_SYNC] >= 0.5f ? dt * bpm / 60.0f / Q[clampi((int)P[WO_WOB_DIV], 0, 17)] : dt * P[WO_WOB_RATE];
-    if (w.lph >= 1.0f) { w.lph -= fm_floorf(w.lph); w.sh = 0.5f + 0.5f * rng_bi(&w.rng); }
-    w.lsm += (wob_shape(w.lph) - w.lsm) * (P[WO_WOB_SMOOTH] > 0.1f ? 1.0f - fm_expf(-dt / (P[WO_WOB_SMOOTH] * 0.0004f)) : 1.0f);
-    w.wt += dt * 1000.0f;
-    if (P[WO_WOB_DELAY] > 0.5f || P[WO_WOB_FADE] > 0.5f) wd = clampf((w.wt - P[WO_WOB_DELAY]) / fm_maxf(0.5f, P[WO_WOB_FADE]), 0.0f, 1.0f);
-    depth = clampf((P[WO_WOB_DEPTH] + vm.wheel * P[WO_WHEEL]) * 0.01f, 0.0f, 1.0f) * wd;
-    u = w.lsm * depth;
-    dsp_view.wob = u;
-    dsp_view.voices = w.sounding;
-    if (!w.sounding) { for (k = 1; k <= WN; k++) dsp_view.plev[k] = 0.0f; return; }
-
-    semis = (float)w.note + P[WO_OCTAVE] * 12.0f + P[WO_TUNE] + vm.bend * 2.0f + vm.lfo + P[WO_WOB_PITCH] * u;
-    lt = (semis - 69.0f) * (1.0f / 12.0f);               /* octaves from A 440 */
-    if (w.go) { w.go = 0; if (!w.glidefrom) w.lf = lt; }
-    if (w.glidefrom) { w.lf += (lt - w.lf) * (1.0f - fm_expf(-dt * 3000.0f / P[WO_GLIDE])); if (fm_fabsf(w.lf - lt) < 1e-4f) w.glidefrom = 0; }
-    else w.lf = lt;                                      /* (bend and the wobble move a held note) */
-    f = 440.0f * fm_exp2f(w.lf);
-    w.inc = f * (1.0f / SR);
-    w.fe *= fm_expf(-dt * 4600.0f / fm_maxf(1.0f, P[WO_FILTER_DECAY]));
-    fc = clampf(P[WO_CUTOFF] * fm_exp2f(P[WO_FILTER_ENV] * w.fe + P[WO_WOB_CUT] * u + P[WO_KEY_TRACK] * 0.01f * fm_log2f(f * (1.0f / 65.406f))), 20.0f, nyq * 0.98f);
-    vow = clampf((P[WO_VOWEL] + P[WO_WOB_VOWEL] * u) * 0.01f, 0.0f, 1.0f) * 4.0f;
-    if (form > 0.0f) {
-        int vi = clampi((int)vow, 0, 3);
-        float vt = vow - (float)vi;
-        F1 = fm_log2f(VOW[vi][0] + (VOW[vi + 1][0] - VOW[vi][0]) * vt); F2 = fm_log2f(VOW[vi][1] + (VOW[vi + 1][1] - VOW[vi][1]) * vt);
-    }
-    chz = 1.0f / (60.0f * fm_exp2f(clampf((P[WO_COMB_FREQ] + P[WO_WOB_COMB] * u) * 0.01f, 0.0f, 1.0f) * 6.0f));
-    mo = clampf((P[WO_MORPH] + P[WO_WOB_MORPH] * u) * 0.01f, 0.0f, 1.0f);
-    na = (1.0f - mo) * w.na; nb = mo * w.nb;
-    gain = 1.0f - P[WO_WOB_AMP] * 0.01f * depth * (1.0f - w.lsm);
-    q = 0.6f + P[WO_RES] * P[WO_RES] * 0.0011f; iq2 = 1.0f / (q * q); rfc = 1.0f / fc;
-    kk = 1.0f - fm_expf(-dt * P[WO_DRIFT_RATE] * 3.0f);
-
-    for (k = 1; k <= w.n; k++) {
+    const float dt = (float)CH / SR, nyq = SR * 0.5f, f = wj.f, dr = wj.dr, kk = wj.kk, rfc = wj.rfc, iq2 = wj.iq2, form = wj.form, F1 = wj.F1, F2 = wj.F2, comb = wj.comb, chz = wj.chz, na = wj.na, nb = wj.nb, gain = wj.gain, det = wj.det;
+    const int mode = wj.mode;
+    float *L = hl[hh], *R = hr[hh];
+    int k, i;
+    for (k = 1 + hh; k <= w.n; k += 2) {
         float b0 = k > wob_room ? 0.0f : w.base[k] * na + w.bb[k] * nb, a = 0.0f, m = w.m0[k], fk, a0 = w.a[k], da, dph;
         uint32_t pa, ia, pb, ib;
         if (dr > 0.0f) {
             w.dph[k] += dt * P[WO_DRIFT_RATE] * w.drate[k];
-            if (w.dph[k] >= 1.0f) { w.dph[k] -= fm_floorf(w.dph[k]); w.dt[k] = rng_bi(&w.rng); w.da[k] = rng_bi(&w.rng); }
+            if (w.dph[k] >= 1.0f) { w.dph[k] -= fm_floorf(w.dph[k]); w.dt[k] = rng_bi(&w.r2[hh]); w.da[k] = rng_bi(&w.r2[hh]); }
             w.dcur[k] += (w.dt[k] - w.dcur[k]) * kk; w.damp[k] += (w.da[k] - w.damp[k]) * kk;
             m *= 1.0f + dr * 25.0f * 0.000577790f * w.dcur[k] * fm_minf(1.0f, (float)(k - 1) * 0.5f + 0.2f);   /* cents, near enough */
         }
@@ -860,6 +875,52 @@ static void wob_render(float *L, float *R)
         }
         w.pa[k] = pa;
     }
+}
+static void wob_render(float *L, float *R)
+{
+    static const float Q[18] = {0.0625f, 0.0833333f, 0.125f, 0.1875f, 0.1666667f, 0.25f, 0.375f, 0.3333333f, 0.5f, 0.75f, 0.6666667f, 1.0f, 1.5f, 1.3333333f, 2.0f, 3.0f, 4.0f, 8.0f};
+    static const float VOW[5][2] = {{730.0f, 1090.0f}, {530.0f, 1840.0f}, {270.0f, 2290.0f}, {570.0f, 840.0f}, {300.0f, 870.0f}};
+    const float dt = (float)CH / SR, nyq = SR * 0.5f;
+    float u, depth, wd = 1.0f, semis, lt, f, fc, vow, form = P[WO_FORMANT] * 0.01f, comb = P[WO_COMB] * 0.01f, chz, mo, na, nb, gain, dr = P[WO_DRIFT] * 0.01f;
+    float q, iq2, rfc, F1 = 0.0f, F2 = 0.0f, det = P[WO_DETUNE] > 0.5f ? fm_exp2f(P[WO_DETUNE] * (1.0f / 2400.0f)) : 0.0f, kk;
+    int k, i, mode = (int)P[WO_FILTER_MODE];
+    w.lph += P[WO_WOB_SYNC] >= 0.5f ? dt * bpm / 60.0f / Q[clampi((int)P[WO_WOB_DIV], 0, 17)] : dt * P[WO_WOB_RATE];
+    if (w.lph >= 1.0f) { w.lph -= fm_floorf(w.lph); w.sh = 0.5f + 0.5f * rng_bi(&w.rng); }
+    w.lsm += (wob_shape(w.lph) - w.lsm) * (P[WO_WOB_SMOOTH] > 0.1f ? 1.0f - fm_expf(-dt / (P[WO_WOB_SMOOTH] * 0.0004f)) : 1.0f);
+    w.wt += dt * 1000.0f;
+    if (P[WO_WOB_DELAY] > 0.5f || P[WO_WOB_FADE] > 0.5f) wd = clampf((w.wt - P[WO_WOB_DELAY]) / fm_maxf(0.5f, P[WO_WOB_FADE]), 0.0f, 1.0f);
+    depth = clampf((P[WO_WOB_DEPTH] + vm.wheel * P[WO_WHEEL]) * 0.01f, 0.0f, 1.0f) * wd;
+    u = w.lsm * depth;
+    dsp_view.wob = u;
+    dsp_view.voices = w.sounding;
+    if (!w.sounding) { for (k = 1; k <= WN; k++) dsp_view.plev[k] = 0.0f; return; }
+
+    semis = (float)w.note + P[WO_OCTAVE] * 12.0f + P[WO_TUNE] + vm.bend * 2.0f + vm.lfo + P[WO_WOB_PITCH] * u;
+    lt = (semis - 69.0f) * (1.0f / 12.0f);               /* octaves from A 440 */
+    if (w.go) { w.go = 0; if (!w.glidefrom) w.lf = lt; }
+    if (w.glidefrom) { w.lf += (lt - w.lf) * (1.0f - fm_expf(-dt * 3000.0f / P[WO_GLIDE])); if (fm_fabsf(w.lf - lt) < 1e-4f) w.glidefrom = 0; }
+    else w.lf = lt;                                      /* (bend and the wobble move a held note) */
+    f = 440.0f * fm_exp2f(w.lf);
+    w.inc = f * (1.0f / SR);
+    w.fe *= fm_expf(-dt * 4600.0f / fm_maxf(1.0f, P[WO_FILTER_DECAY]));
+    fc = clampf(P[WO_CUTOFF] * fm_exp2f(P[WO_FILTER_ENV] * w.fe + P[WO_WOB_CUT] * u + P[WO_KEY_TRACK] * 0.01f * fm_log2f(f * (1.0f / 65.406f))), 20.0f, nyq * 0.98f);
+    vow = clampf((P[WO_VOWEL] + P[WO_WOB_VOWEL] * u) * 0.01f, 0.0f, 1.0f) * 4.0f;
+    if (form > 0.0f) {
+        int vi = clampi((int)vow, 0, 3);
+        float vt = vow - (float)vi;
+        F1 = fm_log2f(VOW[vi][0] + (VOW[vi + 1][0] - VOW[vi][0]) * vt); F2 = fm_log2f(VOW[vi][1] + (VOW[vi + 1][1] - VOW[vi][1]) * vt);
+    }
+    chz = 1.0f / (60.0f * fm_exp2f(clampf((P[WO_COMB_FREQ] + P[WO_WOB_COMB] * u) * 0.01f, 0.0f, 1.0f) * 6.0f));
+    mo = clampf((P[WO_MORPH] + P[WO_WOB_MORPH] * u) * 0.01f, 0.0f, 1.0f);
+    na = (1.0f - mo) * w.na; nb = mo * w.nb;
+    gain = 1.0f - P[WO_WOB_AMP] * 0.01f * depth * (1.0f - w.lsm);
+    q = 0.6f + P[WO_RES] * P[WO_RES] * 0.0011f; iq2 = 1.0f / (q * q); rfc = 1.0f / fc;
+    kk = 1.0f - fm_expf(-dt * P[WO_DRIFT_RATE] * 3.0f);
+
+    wj.f = f; wj.dr = dr; wj.kk = kk; wj.rfc = rfc; wj.iq2 = iq2; wj.form = form; wj.F1 = F1; wj.F2 = F2; wj.comb = comb; wj.chz = chz; wj.na = na; wj.nb = nb; wj.gain = gain; wj.det = det; wj.mode = mode;
+    half[0] = 1u; half[1] = w.n > 1;
+    both(wob_half);
+    halves_add(L, R);
     if (P[WO_SUB] > 0.0f) {
         float sa = P[WO_SUB] * 0.0045f, d = w.inc * (P[WO_SUB_OCT] >= 0.5f ? 0.25f : 0.5f);
         uint32_t is = (uint32_t)((d - fm_floorf(d)) * 4294967040.0f);
@@ -896,14 +957,16 @@ static struct { int stage, vi, idx, G, k, i, fl, len, edge, rot, st; const unsig
 
 #define ZN 4096
 /* x <- the sum over k of X[k] e^{+2 pi i k t / ZN}, in place, one radix-4 pass a call (len 4096, 1024 .. 4), t in bit-reversed order */
-static void zip_fft(int len)
+static struct { int a, b; float peak[2]; rng_t r[2]; } zp;      /* what the two halves of a slice take from and to, and find */
+static void zip_fft(int len, int hh)       /* hh: which half of it */
 {
     int j, s, q = len >> 2;
     uint32_t st = 0xFFFFFFFFu / (uint32_t)len + 1u;
-    for (j = 0; j < q; j++) {
+    int from = q > 1 ? (hh ? q >> 1 : 0) : 0, to = q > 1 ? (hh ? q : q >> 1) : 1, begin = q > 1 ? 0 : hh * (ZN / 2), end = q > 1 ? ZN : (hh + 1) * (ZN / 2);
+    for (j = from; j < to; j++) {
         uint32_t p = st * (uint32_t)j;
         float c1 = sin_u(p + 0x40000000u), s1 = sin_u(p), c2 = c1 * c1 - s1 * s1, s2 = 2.0f * c1 * s1, c3 = c1 * c2 - s1 * s2, s3 = c1 * s2 + s1 * c2;
-        for (s = j; s < ZN; s += len) {
+        for (s = begin + j; s < end; s += len) {
             float *r = zre + s, *i = zim + s;
             float ar = r[0] + r[2 * q], ai = i[0] + i[2 * q], br = r[q] + r[3 * q], bi = i[q] + i[3 * q];
             float cr = r[0] - r[2 * q], ci = i[0] - i[2 * q], dr = i[3 * q] - i[q], di = r[q] - r[3 * q];    /* d: i (b - d) */
@@ -952,6 +1015,9 @@ static void zip_grab(zv_t *v, int vi, int reseed)
     float semis = zip_semis(), trk = zc.mode == 2 ? 1.0f : P[ZI_TRACK] * 0.01f, rate, shift, ph = P[ZI_PHASE] * 0.01f, q = 1.0f - ph;
     if (reseed) { rng_bi(&zc.rng); v->seed = zc.rng.s; }
     zj.r.s = v->seed;
+    zp.r[0].s = v->seed ^ 0x5bd1e995u; zp.r[1].s = v->seed * 1664525u + 1013904223u;
+    if (!zp.r[0].s) zp.r[0].s = 1u;
+    if (!zp.r[1].s) zp.r[1].s = 1u;
     zj.vi = vi; zj.idx = v->has ? v->ci ^ 1 : v->ci; zj.gen = zc.gen;
     zj.len = zc.len; zj.edge = zc.edge; zj.rot = zc.rot; zj.st = (int)P[ZI_LOOP_START];
     zj.G = clampi((int)P[ZI_GRAINS] + (int)(P[ZI_BLUR] * 0.04f + 0.5f), 1, 4);      /* (each stored moment is an average already) */
@@ -1006,27 +1072,22 @@ static void zip_swap(void)
         dsp_view.zgrab++;
     }
 }
-/* one slice of the work, each about the same (a twentieth of a block or so) */
-static void zip_job(void)
+/* one slice of the work, each about the same, both cores at it: zip_part does a half, zip_job hands them out and moves on */
+static void zip_part(int hh)
 {
-    int n;
-    if (zj.stage == 1) {                                   /* the spectrum, 256 bins a slice */
-        for (n = 0; n < 256 && zj.k < ZN / 2; n++, zj.k++) {
-            int k = zj.k, i, g;
+    int k, n, i, g, mid = (zp.a + zp.b) >> 1, from = hh ? mid : zp.a, to = hh ? zp.b : mid;
+    if (zj.stage == 1) {                                   /* the spectrum */
+        for (k = from; k < to; k++) {
             float at = (float)k * zj.step, p0 = 0.0f, p1 = 0.0f, pw, m, a, b, c, d;
             uint32_t pl, pr, r2;
             i = (int)at;
-            if (i >= ZIP_BINS - 1 || (float)k > zj.cut) {
-                for (; k < ZN / 2; k++) zre[k] = zim[k] = zre[ZN - k] = zim[ZN - k] = 0.0f;
-                zj.k = ZN / 2;
-                break;
-            }
+            if (i >= ZIP_BINS - 1 || (float)k > zj.cut) { zre[k] = zim[k] = zre[ZN - k] = zim[ZN - k] = 0.0f; continue; }
             for (g = 0; g < zj.G; g++) { p0 += zpow[zj.fr[g][i]]; p1 += zpow[zj.fr[g][i + 1]]; }
             pw = p0 + (p1 - p0) * (at - (float)i);
             if (pw < 1e-9f) { zre[k] = zim[k] = zre[ZN - k] = zim[ZN - k] = 0.0f; continue; }
             m = pw * fm_rsqrtf(pw) * zshape[k];
-            rng_bi(&zj.r); pl = zj.r.s;
-            rng_bi(&zj.r); r2 = zj.r.s;
+            rng_bi(&zp.r[hh]); pl = zp.r[hh].s;
+            rng_bi(&zp.r[hh]); r2 = zp.r[hh].s;
             m *= 1.0f + zj.sh * ((float)(r2 & 0xFFFFu) - 32768.0f);
             pr = pl + ((uint32_t)(int32_t)((float)((int32_t)r2 >> 16) * zj.wd) << 16);
             pl >>= 21; pr >>= 21;                          /* (phases of noise: the table's own steps will do) */
@@ -1035,30 +1096,24 @@ static void zip_job(void)
             zre[k] = a - d; zim[k] = b + c;                /* the left channel in the real part, the right in the imaginary */
             zre[ZN - k] = a + d; zim[ZN - k] = c - b;
         }
-        if (zj.k >= ZN / 2) zj.stage = 2;
-    } else if (zj.stage == 2) {                            /* the transform, a pass a slice */
-        zip_fft(zj.fl);
-        zj.fl >>= 2;
-        if (zj.fl < 4) zj.stage = 3;
-    } else if (zj.stage == 3) {                            /* into order */
-        for (n = 0; n < 2048; n++, zj.i++) {
-            uint32_t a = (uint32_t)zj.i, b = bitrev(a, 12);
+    } else if (zj.stage == 2) zip_fft(zj.fl, hh);          /* the transform, a pass a slice */
+    else if (zj.stage == 3) {                              /* into order */
+        for (n = from; n < to; n++) {
+            uint32_t a = (uint32_t)n, b = bitrev(a, 12);
             if (a < b) { float t = zre[a]; zre[a] = zre[b]; zre[b] = t; t = zim[a]; zim[a] = zim[b]; zim[b] = t; }
         }
-        if (zj.i >= ZN) { zj.i = 0; zj.stage = 4; }
     } else if (zj.stage == 4) {                            /* its size, near enough: the 16 bits keep 9 dB over it */
-        for (n = 0; n < zj.len; n += 7) {
+        float p = 1e-9f;
+        for (n = hh * 7; n < zj.len; n += 14) {
             float a, b;
             zip_at(zj.st + n, &a, &b);
-            zj.peak = fm_maxf(zj.peak, fm_maxf(fm_fabsf(a), fm_fabsf(b)));
+            p = fm_maxf(p, fm_maxf(fm_fabsf(a), fm_fabsf(b)));
         }
-        zv[zj.vi].lp[zj.idx].g = zj.peak * 2.8f / 32000.0f;
-        zj.stage = 5;
+        zp.peak[hh] = p;
     } else {                                               /* the loop's samples */
         int16_t *bl = zbuf[zj.vi][zj.idx][0], *br = zbuf[zj.vi][zj.idx][1];
         float q15 = 1.0f / zv[zj.vi].lp[zj.idx].g;
-        for (n = zj.i < zj.edge ? 160 : 384; n > 0 && zj.i < zj.len; n--, zj.i++) {
-            int i = zj.i;
+        for (i = from; i < to; i++) {
             float a, b;
             zip_at(zj.st + i, &a, &b);
             if (i < zj.edge) {                             /* EDGE: into the seam, what came after the end */
@@ -1069,6 +1124,35 @@ static void zip_job(void)
             bl[i] = (int16_t)clampf(a * q15, -32700.0f, 32700.0f);
             br[i >= zj.rot ? i - zj.rot : i + zj.len - zj.rot] = (int16_t)clampf(b * q15, -32700.0f, 32700.0f);
         }
+    }
+}
+static void zip_job(void)
+{
+    half[0] = half[1] = 1u;
+    if (zj.stage == 1) {
+        int top = clampi((int)fm_minf(zj.cut + 1.0f, (float)(ZIP_BINS - 1) / zj.step + 1.0f), 1, ZN / 2);       /* nothing from here on */
+        zp.a = zj.k; zp.b = zj.k < top && zj.k + 256 < ZN / 2 ? zj.k + 256 : ZN / 2;
+        both(zip_part);
+        zj.k = zp.b;
+        if (zj.k >= ZN / 2) zj.stage = 2;
+    } else if (zj.stage == 2) {
+        both(zip_part);
+        zj.fl >>= 2;
+        if (zj.fl < 4) zj.stage = 3;
+    } else if (zj.stage == 3) {
+        zp.a = zj.i; zp.b = zj.i + 2048;
+        both(zip_part);
+        zj.i = zp.b;
+        if (zj.i >= ZN) { zj.i = 0; zj.stage = 4; }
+    } else if (zj.stage == 4) {
+        both(zip_part);
+        zv[zj.vi].lp[zj.idx].g = fm_maxf(zp.peak[0], zp.peak[1]) * 2.8f / 32000.0f;
+        zj.stage = 5;
+    } else {
+        int n = zj.i < zj.edge ? 160 : 384;
+        zp.a = zj.i; zp.b = zj.i + n < zj.len ? zj.i + n : zj.len;
+        both(zip_part);
+        zj.i = zp.b;
         if (zj.i >= zj.len) { zj.stage = 0; zip_swap(); }
     }
 }
@@ -1168,35 +1252,18 @@ static uint32_t zip_play(zl_t *lp, const int16_t (*b)[ZIP_LOOP], float rate, flo
     lp->pos = pos;
     return w;
 }
-static void zip_render(float *L, float *R)
+static struct { float gk, grit; int filt; } zh;
+static void zip_half(int hh)
 {
-    static const float Q[18] = {0.0625f, 0.0833333f, 0.125f, 0.1875f, 0.1666667f, 0.25f, 0.375f, 0.3333333f, 0.5f, 0.75f, 0.6666667f, 1.0f, 1.5f, 1.3333333f, 2.0f, 3.0f, 4.0f, 8.0f};
-    int t, i, j, act = 0, rm = (int)P[ZI_REFRESH], filt = P[ZI_CUTOFF] < 19900.0f || P[ZI_ENV_AMT] != 0.0f || P[ZI_RESO] > 0.0f;
-    float every = rm == 1 ? P[ZI_REFRESH_HOPS] * 1024.0f : Q[clampi((int)P[ZI_REFRESH_NOTE], 0, 17)] * 60.0f / bpm * SR, grit = P[ZI_GRIT] * 0.01f;
-    float gk = P[ZI_GLIDE] > 0.0f ? 1.0f - fm_expf(-(float)CH / SR * 3000.0f / P[ZI_GLIDE]) : 1.0f, l[CH], r[CH];
-    for (t = 0; t < ZIP_VOICES; t++) act += zv[t].active;
-    if (!zj.stage) {                                       /* the next loop to make: a new note's first, then whoever waited longest */
-        zv_t *best = 0;
-        for (t = 0; t < ZIP_VOICES; t++) {
-            zv_t *v = &zv[t];
-            if (!v->active || v->pend) continue;
-            if (v->has && rm && (float)v->since >= every) v->want = 1;
-            if (v->has && v->gen != zc.gen && v->since >= 1024u && !v->want) v->want = 2;
-            if (!v->want || (v->has && v->xf < 1.0f)) continue;
-            if (!best || (!v->has && best->has) || (v->has == best->has && v->since > best->since)) best = v;
-        }
-        if (best) zip_grab(best, (int)(best - zv), best->want == 1 || rm);
-    }
-    if (zj.stage && !zv[zj.vi].active) zj.stage = 0;
-    for (i = filt ? (act < 3 ? 2 : 1) : (act < 4 ? 3 : 2); i > 0 && zj.stage; i--)     /* slices a chunk: what the voices leave time for */
-        zip_job();
-    act = 0;
+    const float gk = zh.gk, grit = zh.grit;
+    const int filt = zh.filt;
+    float l[CH], r[CH], *L = hl[hh], *R = hr[hh];
+    int t, i;
     for (t = 0; t < ZIP_VOICES; t++) {
         zv_t *v = &zv[t];
         uint32_t wrapped;
         float g0 = 1.0f, g1 = 1.0f;
-        if (!v->active) continue;
-        act++;
+        if (!(half[hh] >> t & 1u)) continue;
         v->pitch += (v->target - v->pitch) * gk;
         zip_tune(v);
         if (!v->has) { v->since += CH; continue; }
@@ -1245,8 +1312,44 @@ static void zip_render(float *L, float *R)
             L[i] += l[i] * a; R[i] += r[i] * a;
         }
         v->since += CH;
-        if (v->pend) { if (--v->fade <= 0) { j = v->pendoff; zip_start(v, v->pendnote, v->pendvel); if (j) env_gate(&v->amp, 0); } }
+        if (v->pend) v->fade--;
         else if (v->amp.st == A_IDLE || g1 <= 0.0f) { v->active = 0; vm.v[t].active = 0; }
+    }
+}
+static void zip_render(float *L, float *R)
+{
+    static const float Q[18] = {0.0625f, 0.0833333f, 0.125f, 0.1875f, 0.1666667f, 0.25f, 0.375f, 0.3333333f, 0.5f, 0.75f, 0.6666667f, 1.0f, 1.5f, 1.3333333f, 2.0f, 3.0f, 4.0f, 8.0f};
+    int t, i, j, act = 0, rm = (int)P[ZI_REFRESH], filt = P[ZI_CUTOFF] < 19900.0f || P[ZI_ENV_AMT] != 0.0f || P[ZI_RESO] > 0.0f;
+    float every = rm == 1 ? P[ZI_REFRESH_HOPS] * 1024.0f : Q[clampi((int)P[ZI_REFRESH_NOTE], 0, 17)] * 60.0f / bpm * SR, grit = P[ZI_GRIT] * 0.01f;
+    float gk = P[ZI_GLIDE] > 0.0f ? 1.0f - fm_expf(-(float)CH / SR * 3000.0f / P[ZI_GLIDE]) : 1.0f;
+    for (t = 0; t < ZIP_VOICES; t++) act += zv[t].active;
+    if (!zj.stage) {                                       /* the next loop to make: a new note's first, then whoever waited longest */
+        zv_t *best = 0;
+        for (t = 0; t < ZIP_VOICES; t++) {
+            zv_t *v = &zv[t];
+            if (!v->active || v->pend) continue;
+            if (v->has && rm && (float)v->since >= every) v->want = 1;
+            if (v->has && v->gen != zc.gen && v->since >= 1024u && !v->want) v->want = 2;
+            if (!v->want || (v->has && v->xf < 1.0f)) continue;
+            if (!best || (!v->has && best->has) || (v->has == best->has && v->since > best->since)) best = v;
+        }
+        if (best) zip_grab(best, (int)(best - zv), best->want == 1 || rm);
+    }
+    if (zj.stage && !zv[zj.vi].active) zj.stage = 0;
+    act = 0;
+    for (t = 0; t < ZIP_VOICES; t++) act += zv[t].active;
+    for (i = act < 3 ? 3 : 2; i > 0 && zj.stage; i--) zip_job();         /* slices a chunk: what the voices leave time for */
+    {
+        uint32_t m = 0u;
+        for (t = 0; t < ZIP_VOICES; t++) if (zv[t].active) m |= 1u << t;
+        halves(m);
+        zh.gk = gk; zh.grit = grit; zh.filt = filt;
+        both(zip_half);
+        halves_add(L, R);
+    }
+    for (t = 0; t < ZIP_VOICES; t++) {   /* (these touch what both halves read) */
+        zv_t *v = &zv[t];
+        if (v->active && v->pend && v->fade <= 0) { j = v->pendoff; zip_start(v, v->pendnote, v->pendvel); if (j) env_gate(&v->amp, 0); }
     }
     dsp_view.voices = act;
 }
@@ -1594,13 +1697,18 @@ static int coil_read(float d, int D, float *c)
     }
     return di;
 }
-static void coil_voice(int vi, float *restrict L, float *restrict R)
+static float cbx[2][2][CH / 2];         /* the second half's part of cbus */
+static rng_t cr2[2] = {{0xC011u}, {0x5C011u}};
+static void coil_voice(int vi, int hh)
 {
     cv_t *v = &cvv[vi];
+    float *restrict L = hl[hh], *restrict R = hr[hh];
+    rng_t *rg = &cr2[hh];
     float k[CH], y[CH], *oL, *oR, e = 0.0f, glide = 1.0f - fm_expf(-(float)CH / (0.03f * SR)), kick = 0.0f;
     int D = v->dec, n = CH / D, l, i, j;
     float f0 = v->fade ? (float)v->fade * (1.0f / COIL_FADE) : 1.0f, fd = v->fade ? -(1.0f / COIL_FADE) / (float)n : 0.0f;
     if (D == 1) { oL = L; oR = R; }
+    else if (hh) { oL = cbx[D >> 2][0]; oR = cbx[D >> 2][1]; }
     else { oL = cbus[D >> 2][0] + COIL_UP - 1; oR = cbus[D >> 2][1] + COIL_UP - 1; }
     /* the kick, at SR for the high path and at the loops' rate for them (noise of the same density: 1 / sqrt D) */
     if (v->bt < 0.25f) {
@@ -1608,7 +1716,7 @@ static void coil_voice(int vi, float *restrict L, float *restrict R)
         int hf = v->hin > 0.0f, w = v->hw;
         kick = 1.0f;
         for (i = 0; i < CH; i++) {
-            float cr = rng_bi(&cc.rng) * (1.0f - v->batt) * v->bcr, th = sin_u(v->bph) * fm_minf(1.0f, v->bt * 1000.0f) * v->bth;
+            float cr = rng_bi(rg) * (1.0f - v->batt) * v->bcr, th = sin_u(v->bph) * fm_minf(1.0f, v->bt * 1000.0f) * v->bth;
             if (i % D == 0) k[i / D] = v->bamp * (cr * nz + th);
             if (hf) chf[vi][(w + i) & (COIL_LINE - 1)] = v->bamp * (cr + th) * v->hin;       /* picked up below */
             v->batt *= ak; v->bcr *= v->bcrk; v->bth *= v->bthk; v->bph += v->binc; v->bt += 1.0f / SR;
@@ -1622,7 +1730,7 @@ static void coil_voice(int vi, float *restrict L, float *restrict R)
         v->dl[l] += (v->dlt[l] - v->dl[l]) * glide; v->g[l] += (v->gt[l] - v->g[l]) * glide; v->ap[l] += (v->apt[l] - v->ap[l]) * glide;
         g = v->g[l];
         v->wt[l] += v->ws[l];
-        if (v->wt[l] >= 1.0f) { v->wf[l] = v->wo[l]; v->wo[l] = rng_bi(&cc.rng); v->wt[l] = 0.0f; v->ws[l] = (0.7f + 0.6f * rng_uni(&cc.rng)) * (float)CH / SR; }
+        if (v->wt[l] >= 1.0f) { v->wf[l] = v->wo[l]; v->wo[l] = rng_bi(rg); v->wt[l] = 0.0f; v->ws[l] = (0.7f + 0.6f * rng_uni(rg)) * (float)CH / SR; }
         f = v->wt[l]; f = f * f * (3.0f - 2.0f * f);
         d = v->dl[l] * (1.0f + 0.00004f * P[CO_WOBBLE] * (v->wf[l] + (v->wo[l] - v->wf[l]) * f));
         if (d < (float)(COIL_TAPS / 2 + 1)) d = (float)(COIL_TAPS / 2 + 1);
@@ -1704,11 +1812,16 @@ static void coil_voice(int vi, float *restrict L, float *restrict R)
     if (!v->held && !v->pend && v->bt >= 0.25f && v->energy < 1e-5f) { if (++v->quiet > (int)(0.05f * SR / CH)) v->active = 0; }
     else v->quiet = 0;
 }
+static void coil_half(int hh)
+{
+    int i;
+    for (i = 0; i < COIL_VOICES; i++) if (half[hh] >> i & 1u) coil_voice(i, hh);
+}
 static void coil_render(float *L, float *R)
 {
     int i, j, c, act = 0, any[2] = { 0, 0 };
     static int tail[2];
-    for (c = 0; c < 2; c++) for (j = 0; j < 2; j++) for (i = 0; i < CH / (c ? 4 : 2); i++) cbus[c][j][COIL_UP - 1 + i] = 0.0f;
+    for (c = 0; c < 2; c++) for (j = 0; j < 2; j++) for (i = 0; i < CH / (c ? 4 : 2); i++) cbus[c][j][COIL_UP - 1 + i] = cbx[c][j][i] = 0.0f;
     if (cc.bend != vm.bend || cc.lfo != vm.lfo) {
         cc.bend = vm.bend; cc.lfo = vm.lfo;
         for (i = 0; i < COIL_VOICES; i++) if (cvv[i].active && !cvv[i].wait) { cvv[i].freq = coil_hz(cvv[i].note); coil_design(&cvv[i], 0); }
@@ -1720,13 +1833,17 @@ static void coil_render(float *L, float *R)
         if (p >= 0) cvv[p].fade = COIL_FADE;
         shed = 2;
     }
+    {
+        uint32_t m = 0u;
+        for (i = 0; i < COIL_VOICES; i++) if (cvv[i].active && !cvv[i].wait) { m |= 1u << i; if (cvv[i].dec > 1) any[cvv[i].dec >> 2] = 1; }
+        halves(m);
+        both(coil_half);
+        halves_add(L, R);
+        for (c = 0; c < 2; c++) if (any[c]) for (j = 0; j < 2; j++) for (i = 0; i < CH / (c ? 4 : 2); i++) cbus[c][j][COIL_UP - 1 + i] += cbx[c][j][i];
+    }
     for (i = 0; i < COIL_VOICES; i++) {
         if (!cvv[i].active) { dsp_view.clev[i] = 0.0f; continue; }
         act++;
-        if (!cvv[i].wait) {
-            if (cvv[i].dec > 1) any[cvv[i].dec >> 2] = 1;
-            coil_voice(i, L, R);
-        }
         dsp_view.clev[i] = cvv[i].energy;
         if (cvv[i].wait ? coil_room > 0 : cvv[i].fade && --cvv[i].fade == 0) {          /* quiet now: the note that took it */
             int note = cvv[i].pendnote, off = cvv[i].pendoff, next = cvv[i].pend;
@@ -1926,6 +2043,7 @@ void dsp_init(void)
     coil_init();
     fx_init();
     for (i = 1; i <= WN; i++) {
+        w.r2[0].s = 0xD1Fu; w.r2[1].s = 0xD2F7u;
         w.spray[i] = rng_bi(&r); w.dph[i] = 0.5f + 0.5f * rng_bi(&r); w.dt[i] = rng_bi(&r); w.da[i] = rng_bi(&r);
         w.drate[i] = 1.0f + 0.3f * rng_bi(&r); w.pb[i] = (uint32_t)i * 2654435769u;
     }

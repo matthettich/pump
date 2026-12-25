@@ -26,6 +26,7 @@ Install files, newest last. Back up the unit first.
 | `firmware/pump-fm1-5-engines-r15.fwsc` | the same; storing a preset just as a pattern begins no longer holds up that pattern's sound | fm1-emu |
 | `firmware/pump-fm1-5-engines-r16.fwsc` | a speed test, a guard against too many notes, lighter high notes in ORBIT, fewer clicks in ZIP, SEL + K1 for the step, USB recording at full level. **Use r17: this one's guard takes notes away far too early, from 29 % on** | fm1-emu |
 | `firmware/pump-fm1-5-engines-r17.fwsc` | WOB a good deal lighter, steps with locks flash, a speed test that can't hold the FM-1 up | fm1-emu |
+| `firmware/pump-fm1-5-engines-r18.fwsc` | both of the FM-1's cores: the heavy sounds take a little over half the time | fm1-emu, at the speed measured on a real FM-1 |
 
 r2: the limiter sees a peak coming and turns down for it (it cut the tops off when loud notes lined up); COIL fades a ringing spring before another note takes it, and is 3 dB lower and lighter; LATE and a count take the place of CPU on the screen if a block was ever not ready in time.
 
@@ -56,6 +57,8 @@ r14: HOME held deletes only the preset it was pressed on; if the song goes on to
 r16: ZIP's new loop comes in over 4 ms where XFADE is 0 (the plugin cuts, a click each time), and its filter moves without steps. The computer records over USB at full level, wherever MASTER is. LATE is shown beside the load, not instead of it.
 
 r17: WOB's partials turn round a circle instead of being looked up (the sound is the same to -99 dB): WALL OF PARTIALS overloaded a real FM-1. If a block still runs too long, WOB leaves out its highest partials.
+
+r18: each engine's voices are shared between the FM-1's two cores (`both` in `dsp.c`; ZIP's new loops too, and WOB's partials). The samples are the same as from one core. If the second one fails it is left out until power-off (`cpu2_fallback`); the SPEED table says 2 CORES, or 1 CORE and why.
 
 `firmware/SHA256SUMS` has their checksums. Add a file for each release; don't replace one.
 
@@ -115,28 +118,34 @@ Eight patterns of up to 64 steps, up to 4 notes a step.
 - `tools/check/fuzz.c`: COIL with random settings, bends and engine changes, for sanitizers.
 - `tools/check/play.c`: the LFO on everything it can move, and the arpeggiator, in all engines, for sanitizers.
 - `presets/`: the page that moves presets to and from Thunder Plus.
+- `tools/check/cores.h`: the second core for the checks, as a thread with `-DTHREADS` (for the race detector).
 - `tools/check/shed.c`: a note taken away for want of time, in every engine, without a click.
 - `tools/check/seq.c`: the sequencer's timing, wild patterns and locks in all engines, the MIDI clock, recording, and the effects at their limits, for sanitizers.
-- `tools/check/emu_load.sh`: the CPU load in [fm1-emu](https://github.com/joakimeriksson/fm1-emu) with `FM1_STRICT=1` at 360 MHz.
+- `tools/check/emu_load.sh`: the CPU load in [fm1-emu](https://github.com/joakimeriksson/fm1-emu) with `FM1_STRICT=1` at 245 MHz, which is as fast as a real one.
 
 ## Load
 
-The emulator is kinder than an FM-1 (its costs leave out the waits for a value just loaded or worked out): on a real one four notes of SHIMMER CLUSTER came late (LATE 422, r15), where it says 87 % at most. **SPEED**, on GLO's second page (K4), measures the FM-1 itself: it plays its heaviest sounds for some 20 s, then shows the average and the longest block of each in %, how many came late, and the time of five small loops in µs (`app/speed.h`). The emulator's answers, for r16:
+**SPEED**, on GLO's second page (K4), measures the FM-1 itself: it plays its heaviest sounds for some 20 s, then shows the average and the longest block of each in %, how many came late, the time of five small loops in µs (`app/speed.h`), and whether both cores run.
 
-| | average | longest |
+fm1-emu's costs are in cycles of 240 MHz, so `--mhz 245` is a real FM-1; at 360, as everything up to r17 was measured, it is half as fast again as one. A real one (r17, 2026-12-25), and the emulator at 245 MHz with r18:
+
+| | r17, real: average, longest | r18: average, longest |
 |---|---|---|
-| SHIMMER CLUSTER, 4 notes | 74 | 81 |
-| the same, 3 notes | 69 | 82 |
-| BELL SPRING, 4 | 79 | 86 |
-| BOWED STRING, 6 | 87 | 92 |
-| ORBIT, 6 | 53 | 53 |
-| SOFT ZIPPER PAD, 6 | 43 | 75 |
-| REFRESH STUTTER, 6 | 31 | 74 |
-| LIVING REESE | 58 (r17: 47) | 60 (48) |
+| SHIMMER CLUSTER, 4 notes | 113, 119 | 64, 76 |
+| the same, 3 notes | 100, 120 | 62, 81 |
+| BELL SPRING, 4 | 121, 125 | 67, 78 |
+| BOWED STRING, 6 | 114, 121 | 67, 74 |
+| ORBIT, 6 | 79, 81 | 41, 43 |
+| SOFT ZIPPER PAD, 6 | 61, 112 | 37, 71 |
+| REFRESH STUTTER, 6 | 48, 112 | 25, 57 |
+| LIVING REESE | 71, 73 | 37, 38 |
+| the loops, µs | 1281 1162 1066 554 1378 | 1243 1210 1099 581 1367 |
 
-Loops: 838, 822 (the same from RAM), 737, 391, 933. From r16 on a block over 97 % takes the oldest note away in some 4 ms (`dsp_took`), and the sound keeps to one note less until it has had five easy seconds. (r16 did so from 29 % on: its limit passed 32 bits.) On an emulated FM-1 slowed to 220 MHz fast SHIMMER chords were late 164 times in r15 and not once in r17. ORBIT's high notes were never measured before: six of THOMAS PAD's above C5 were late even at 360 MHz (179 times in 3 s); THOMAS, HALVORSEN and DUFFING now take half as many steps up there (level within 0.7 dB, pitch the same).
+With every effect on (r18, longest): SHIMMER CLUSTER 97 (3 notes), BOWED STRING 82 (5), THOMAS PAD above C5 80 (6), SOFT ZIPPER PAD 83 (6).
 
-The figures below are the emulator's.
+A block over 97 % takes the oldest note away in some 4 ms (`dsp_took`), and the sound keeps to one note less until it has had five easy seconds. (r16 did so from 29 % on: its limit passed 32 bits.) THOMAS, HALVORSEN and DUFFING take half as many steps for high notes as the plugin (level within 0.7 dB, pitch the same).
+
+The figures below are the older ones, at 360 MHz: half as much again on a real FM-1.
 
 Worst single block seen, with chords changing five times a second:
 
