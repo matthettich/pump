@@ -48,7 +48,7 @@ r12: SEQ has two more pages, SONG and SEQ MAKE, and GLO a second with CLK OUT. W
 
 r13: MIDI's start brings the first pattern's sound with its first note (it could begin with that of the entry chosen); a pattern's sound comes also if a knob is turned at that moment; a preset deleted while a pattern waits with it isn't played any more; and the computer can't write over a place that has a preset in it. It reads what r12 saved and the other way round.
 
-r14: HOME held deletes only the preset it was pressed on; if the song goes on to another meanwhile, nothing is deleted. (r11 to r13 deleted the one it had come to.) A deleted preset is taken back at once from a pattern waiting with it.
+r14: HOME held deletes only the preset it was pressed on; if the song goes on to another meanwhile, nothing is deleted. (r12 and r13 deleted the one it had come to.) A deleted preset is taken back at once from a pattern waiting with it.
 
 `firmware/SHA256SUMS` has their checksums. Add a file for each release; don't replace one.
 
