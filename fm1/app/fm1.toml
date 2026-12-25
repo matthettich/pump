@@ -1,0 +1,8 @@
+# pump on the FM-1: build settings (fm1-base tools/build.py)
+name = "PUMP"
+id_prefix = "FM-1_57"          # development identity: pick a free one before a release
+usb_manufacturer = "wake"
+usb_product = "pump FM-1"
+o2 = ["dsp.c", "zip_frames.c"]                 # the engines, compiled at -O2
+words = "words.tsv"
+tagline = "ORBIT, MODAL, WOB, ZIP and COIL in your pocket"

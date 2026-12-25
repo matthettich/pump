@@ -213,6 +213,10 @@ theoretical noise floor with no distortion on a -90 dBFS tone.
 
 Downloads: pump-convert-macos.zip, pump-convert-windows-setup.exe / pump-convert-windows.zip in the `latest` release.
 
+## pump on the FM-1
+
+ORBIT, MODAL, WOB, ZIP and COIL as a firmware for the M-VAVE FM-1, in [fm1/](fm1/README.md), with the install files.
+
 ## Using them
 
 Every plugin shares the same mouse and key conventions. Press **?** in a plugin for its full list.

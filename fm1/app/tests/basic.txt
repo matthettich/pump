@@ -1,0 +1,145 @@
+# pump in the host simulator: engines, presets, knobs, saving, sound
+wait 900
+expect eng 0
+shot boot.png
+key 7 down
+wait 1500
+expect voices 1
+shot orbit.png
+key 11 down
+key 14 down
+wait 600
+expect voices 3
+key 7 up
+key 11 up
+key 14 up
+wait 2500
+expect voices 0
+# an octave change with a key held: its note still ends
+key 3 down
+wait 100
+tap OCT+
+wait 100
+key 3 up
+wait 1500
+expect voices 0
+expect octave 1
+tap OCT-
+# past ORBIT's last preset comes MODAL's first
+turn PRESET 14
+wait 100
+expect eng 1
+expect preset 0
+expect playing_eng 1
+key 7 down
+wait 250
+expect voices 1
+shot modal.png
+key 7 up
+wait 100
+# the engine changed while a note is held: silence, no stuck voice
+key 9 down
+wait 300
+turn ALGO 1
+wait 200
+expect playing_eng 2
+expect voices 0
+key 9 up
+wait 100
+key 2 down
+wait 400
+expect voices 1
+shot wob.png
+key 2 up
+wait 500
+turn PRESET -1
+wait 50
+expect eng 1
+expect preset 17
+turn PRESET 1
+turn SELECT 3
+wait 50
+expect page 3
+turn SELECT -3
+wait 50
+turn ALGO 1
+wait 50
+expect eng 3
+# ZIP: a chord starts whole within a moment, then goes; the last preset of all is followed by the first
+key 7 down
+key 11 down
+key 14 down
+wait 700
+expect voices 3
+wav zip.wav
+wait 200
+wavstop
+expect peak_db_min -40
+shot zip.png
+turn K3 20
+wait 200
+key 7 up
+key 11 up
+key 14 up
+wait 2600
+expect voices 0
+turn PRESET 11
+wait 100
+expect preset 11
+turn PRESET 1
+wait 100
+expect eng 4
+expect preset 0
+expect playing_eng 4
+shot coil0.png
+# COIL: four springs, a fifth note takes the oldest; let go, they ring out
+key 0 down
+key 7 down
+key 11 down
+key 14 down
+wait 120
+shot coil.png
+wav coil.wav
+wait 400
+wavstop
+expect peak_db_min -40
+expect voices 4
+key 16 down
+wait 200
+expect voices 4
+turn K1 100
+wait 200
+shot coil_clean.png
+key 0 up
+key 7 up
+key 11 up
+key 14 up
+key 16 up
+wait 3000
+expect voices 0
+turn PRESET 17
+wait 50
+expect eng 4
+expect preset 17
+turn PRESET 1
+wait 50
+expect eng 0
+expect preset 0
+turn K1 10
+wait 50
+expect k1 35
+expect dirty 1
+shot knob.png
+tap SAVE
+wait 50
+expect dirty 0
+reboot
+wait 900
+expect eng 0
+expect k1 35
+midi 90 3C 64
+wait 300
+expect voices 1
+midi 80 3C 00
+wait 1500
+expect voices 0
