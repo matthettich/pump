@@ -1231,7 +1231,8 @@ static void zip_render(float *L, float *R)
 #define COIL_SECT 80
 #define COIL_LINE 2048                  /* a loop's delay (a power of two): 29 Hz at SR with the widest spread */
 #define COIL_HF 32
-#define COIL_LOAD 62                    /* sections a sample a voice, all its springs' together: what four voices leave time for */
+#define COIL_FADE 6                     /* chunks */
+#define COIL_LOAD 52                    /* sections a sample a voice, all its springs' together: what four voices leave time for */
 #define COIL_LAG 8                      /* the fractional read: 8-point Lagrange, whose gain is never over 1 (a windowed sinc's
                                          * ripple is, and a partial that gains a hair a pass never dies), and room to shift it */
 #define COIL_TAPS (COIL_LAG + 2)
@@ -1241,17 +1242,17 @@ typedef struct { float w1, w2, w3, w4, v; } csec_t;    /* at SR; below it a sect
 typedef struct {
     int active, held, note, model, lanes, dec, sect, kint, hw, quiet;
     uint32_t w;                         /* where the loops write next */
-    float freq, energy, vel, more;
+    float freq, energy, vel, more, hz0, h0, t0, o0, s0, d0;     /* (.0: as the note was struck) */
     float dl[COIL_LANES], dlt[COIL_LANES], g[COIL_LANES], gt[COIL_LANES];     /* now and where they glide to */
     float ap[COIL_LANES], apt[COIL_LANES], et[COIL_LANES];
     float b0[COIL_LANES], b1[COIL_LANES], b2[COIL_LANES], a1[COIL_LANES], a2[COIL_LANES], ic1[COIL_LANES], ic2[COIL_LANES], dc[COIL_LANES];
     float pl[COIL_LANES], pr[COIL_LANES], kg[COIL_LANES], per[COIL_LANES], cw[COIL_LANES], sw[COIL_LANES];
-    float dh, gh, nh, hin, hs, hlp;     /* the high path */
+    float dh, gh, nh, nhc, hin, hs, hlp;     /* the high path */
     float bt, bamp, batt, bcr, bcrk, bth, bthk;                                /* the kick: its age and its envelopes */
     uint32_t bph, binc;
     float wf[COIL_LANES], wo[COIL_LANES], wt[COIL_LANES], ws[COIL_LANES];     /* the wobble: from, to, where, how fast */
-    float rl, rr;                       /* what a stolen note leaves behind, faded out */
-    float ll, lr;
+    int fade, pend, pendnote, pendoff;  /* taken for another note while it rings: chunks left of its fade, then that note */
+    float pendvel;
 } cv_t;
 static cv_t cvv[COIL_VOICES];
 #define cline zcmem.coil                /* the loops' delays: in ZIP's loop memory */
@@ -1392,6 +1393,7 @@ again:
     v->gh = fm_exp2f(-24.9144607f * hl / SR / t60);
     v->hin = 0.5f * thin * (1.0f - h);
     v->nh = 0.35f * fm_sqrtf(fm_sqrtf(1.0f - v->gh * v->gh)) * fm_sqrtf(2.0f / (float)v->lanes) * (v->lanes == 3 ? 1.35f : 1.0f) * (1.0f - h) * thin;
+    if (fresh) v->nhc = v->nh;
     if (fresh)
         for (l = 0; l < v->lanes; l++) { v->dl[l] = v->dlt[l]; v->g[l] = v->gt[l]; v->ap[l] = v->apt[l]; }
 }
@@ -1409,21 +1411,33 @@ static void coil_clear(int i)
     for (k = 0; k <= COIL_HF; k++) chs[i][k] = 0.0f;
     v->hlp = 0.0f; v->hs = 0.0f; v->energy = 0.0f; v->w = 0; v->hw = 0;
 }
+/* the same note again adds its kick to the ringing spring, if nothing the spring is built from has moved */
+static int coil_same(const cv_t *v)
+{
+    return v->model == clampi((int)P[CO_MODEL], 0, 3) && v->hz0 == coil_hz(v->note) && v->h0 == P[CO_HARMONIC] && v->t0 == P[CO_TENSION] && v->o0 == P[CO_TONE] && v->s0 == P[CO_SPREAD] && v->d0 == P[CO_DRIP];
+}
 static void coil_cmd(int kind, int voice, int note, float vel)
 {
     cv_t *v = &cvv[voice];
-    int l, was = v->active, dec = v->dec;
-    if (kind == V_RELEASE) { v->held = 0; if (was) coil_design(v, 0); return; }
-    if (kind == V_KILL) { if (was) { v->rl += v->ll; v->rr += v->lr; } v->active = 0; return; }
+    int l, was = v->active, dec = v->dec, sect = v->sect, model = v->model;
+    if (kind == V_RELEASE) {
+        if (v->pend) v->pendoff = 1;
+        else { v->held = 0; if (was) coil_design(v, 0); }
+        return;
+    }
+    if (kind == V_KILL) { v->active = v->pend = v->fade = 0; return; }
     if (vel < 0.0f) vel = 0.8f;
+    if (was && !(note == v->note && !v->pend && coil_same(v))) {      /* it rings at another pitch or in another tank: down first (4 ms) */
+        v->pend = 1; v->pendnote = note; v->pendvel = vel; v->pendoff = 0;
+        if (!v->fade) v->fade = COIL_FADE;
+        return;
+    }
     newest = voice; dsp_view.chit[voice]++;
     v->note = note; v->freq = coil_hz(note); v->held = 1; v->vel = vel; v->quiet = 0;
     coil_design(v, 1);
-    if (!was || dec != v->dec) {
-        if (was) { v->rl += v->ll; v->rr += v->lr; }
-        coil_clear(voice);
-    }
-    v->active = 1;
+    if (!was || dec != v->dec || sect != v->sect || model != v->model) coil_clear(voice);
+    v->active = 1; v->pend = v->fade = 0;
+    v->hz0 = v->freq; v->h0 = P[CO_HARMONIC]; v->t0 = P[CO_TENSION]; v->o0 = P[CO_TONE]; v->s0 = P[CO_SPREAD]; v->d0 = P[CO_DRIP];
     /* the kick: a crack of noise and a thump, a little different every time */
     v->bt = 0.0f;
     v->bamp = (1.0f - P[CO_VELOCITY] * 0.01f * (1.0f - vel)) * 1.2f;
@@ -1440,9 +1454,9 @@ static void coil_apply(int fresh)
     g = fm_tanf(FM_PI * 0.5f * fc / SR);
     cc.pk1 = 1.0f / 0.8f; cc.pa1 = 1.0f / (1.0f + g * (g + cc.pk1)); cc.pa2 = g * cc.pa1; cc.pa3 = g * cc.pa2;
     cc.pg = 0.0125f * P[CO_DRIP] * cc.pk1;
-    vol_to = fm_db2lin(P[CO_VOLUME] - 2.0f);
+    vol_to = fm_db2lin(P[CO_VOLUME] - 5.0f);             /* (the plugin's -2, and 3 dB of room: a spring's attack is tall) */
     if (fresh) {
-        for (i = 0; i < COIL_VOICES; i++) cvv[i].active = 0;
+        for (i = 0; i < COIL_VOICES; i++) cvv[i].active = cvv[i].pend = cvv[i].fade = 0;
         vm_setup(fm_minf(P[CO_VOICES], (float)COIL_VOICES), M_POLY);
         cc.voices = P[CO_VOICES];
     } else if (cc.voices != P[CO_VOICES]) {     /* fewer or more: what rings is let go */
@@ -1543,6 +1557,7 @@ static void coil_voice(int vi, float *restrict L, float *restrict R)
     cv_t *v = &cvv[vi];
     float k[CH], y[CH], *oL, *oR, e = 0.0f, glide = 1.0f - fm_expf(-(float)CH / (0.03f * SR)), kick = 0.0f;
     int D = v->dec, n = CH / D, l, i, j;
+    float f0 = v->fade ? (float)v->fade * (1.0f / COIL_FADE) : 1.0f, fd = v->fade ? -(1.0f / COIL_FADE) / (float)n : 0.0f;
     if (D == 1) { oL = L; oR = R; }
     else { oL = cbus[D >> 2][0] + COIL_UP - 1; oR = cbus[D >> 2][1] + COIL_UP - 1; }
     /* the kick, at SR for the high path and at the loops' rate for them (noise of the same density: 1 / sqrt D) */
@@ -1587,9 +1602,10 @@ static void coil_voice(int vi, float *restrict L, float *restrict R)
                     t = c[3] * q[-3] + c[4] * q[-4] + c[5] * q[-5] + c[6] * q[-6];
                     if (D > 1) t += c[0] * q[0] + c[1] * q[-1] + c[2] * q[-2] + c[7] * q[-7] + c[8] * q[-8] + c[9] * q[-9];
                 } else for (t = 0.0f, j = 0; j < COIL_TAPS; j++) t += c[j] * line[(at - j) & (COIL_LINE - 1)];
-                oL[done + i] += pl * t; oR[done + i] += pr * t;
                 e += fm_fabsf(t);
                 y[i] = g * t;
+                if (v->fade) t *= f0 + fd * (float)(done + i);
+                oL[done + i] += pl * t; oR[done + i] += pr * t;
             }
             if (kick != 0.0f) for (i = 0; i < m; i++) y[i] += k[done + i] * v->kg[l];
             if (v->sect > 0) { if (v->kint == 1) coil_sections1(csec[vi][l], v->sect, y, m, v->ap[l], v->et[l] * (1.0f + v->ap[l])); else coil_sections3(csec[vi][l], v->sect, y, m, v->ap[l], v->et[l]); }
@@ -1602,12 +1618,11 @@ static void coil_voice(int vi, float *restrict L, float *restrict R)
             done += m;
         }
         v->ic1[l] = fm_flush(ic1); v->ic2[l] = fm_flush(ic2); v->dc[l] = fm_flush(dc);
-        v->ll = oL[n - 1]; v->lr = oR[n - 1];
     }
     v->w += (uint32_t)n;
     /* the high path: 1.24 periods through plain allpasses, high frequencies first */
-    if (v->hs > 1e-6f) {
-        float *b = chf[vi], f, gh = v->gh, lp = v->hlp, nh = v->nh, s2 = 0.0f;
+    if (v->hs > 1e-8f) {
+        float *b = chf[vi], f, gh = v->gh, lp = v->hlp, nh = v->nhc, dn = (v->nh - v->nhc) * (1.0f / CH), s2 = 0.0f;
         int di = (int)v->dh, w = v->hw, done, live = kick != 0.0f && v->hin > 0.0f;
         f = v->dh - (float)di;
         for (done = 0; done < CH;) {
@@ -1616,8 +1631,8 @@ static void coil_voice(int vi, float *restrict L, float *restrict R)
             for (i = 0; i < m; i++) {
                 int q = w + done + i - di;
                 float t = b[(q - 1) & (COIL_LINE - 1)] * (1.0f - f) + b[(q - 2) & (COIL_LINE - 1)] * f;
-                L[done + i] += nh * t; R[done + i] += nh * t;
                 s2 += t * t;
+                { float o = (nh += dn) * t; if (v->fade) o *= f0 + fd * (float)(done + i) * (1.0f / (float)D); L[done + i] += o; R[done + i] += o; }
                 y[i] = gh * t + (live ? b[(w + done + i) & (COIL_LINE - 1)] : 0.0f);
             }
             {   /* y = a (x - y1) + x1, a = -0.55: each one's past input is the past output of the one before; four at once */
@@ -1640,7 +1655,7 @@ static void coil_voice(int vi, float *restrict L, float *restrict R)
             for (i = 0; i < m; i++) { lp += (y[i] - lp) * 0.88f; b[(w + done + i) & (COIL_LINE - 1)] = lp; }
             done += m;
         }
-        v->hlp = lp; v->hw = (w + CH) & (COIL_LINE - 1);
+        v->nhc = v->nh; v->hlp = lp; v->hw = (w + CH) & (COIL_LINE - 1);
         v->hs = v->bt < 0.25f ? 1.0f : v->hs + (s2 * (1.0f / CH) - v->hs) * 0.05f;
     }
     v->energy += (e / (float)n - v->energy) * 0.016f;
@@ -1662,21 +1677,21 @@ static void coil_render(float *L, float *R)
         if (cvv[i].dec > 1) any[cvv[i].dec >> 2] = 1;
         coil_voice(i, L, R);
         dsp_view.clev[i] = cvv[i].energy;
+        if (cvv[i].fade && --cvv[i].fade == 0) {          /* quiet now: the note that took it */
+            int note = cvv[i].pendnote, off = cvv[i].pendoff;
+            cvv[i].active = cvv[i].pend = 0;
+            coil_cmd(V_START, i, note, cvv[i].pendvel);
+            if (off) coil_cmd(V_RELEASE, i, note, 0.0f);
+        }
         if (!cvv[i].active) vm.v[i].active = 0;
     }
     dsp_view.voices = act;
     if (!(fm_fabsf(cc.hp[0][0]) + fm_fabsf(cc.hp[1][0]) + fm_fabsf(cc.pk[0][0]) + fm_fabsf(cc.pk[1][0]) < 1e6f)) {       /* never seen: but nothing may stay silent for good */
         for (j = 0; j < 2; j++) for (i = 0; i < 2; i++) cc.hp[j][i] = cc.pk[j][i] = 0.0f;
         for (c = 0; c < 2; c++) for (j = 0; j < 2; j++) for (i = 0; i < COIL_UP - 1 + CH; i++) cbus[c][j][i] = 0.0f;
-        for (i = 0; i < COIL_VOICES; i++) { cvv[i].active = 0; vm.v[i].active = 0; cvv[i].rl = cvv[i].rr = 0.0f; }
+        for (i = 0; i < COIL_VOICES; i++) { cvv[i].active = 0; vm.v[i].active = 0; cvv[i].pend = cvv[i].fade = 0; }
         for (i = 0; i < CH; i++) L[i] = R[i] = 0.0f;
     }
-    for (i = 0; i < COIL_VOICES; i++)
-        if (cvv[i].rl != 0.0f || cvv[i].rr != 0.0f) {
-            float a = cvv[i].rl, b = cvv[i].rr;
-            for (j = 0; j < CH; j++) { a *= 0.95f; b *= 0.95f; L[j] += a; R[j] += b; }
-            cvv[i].rl = fm_fabsf(a) < 1e-5f ? 0.0f : a; cvv[i].rr = fm_fabsf(b) < 1e-5f ? 0.0f : b;
-        }
     for (c = 0; c < 2; c++) {
         int D = c ? 4 : 2, n = CH / D, p;
         if (any[c]) tail[c] = COIL_UP;
@@ -1812,9 +1827,34 @@ void dsp_init(void)
     eng = ENG_ORBIT;
     apply(1);
 }
+/* the ceiling, -1 dBFS: one chunk late (0.7 ms), so it sees a peak coming and turns down along a line to meet it. (One that
+ * acts on the peak itself cuts its top off: a crackle whenever a few loud notes line up.) Its gain at each chunk's ends is
+ * what both chunks there need, so the line between is never too high. Returns the chunk's peak */
+static float limit(float *l, float *r)
+{
+    static float hl[CH], hr[CH], need = 1.0f, at = 1.0f;
+    float pk = 0.0f, nx, to, g = at, dg, out = 0.0f;
+    int i;
+    for (i = 0; i < CH; i++) {
+        float a = fm_maxf(fm_fabsf(l[i]), fm_fabsf(r[i]));
+        if (!(a < 1e6f)) { l[i] = r[i] = 0.0f; a = 0.0f; }
+        pk = fm_maxf(pk, a);
+    }
+    nx = pk > 0.891f ? 0.891f / pk : 1.0f;
+    to = fm_minf(at + (1.0f - at) * 0.012f, fm_minf(need, nx));      /* back up over some 60 ms */
+    dg = (to - at) * (1.0f / CH);
+    for (i = 0; i < CH; i++) {
+        float a = l[i], b = r[i];
+        g += dg;
+        l[i] = hl[i] * g; r[i] = hr[i] * g;
+        hl[i] = a; hr[i] = b;
+        out = fm_maxf(out, fm_maxf(fm_fabsf(l[i]), fm_fabsf(r[i])));
+    }
+    at = to; need = nx;
+    return out;
+}
 void dsp_render(float *l, float *r, int n)
 {
-    static float lim = 1.0f;
     int i, c, take = want_seq != want_done && !(want_seq & 1u), fresh = 0;
     float peak = 0.0f;
     if (take && want_fresh && !fading && dsp_view.voices) { fading = 1; take = 0; }      /* one block down to silence first */
@@ -1840,18 +1880,12 @@ void dsp_render(float *l, float *r, int n)
         else if (eng == ENG_ZIP) zip_render(l + c, r + c);
         else coil_render(l + c, r + c);
     }
-    for (i = 0; i < n; i++) {                            /* volume, the fade, and pump's safety limiter at -1 dBFS */
-        float g, a, b;
+    for (i = 0; i < n; i++) {                            /* volume and the fade */
+        float g;
         vol_now += (vol_to - vol_now) * 0.0011f;
         g = fading ? vol_now * (float)(n - 1 - i) / (float)n : vol_now;
         l[i] *= g; r[i] *= g;
-        a = fm_fabsf(l[i]); b = fm_fabsf(r[i]);
-        a = fm_maxf(a, b);
-        if (!(a < 1e6f)) { l[i] = r[i] = 0.0f; a = 0.0f; }
-        g = a > 0.891f ? 0.891f / a : 1.0f;
-        lim = g < lim ? g : lim + (g - lim) * 0.000377858f;
-        l[i] *= lim; r[i] *= lim;
-        peak = fm_maxf(peak, a * lim);
     }
+    for (c = 0; c + CH <= n; c += CH) peak = fm_maxf(peak, limit(l + c, r + c));
     dsp_view.level = fm_maxf(peak, dsp_view.level * 0.9f);
 }

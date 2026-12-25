@@ -119,6 +119,7 @@ static struct {
     uint8_t bar, back;                   /* bar: draw the header, knobs and footer; back: the page ENV came from */
     float spin, glow;                    /* ORBIT's turn, and how lit its path is */
     int cap, last_pct;
+    uint32_t late0, late;
 } ui;
 
 static void cat(char *d, const char *s) { while (*d) d++; while (*s) *d++ = *s++; *d = 0; }
@@ -553,8 +554,8 @@ static void draw_bars(uint32_t now)
         num(t, set.octave);
         cv_text(134, 49, &FONT_XS, t, C_GRAY);
         t[0] = 0;
-        cat(t, "CPU ");
-        num(t, ui.last_pct);
+        if (ui.late) { cat(t, "LATE "); num(t, (int32_t)ui.late); }      /* blocks not ready in time since power-on: each one a click */
+        else { cat(t, "CPU "); num(t, ui.last_pct); }
         cv_text(232 - text_w(&FONT_XS, t), 49, &FONT_XS, t, ui.last_pct > 85 ? hue : C_GRAY);
     }
     cv_blit(0, 172);
@@ -580,6 +581,11 @@ void app_frame(void)
         if (pct > 88 && ui.cap > 1) dsp_voice_cap(--ui.cap);
         else if (pct < 55 && ui.cap < 8) dsp_voice_cap(++ui.cap);
         if (pct != ui.last_pct) { ui.last_pct = pct; ui.bar = 1; }
+        if (now > 2000u) {                   /* (the start's own don't count) */
+            uint32_t x = plat_xruns();
+            if (!ui.late0) ui.late0 = x + 1u;
+            if (x + 1u - ui.late0 != ui.late) { ui.late = x + 1u - ui.late0; ui.bar = 1; }
+        }
     }
     for (k = 0; k < 4u; k++) if (ui.turned[k] && now - ui.turned[k] < 700u) h |= 1u << k;
     if (h != hot) { hot = (uint8_t)h; ui.bar = 1; }

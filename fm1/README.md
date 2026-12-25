@@ -9,9 +9,12 @@ Install files, newest last. Back up the unit first.
 | File | Engines | Tested on |
 |---|---|---|
 | `firmware/pump-fm1-4-engines.fwsc` | ORBIT, MODAL, WOB, ZIP | fm1-emu |
-| `firmware/pump-fm1-5-engines.fwsc` | the same and COIL | fm1-emu; the owner played the browser version and all is well so far (2026-12-24) |
+| `firmware/pump-fm1-5-engines.fwsc` | the same and COIL | fm1-emu and a real FM-1 (2026-12-24): works well apart from now and then a click, on ZIP's Sung Vowels and COIL's SHIMMER CLUSTER with several notes |
+| `firmware/pump-fm1-5-engines-r2.fwsc` | the same; the clicks fixed (below) | fm1-emu |
 
-Neither has run on a real FM-1 yet. `firmware/SHA256SUMS` has their checksums. Add a file for each release; don't replace one.
+r2: the limiter sees a peak coming and turns down for it (it cut the tops off when loud notes lined up); COIL fades a ringing spring before another note takes it, and is 3 dB lower and lighter; LATE and a count take the place of CPU on the screen if a block was ever not ready in time.
+
+`firmware/SHA256SUMS` has their checksums. Add a file for each release; don't replace one.
 
 ## Source
 
@@ -29,7 +32,7 @@ Neither has run on a real FM-1 yet. `firmware/SHA256SUMS` has their checksums. A
 
 ## Load
 
-Worst seen: MODAL's BOWED STRING with 6 notes, 86 %; COIL's BELL SPRING with 4 low notes, 84 %. No dropouts in either. The limits are in `app/dsp.h` (`ORBIT_VOICES`, `MODAL_VOICES`, `COIL_VOICES`, `WOB_PARTIALS`) and `COIL_LOAD` in `dsp.c`. fm1-live's "starved" count is false for a 512-sample ZIP loop (VOWEL BUZZ), which is as long as the DMA buffer.
+Worst single block seen: MODAL's BOWED STRING with 6 notes, 86 %; COIL's BELL SPRING with overlapping low notes, 83 %. No late blocks in either. The limits are in `app/dsp.h` (`ORBIT_VOICES`, `MODAL_VOICES`, `COIL_VOICES`, `WOB_PARTIALS`) and `COIL_LOAD` in `dsp.c`. fm1-live's "starved" count is false for a 512-sample ZIP loop (VOWEL BUZZ), which is as long as the DMA buffer.
 
 ## COIL here and in the plugin
 
