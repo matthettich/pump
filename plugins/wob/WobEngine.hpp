@@ -271,7 +271,8 @@ private:
         const double semis = note + set.octave * 12.0 + set.tune + vm.pitchBend() * 2.0 + set.wobPitch * u;
         const double lt = std::log2(synth::midiToHz(semis));
         if (go) { go = false; if (!glideFrom || lf <= 0.0) lf = lt; }
-        if (set.glide > 0.5 && glideFrom) lf += (lt - lf) * (1.0 - std::exp(-dt * 3000.0 / set.glide));   // ~95 % of the way in the glide time else lf = lt;
+        if (set.glide > 0.5 && glideFrom) lf += (lt - lf) * (1.0 - std::exp(-dt * 3000.0 / set.glide));   // ~95 % of the way in the glide time
+        else lf = lt;
         if (std::fabs(lf - lt) < 1e-4) glideFrom = set.glide > 0.5;
         const double f = std::exp2(lf);
         incNow = f / sr;
