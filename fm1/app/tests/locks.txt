@@ -1,0 +1,105 @@
+# parameter locks: SEQ held, a white key picks the step, the knobs set its own values
+wait 900
+tap REC
+wait 60
+key 7 down
+wait 50
+key 7 up
+wait 50
+key 9 down
+wait 50
+key 9 up
+wait 50
+key 11 down
+wait 50
+key 11 up
+wait 50
+tap REC
+wait 60
+expect filled 3
+expect view 6
+press SEQ
+wait 400
+expect lock 1
+expect view 0
+key 2 down
+wait 60
+key 2 up
+expect cur 1
+expect voices 0
+turn K1 30
+wait 60
+expect locks 1
+expect see1 55
+expect k1 25
+tap SEL
+wait 60
+turn K2 -20
+wait 60
+expect locks 2
+shot lock1.png
+tap FX
+wait 60
+turn K4 60
+wait 60
+expect locks 3
+shot lock2.png
+tap FX
+tap SEL
+tap SEL
+tap SEL
+wait 60
+expect see1 55
+key 4 down
+wait 60
+key 4 up
+expect cur 2
+expect see1 25
+release SEQ
+wait 60
+expect lock 0
+expect view 6
+expect filled 3
+shot lock3.png
+# a tap is still the page's button
+tap SEQ
+wait 60
+expect view 0
+expect k1 25
+# recorded while it plays
+tap PLAY
+wait 100
+tap REC
+turn K1 5
+wait 130
+turn K1 5
+wait 130
+turn K1 5
+wait 130
+tap REC
+expect k1 25
+wait 60
+shot lock4.png
+tap PLAY
+wait 60
+# cleared: a step's
+press SEQ
+wait 300
+key 2 down
+wait 60
+key 2 up
+tap HOME
+wait 60
+expect see1 25
+release SEQ
+wait 60
+tap SAVE
+wait 400
+expect pdirty 0
+reboot
+wait 900
+press SEQ
+wait 300
+shot lock5.png
+release SEQ
+wait 60

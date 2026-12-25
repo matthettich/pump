@@ -1,0 +1,129 @@
+# the sequencer, the effects and GLO
+wait 900
+# step recording: REC opens the page; a chord, a note, a rest, a note
+tap REC
+wait 60
+expect view 6
+expect rec 1
+expect cur 0
+key 7 down
+wait 40
+key 11 down
+wait 60
+key 7 up
+key 11 up
+wait 60
+expect cur 1
+key 14 down
+wait 60
+key 14 up
+wait 60
+expect cur 2
+turn K1 1
+wait 40
+expect cur 3
+key 9 down
+wait 60
+key 9 up
+wait 60
+expect cur 4
+expect filled 3
+expect pdirty 1
+turn K1 -4
+wait 40
+expect note 60
+expect len 3
+turn K2 2
+turn K3 1
+wait 40
+expect note 62
+expect len 4
+turn K1 1
+wait 40
+expect note 67
+tap REC
+wait 1400
+shot seq1.png
+expect voices 0
+tap PLAY
+wait 60
+expect play 1
+expect voices 3
+wait 1000
+shot seq2.png
+# recorded over while it plays
+tap REC
+key 16 down
+wait 200
+key 16 up
+wait 100
+tap REC
+expect filled 4
+# the pages
+tap SEL
+wait 40
+expect sub 1
+shot seq3.png
+tap SEL
+tap SEL
+wait 40
+turn K4 3
+wait 60
+shot seq4.png
+turn K4 -1
+wait 40
+expect filled 4
+# more steps, another pattern (it waits for this one's end), and stop
+turn SELECT -1
+wait 40
+turn K2 32
+wait 40
+shot seq5.png
+turn K1 1
+wait 40
+expect pat 1
+expect filled 0
+turn K1 -1
+wait 40
+expect pat 0
+tap SAVE
+wait 400
+expect pdirty 0
+tap PLAY
+wait 60
+expect play 0
+wait 2500
+expect voices 0
+# FX and GLO
+tap FX
+wait 60
+expect view 4
+turn K4 40
+wait 40
+tap SEL
+wait 40
+turn K4 40
+key 7 down
+wait 200
+key 7 up
+wait 100
+shot fx.png
+tap GLO
+wait 60
+expect view 5
+shot glo.png
+tap HOME
+wait 40
+expect view 0
+tap SAVE
+wait 300
+reboot
+wait 900
+expect pat 0
+expect filled 4
+# REC held empties the pattern
+press REC
+wait 1100
+release REC
+wait 40
+expect filled 0

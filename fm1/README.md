@@ -11,30 +11,99 @@ Install files, newest last. Back up the unit first.
 | `firmware/pump-fm1-4-engines.fwsc` | ORBIT, MODAL, WOB, ZIP | fm1-emu |
 | `firmware/pump-fm1-5-engines.fwsc` | the same and COIL | fm1-emu and a real FM-1 (2026-12-24): works well apart from now and then a click, on ZIP's Sung Vowels and COIL's SHIMMER CLUSTER with several notes |
 | `firmware/pump-fm1-5-engines-r2.fwsc` | the same; the clicks fixed (below) | fm1-emu |
+| `firmware/pump-fm1-5-engines-r3.fwsc` | the same, with SEL, EDIT, LFO and ARP | fm1-emu |
+| `firmware/pump-fm1-5-engines-r4.fwsc` | the same, with a sequencer (SEQ, PLAY, REC), effects (FX) and GLO. **Use r7: tapping REC can empty the pattern** | fm1-emu |
+| `firmware/pump-fm1-5-engines-r5.fwsc` | the same, with parameter locks. **Use r7: tapping REC can empty the pattern** | fm1-emu |
+| `firmware/pump-fm1-5-engines-r6.fwsc` | the same, with a review's fixes. **Use r7: changing to COIL can crash it** | fm1-emu |
+| `firmware/pump-fm1-5-engines-r7.fwsc` | the same, with a second review's fixes | fm1-emu |
+| `firmware/pump-fm1-5-engines-r8.fwsc` | the same, with a third review's fixes: small ones, for recording | fm1-emu |
+| `firmware/pump-fm1-5-engines-r9.fwsc` | the same, with a fourth review's: smaller still | fm1-emu |
+| `firmware/pump-fm1-5-engines-r10.fwsc` | the same, with a fifth review's: for recording from MIDI | fm1-emu |
 
 r2: the limiter sees a peak coming and turns down for it (it cut the tops off when loud notes lined up); COIL fades a ringing spring before another note takes it, and is 3 dB lower and lighter; LATE and a count take the place of CPU on the screen if a block was ever not ready in time.
 
-The source is ahead of r2 by a review's fixes: COIL's WOBBLE (it did nothing), a ZIP note that could hang, MODAL chords bent out of tune, and MIDI notes sent with a preset change. The next file has them.
+r3: SEL, EDIT, LFO and ARP work (below), and a review's fixes: COIL's WOBBLE (it did nothing), a ZIP note that could hang, MODAL chords bent out of tune, and MIDI notes sent with a preset change.
+
+r4: SEQ, PLAY, REC, FX and GLO work (below). A COIL chord's springs are set up over two blocks: all four at once took 97 % of one. What r3 saved still loads; r3 doesn't read what r4 saves.
+
+r5: parameter locks (below). DELAY and REVERB are now how much goes into them, so echoes ring on when they are turned down. MIDI's continue goes on from where it stopped. What r4 saved still loads.
+
+r6: a tap of REC, ARP or SEQ could count as a hold, every other millisecond: REC emptied the pattern (r4, r5), ARP opened its page (r3 on). Also: a note held by the keys no longer ends when the sequencer lets go of the same pitch, or the other way round; keys still down play on when ARP goes off; a recorded note keeps its length over the change to another pattern; changing MIDI CH ends the old channel's notes; and if the power goes during SAVE, locks that don't belong to the pattern saved are dropped. What r5 saved still loads.
+
+r7: changing to COIL with several notes held and the delay or the reverb on wrote outside its voices (r6 only) and could crash. A note recorded over the change to a pattern at another RATE gets its length in its own steps, and SHIFT or DICE meanwhile leaves the steps alone; changing MIDI CH ends only the notes that came in by MIDI; a lock on a step past the pattern's end no longer limits the voices. (r5's locks were saved without the check r6 added: if the power went during an r5 SAVE, or during the first SAVE after it, look over that pattern's locks.)
+
+r8: stopping while a recorded key is down keeps the length it had by then; a chord entered by hand stays in its step if another pattern is chosen meanwhile; SHIFT and DICE in one pattern don't touch what is being recorded into another. The web page says so when the browser won't keep a save.
+
+r9: recording the arpeggiator at a full GATE keeps each step's length when a pitch repeats; more than eight keys held are recorded at their lengths; a chord half entered when its pattern is moved or emptied starts anew.
+
+r10: notes that arrive together with a MIDI start are recorded into the take they belong to (one could land on the step being edited); a note recorded just before the change to another pattern no longer mutes that pattern's first step.
 
 `firmware/SHA256SUMS` has their checksums. Add a file for each release; don't replace one.
 
+## Buttons
+
+| Button | Does |
+|---|---|
+| SEL | the next page of knobs, round and round (the SELECT knob steps both ways) |
+| EDIT | every setting of the engine, four at a time; again to leave |
+| LFO | its page: RATE, DEPTH (negative turns it over), MOVES, SHAPE. MOVES is pitch, level or any smooth setting of the engine. The light blinks with it |
+| ARP | tap: on or off. Hold: its two pages, PATTERN, RATE, OCTAVES, GATE and TEMPO, SWING, HOLD, ACCENT |
+| ENV | the last of the sound's pages, and back |
+| HOME | from another page: back to the sound's. There: the preset as it came, the LFO off |
+| SEQ | tap: the sequencer's page. Hold: parameter locks (both below) |
+| PLAY | starts and stops the pattern, on any page |
+| REC | tap: record. Hold a second: empty the pattern (DICE to the left brings it back) |
+| FX | three pages: delay (TIME, FEEDBACK, TONE, DELAY), reverb (SIZE, DECAY, DAMP, REVERB), dirt (DRIVE, CRUSH, WARBLE and PING, the delay's ping-pong). Lit while any is on |
+| GLO | TEMPO, MIDI CH (ALL or one), TOUCH (how hard the keys must be hit), TUNE in cents |
+| SAVE | keeps the sound, the LFO, the arpeggiator, the effects, GLO and all eight patterns |
+
+TEMPO also times WOB's wobble and ZIP's SYNC; a MIDI clock takes over from it.
+
+## The sequencer
+
+Eight patterns of up to 64 steps, up to 4 notes a step.
+
+- **Step by step:** stopped, tap REC and play: each note or chord fills a step and moves on. K1 to the right skips one (a rest).
+- **Live:** with PLAY running, tap REC and play over it. Notes land on the nearest step and keep the length they were held. The arpeggiator is recorded too.
+- SEL goes through its four pages: STEP, NOTE, LENGTH (0 is a rest), VELOCITY; STEP, CHANCE, HITS (up to 8 in the step), SHIFT; PATTERN, STEPS, RATE, SWING; TEMPO, TRANSP, MUTATE, DICE.
+- MUTATE is the chance that a step borrows another's notes or jumps an octave, that once; the pattern stays. DICE to the right makes a new pattern of the notes already in it, to the left brings the old one back.
+- **Parameter locks**, a step's own settings: hold SEQ, tap one of the 16 white keys to pick a step (the first black keys pick the bar), and turn K1 to K4. SEL, EDIT, LFO and FX change what they turn, still holding SEQ. A locked value is white and underlined, a step with locks has a white mark. HOME, still holding SEQ, clears the step's.
+- With REC on while it plays, turning a knob records locks as it goes; the sound itself stays as it was.
+- Locks last until the next step that plays or has locks. They are for everything that sounds, as the engine is one sound. A step can have locks and no notes. DELAY locked on one step throws just that step into the echo.
+- 116 locks a pattern, of any engine's settings (another engine's wait), the effects' and the LFO's. Not: VOICES, the voice modes, LEGATO, and the LFO's MOVES.
+- Another PATTERN starts when the one playing ends. MIDI start, continue and stop work, and it stays in step with the MIDI clock.
+
 ## Source
 
-- `app/dsp.c`: the engines, single precision. `app/app.c`: controls and screen.
+- `app/dsp.c`: the engines, single precision. `app/play.h`: the LFO and the arpeggiator. `app/seq.h`: the sequencer. `app/locks.h`: parameter locks. `app/fx.h`: the effects. `app/app.c`: controls and screen.
 - `app/presets.h`, `app/orbit_cal.h`: generated from the plugins' own tables by `tools/gen_presets.cpp`; `app/zip_frames.c` by `tools/gen_zip.cpp 4`. Run them again when a plugin's presets change.
 - `site/`: the browser version (without the page's optional built-in reading voice, whose files fm1-base doesn't include). Its page and worklet are fm1-base's (MPL-2.0); the fonts are OFL. `app.wasm` is built by `tools/build.py pumpapp --web`.
 
 ## Building and checking
 
-- `FM1_BASE=<fm1-base checkout, with its submodule> ./run.sh`: the host simulator and its 39 checks. It replaces `pumpapp` in that checkout with a copy of `app/`.
+- `FM1_BASE=<fm1-base checkout, with its submodule> ./run.sh`: the host simulator and its checks. It replaces `pumpapp` in that checkout with a copy of `app/`.
 - The install file: `python3 tools/build.py pumpapp` in fm1-base, with `JIELI_TOOLCHAIN` and `AC79_SDK` set to JieLi's compiler and SDK. It lands in `pumpapp/build/pump.fwsc`.
 - `tools/check/ccmp.cpp` plays each COIL preset through the plugin and through this one and compares level, tone and pitch; `cmp.cpp` and `zcmp.cpp` compare level and tone for the others.
 - `tools/check/fuzz.c`: COIL with random settings, bends and engine changes, for sanitizers.
+- `tools/check/play.c`: the LFO on everything it can move, and the arpeggiator, in all engines, for sanitizers.
+- `tools/check/seq.c`: the sequencer's timing, wild patterns and locks in all engines, the MIDI clock, recording, and the effects at their limits, for sanitizers.
 - `tools/check/emu_load.sh`: the CPU load in [fm1-emu](https://github.com/joakimeriksson/fm1-emu) with `FM1_STRICT=1` at 360 MHz.
 
 ## Load
 
-Worst single block seen: MODAL's BOWED STRING with 6 notes, 86 %; COIL's BELL SPRING with overlapping low notes, 83 %. No late blocks in either. The limits are in `app/dsp.h` (`ORBIT_VOICES`, `MODAL_VOICES`, `COIL_VOICES`, `WOB_PARTIALS`) and `COIL_LOAD` in `dsp.c`. fm1-live's "starved" count is false for a 512-sample ZIP loop (VOWEL BUZZ), which is as long as the DMA buffer.
+Worst single block seen, with chords changing five times a second:
+
+| | dry | all effects on |
+|---|---|---|
+| COIL, BELL SPRING | 90 % (4 notes) | 80 % (3) |
+| MODAL, BOWED STRING | 89 % (6 notes) | 84 % (5) |
+| ZIP, SOFT ZIPPER PAD | | 80 % (6) |
+| WOB, LIVING REESE | | 67 % (1) |
+| ORBIT, DEFAULT | 53 % (6 notes) | 61 % (6) |
+
+With the sequencer changing chords eight times a second and five locks on every step: BELL SPRING 94 % dry and 84 % with effects, BOWED STRING 91 % and 85 %.
+
+No late blocks in any. The delay or the reverb limits COIL to 3 notes and MODAL to 5 (`fx_limit` in `fx.h`); and they count until the tails are gone, and through a pattern with either locked on any step; the delay's line is 0.69 s, and a longer TIME is halved until it fits. (r2's and r3's notes said 83 % for BELL SPRING: with all four notes in one block it was 97 %.) The LFO adds up to 4 %. The limits are in `app/dsp.h` (`ORBIT_VOICES`, `MODAL_VOICES`, `COIL_VOICES`, `WOB_PARTIALS`) and `COIL_LOAD` in `dsp.c`. fm1-live's "starved" count is false for a 512-sample ZIP loop (VOWEL BUZZ), which is as long as the DMA buffer.
 
 ## COIL here and in the plugin
 

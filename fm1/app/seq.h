@@ -1,0 +1,201 @@
+/* pump on the FM-1: the sequencer. Copyright (c) 2026 wake. Part of dsp.c (included there once, after vm_on/vm_off and
+ * before play.h); it runs in the render. The patterns are plain bytes that the main loop edits and saves while they play. */
+#pragma once
+
+pat_t dsp_pat[NPAT];
+volatile int dsp_play, dsp_rec, dsp_cur, dsp_patn;
+volatile uint32_t dsp_seq_edits, dsp_seq_moves[NPAT];
+static const float STEPS_A_BEAT[6] = {1.0f, 2.0f, 3.0f, 4.0f, 6.0f, 8.0f};
+
+static struct {
+    int on, k, pat, sn, reps, rk;        /* k the step last begun, -1 none; reps, rk: hits left of it, and which step */
+    float t, beats, rt, rdt;             /* t in steps since the pattern began; rt, rdt: when its next hit comes and how far apart */
+    struct { uint8_t note; float off; } s[16];           /* what sounds, and until when */
+    int cont;                            /* MIDI's continue: on from where it stopped */
+    int skip;                            /* a step just recorded ahead of its time: not again this once */
+    struct { uint8_t note, step, pat; uint32_t mv; float at; } r[16];       /* recording: the keys held; at in beats, mv the pattern's dsp_seq_moves then */
+    int rn, entry;                       /* entry: keys held of the step being entered by hand, en[] */
+    uint8_t en[8];
+    int ep, ec;                          /* and its pattern and step, */
+    uint32_t emv;                        /* and dsp_seq_moves then */
+    uint32_t ext;                        /* MIDI clocks since its start, 0: none comes */
+    int age;
+    rng_t rng;
+} sq = {.skip = -1, .rng = {0x5E9u}};
+
+static void locks_step(int pat, int step);
+static int locks_on(int pat, int step);
+static float seq_start(const pat_t *p, int k) { return (float)k + ((k & 1) ? 0.01f * (float)p->swing : 0.0f); }
+/* a voice belongs to a pitch, but the keys, the arpeggiator and the sequencer may each hold the same one: it ends when the
+ * last of them lets go. The caller has taken it off its own list */
+static uint32_t live[4];                 /* the pitches held by hand or by MIDI */
+static int arp_has(int note);
+static void let_go(int note)
+{
+    int i;
+    if (live[note >> 5 & 3] >> (note & 31) & 1u || arp_has(note)) return;
+    for (i = 0; i < sq.sn; i++) if (sq.s[i].note == note) return;
+    vm_off(note);
+}
+static void rec_end(int i)               /* a recorded note is over: how long it was held. Not if its step has been moved or replaced */
+{
+    if (sq.r[i].mv == dsp_seq_moves[sq.r[i].pat]) {
+        pat_t *p = &dsp_pat[sq.r[i].pat];
+        p->s[sq.r[i].step].len = (uint8_t)clampi((int)((sq.beats - sq.r[i].at) * STEPS_A_BEAT[clampi(p->rate, 0, 5)] * 4.0f + 0.5f), 1, 4 * NSTEP - 1);
+        dsp_seq_edits++;
+    }
+    sq.r[i] = sq.r[--sq.rn];
+}
+static void seq_quiet(void)
+{
+    while (sq.sn > 0) let_go(sq.s[--sq.sn].note);
+}
+static void seq_note(int note, float vel, float off)
+{
+    int i;
+    if (note < 0 || note > 127) return;
+    for (i = 0; i < sq.sn && sq.s[i].note != note; i++) { }
+    if (i == 16) return;
+    if (i == sq.sn) sq.sn++;
+    sq.s[i].note = (uint8_t)note; sq.s[i].off = off;
+    vm_on(note, vel);
+}
+static void seq_offs(void)
+{
+    int i;
+    for (i = 0; i < sq.sn; )
+        if (sq.s[i].off <= sq.t + 1e-4f) { int note = sq.s[i].note; sq.s[i] = sq.s[--sq.sn]; let_go(note); }
+        else i++;
+}
+static void seq_hit(const pat_t *p, int k, float at, float most)
+{
+    const step_t *s = &p->s[k];
+    float len = fm_minf((float)s->len * 0.25f, most);
+    int i, mut = rng_uni(&sq.rng) * 100.0f < (float)p->mutate, from = k, up = 0;
+    if (mut) {                           /* MUTATE: this once another step's notes, or its own an octave away */
+        for (i = 0; i < 8; i++) { int j = (int)(rng_uni(&sq.rng) * (float)p->steps); if (j < p->steps && p->s[j].n[0]) { from = j; break; } }
+        if (rng_uni(&sq.rng) < 0.35f) up = rng_bi(&sq.rng) > 0.0f ? 12 : -12;
+    }
+    for (i = 0; i < 4; i++)
+        if (p->s[from].n[i]) seq_note(p->s[from].n[i] + p->transpose + up, (float)s->vel / 127.0f, at + len);
+}
+static void seq_tick(void)               /* a chunk */
+{
+    pat_t *p;
+    float inc;
+    if (dsp_play && !sq.on) {
+        if (!sq.cont) { sq.k = -1; sq.t = sq.beats = 0.0f; sq.pat = clampi(dsp_patn, 0, NPAT - 1); }
+        sq.on = 1; sq.cont = 0; sq.reps = 0; sq.skip = -1; sq.rn = 0;
+    } else if (!dsp_play && sq.on) {
+        while (sq.rn > 0) rec_end(0);    /* (keys still down: recorded as far as here) */
+        seq_quiet(); sq.on = 0; sq.ext = 0;
+        locks_step(0, -1);
+    }
+    dsp_view.step = sq.on ? sq.k : -1;
+    dsp_view.pat = sq.pat;
+    if (!sq.on) return;
+    p = &dsp_pat[sq.pat];
+    if (p->steps < 1 || p->steps > NSTEP) p->steps = 16;
+    if (sq.k + 1 >= p->steps && sq.t >= (float)p->steps) {           /* round again, or on to the pattern chosen meanwhile */
+        int i, n = p->steps;
+        sq.t -= (float)n; sq.rt -= (float)n; sq.k = -1;
+        for (i = 0; i < sq.sn; i++) sq.s[i].off -= (float)n;
+        if (sq.pat != dsp_patn) { sq.pat = clampi(dsp_patn, 0, NPAT - 1); p = &dsp_pat[sq.pat]; sq.skip = -1; }
+    }
+    if (vm.mode == M_POLY) seq_offs();   /* (one voice: the next note first, so LEGATO slides into it) */
+    if (sq.k + 1 < p->steps && sq.t >= seq_start(p, sq.k + 1)) {
+        const step_t *s = &p->s[++sq.k];
+        sq.reps = 0;
+        if (sq.skip == sq.k) sq.skip = -1;
+        else if (rng_uni(&sq.rng) * 10.0f < (float)(s->play >> 4) && ((s->n[0] && s->len) || locks_on(sq.pat, sq.k))) {
+            locks_step(sq.pat, sq.k);    /* (before its notes; a step may have locks and no notes) */
+            if (s->n[0] && s->len) {
+            sq.reps = (s->play & 15) - 1;
+            sq.rdt = 1.0f / (float)(sq.reps + 1); sq.rk = sq.k; sq.rt = seq_start(p, sq.k) + sq.rdt;
+            seq_hit(p, sq.k, seq_start(p, sq.k), sq.reps ? 0.8f * sq.rdt : 64.0f);
+            }
+        }
+    }
+    if (sq.reps > 0 && sq.t >= sq.rt) { seq_hit(p, sq.rk, sq.rt, 0.8f * sq.rdt); sq.rt += sq.rdt; sq.reps--; }
+    if (vm.mode != M_POLY) seq_offs();
+    inc = bpm * (1.0f / 60.0f) * ((float)CH / SR);
+    if (sq.ext) {                        /* in step with the MIDI clock, not only as fast */
+        inc += fm_clampf((float)(sq.ext - 1u) / 24.0f - sq.beats, -0.5f, 0.5f) * 0.01f;
+        if (++sq.age > (int)(0.5f * SR / CH)) sq.ext = 0;
+    }
+    inc = fm_maxf(inc, 0.0f);
+    sq.beats += inc;
+    sq.t += inc * STEPS_A_BEAT[clampi(p->rate, 0, 5)];
+}
+static void seq_start_over(void)         /* MIDI's start, in its place among the notes: those before it belong to the take before, those after to the new */
+{
+    while (sq.rn > 0) rec_end(0);
+    seq_quiet();
+    sq.k = -1; sq.t = sq.beats = 0.0f; sq.pat = clampi(dsp_patn, 0, NPAT - 1);
+    sq.on = 1; sq.cont = 0; sq.reps = 0; sq.skip = -1;
+}
+void dsp_clock(int st)                   /* in the render: MIDI's clock, start, continue and stop */
+{
+    if (st == 0xFA) { sq.ext = 0; sq.age = 0; dsp_play = 2; if (!dsp_midi(0xFAu, 0u, 0u)) seq_start_over(); }
+    else if (st == 0xFB) { if (!sq.on) { sq.cont = 1; sq.ext = (uint32_t)(sq.beats * 24.0f + 0.5f); sq.age = 0; } dsp_play = 2; }
+    else if (st == 0xFC) dsp_play = 0;
+    else if (dsp_play == 2) { sq.ext++; sq.age = 0; }
+}
+
+/* ---- recording: every note as it goes to the voices, from the keys or the arpeggiator */
+static void rec_put(step_t *s, int note, float vel)
+{
+    int i;
+    for (i = 0; i < 4 && s->n[i] && s->n[i] != note; i++) { }
+    if (i == 4) i = 3;
+    s->n[i] = (uint8_t)note;
+    s->vel = (uint8_t)clampi((int)(vel * 127.0f + 0.5f), 1, 127);
+    if (!s->play) s->play = 10 << 4 | 1;
+    dsp_seq_edits++;
+}
+static void rec_on(int note, float vel)
+{
+    pat_t *p;
+    if (!dsp_rec || note < 1) return;
+    if (!sq.on && sq.entry && sq.emv != dsp_seq_moves[sq.ep]) sq.entry = 0;  /* (its step was moved, replaced or emptied: a new one) */
+    if (!sq.on && sq.entry == 0) { sq.ep = clampi(dsp_patn, 0, NPAT - 1); sq.emv = dsp_seq_moves[sq.ep]; sq.ec = clampi(dsp_cur, 0, dsp_pat[sq.ep].steps - 1); }
+    p = &dsp_pat[sq.on ? sq.pat : sq.ep];
+    if (note - p->transpose < 1 || note - p->transpose > 127) return;        /* (a step can't hold it) */
+    if (!sq.on) {                        /* stopped: a step at a time, a chord if keys overlap */
+        step_t *s;
+        if (sq.entry == 8) return;
+        s = &p->s[sq.ec];                /* (where its first key went, whatever is chosen meanwhile) */
+        if (sq.entry++ == 0) { s->n[0] = s->n[1] = s->n[2] = s->n[3] = 0; if (!s->len) s->len = 3; }
+        sq.en[sq.entry - 1] = (uint8_t)note;
+        rec_put(s, note - p->transpose, vel);
+        return;
+    }
+    {
+        int k = (int)(sq.t + 0.5f), i;
+        step_t *s;
+        if (sq.t >= seq_start(p, sq.k + 1) - 0.5f && sq.k + 1 <= p->steps) k = sq.k + 1; else k = sq.k < 0 ? 0 : sq.k;
+        if (k > sq.k) sq.skip = k % p->steps;
+        k %= p->steps;
+        s = &p->s[k];
+        if (!s->n[0]) s->len = 2;
+        rec_put(s, note - p->transpose, vel);
+        /* the same pitch again without a release between (the arpeggiator at a full GATE) ends the one before; those whose step has
+         * been moved are done with */
+        for (i = sq.rn - 1; i >= 0; i--) if (sq.r[i].note == note || sq.r[i].mv != dsp_seq_moves[sq.r[i].pat]) rec_end(i);
+        i = sq.rn;
+        if (i < 16) { sq.r[i].note = (uint8_t)note; sq.r[i].step = (uint8_t)k; sq.r[i].pat = (uint8_t)sq.pat; sq.r[i].mv = dsp_seq_moves[sq.pat]; sq.r[i].at = sq.beats; sq.rn++; }
+    }
+}
+static void rec_off(int note)
+{
+    int i;
+    if (!sq.on) {
+        for (i = 0; i < sq.entry && sq.en[i] != note; i++) { }
+        if (i == sq.entry) return;       /* (held since before) */
+        sq.en[i] = sq.en[--sq.entry];
+        if (sq.entry == 0 && dsp_rec && dsp_patn == sq.ep && dsp_cur == sq.ec && sq.emv == dsp_seq_moves[sq.ep]) dsp_cur = (dsp_cur + 1) % dsp_pat[clampi(dsp_patn, 0, NPAT - 1)].steps;
+        return;
+    }
+    sq.entry = 0;
+    for (i = 0; i < sq.rn; i++) if (sq.r[i].note == note) { rec_end(i); return; }
+}

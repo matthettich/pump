@@ -14,11 +14,44 @@ enum { ENG_ORBIT, ENG_MODAL, ENG_WOB, ENG_ZIP, ENG_COIL, NENG };
 #define COIL_VOICES 4
 #define TRAIL 512                        /* points of ORBIT's path (a power of two) */
 
+/* the LFO and the arpeggiator: written by the main loop a float at a time, read by the render */
+enum { LF_RATE, LF_DEPTH, LF_TO, LF_SHAPE, LF_NP };      /* TO: 0 nothing, 1 pitch, 2 level, 3 + i the engine's setting i */
+enum { LS_SINE, LS_TRI, LS_SAW, LS_SQUARE, LS_RANDOM, LS_DRIFT };
+enum { AR_PATTERN, AR_RATE, AR_OCT, AR_GATE, AR_TEMPO, AR_SWING, AR_HOLD, AR_ACCENT, AR_ON, AR_NP };
+enum { AP_UP, AP_DOWN, AP_UPDOWN, AP_RANDOM, AP_PLAYED, AP_CHORD };
+extern volatile float dsp_lfo[LF_NP], dsp_arp[AR_NP];
+/* the effects */
+enum { FX_TIME, FX_FEEDBACK, FX_TONE, FX_MIX, FX_SIZE, FX_DECAY, FX_DAMP, FX_VERB, FX_DRIVE, FX_CRUSH, FX_WARBLE, FX_PING, FX_NP };
+extern volatile float dsp_fx[FX_NP];
+extern volatile float dsp_tune;                          /* cents */
+/* the sequencer: patterns of bytes, edited by the main loop and the recording, played by the render */
+#define NPAT 8
+#define NSTEP 64
+typedef struct { uint8_t n[4], vel, len, play; } step_t; /* its notes (0 none), len in quarters of a step (0 a rest), play: CHANCE in tenths << 4 | hits */
+typedef struct { uint8_t steps, rate, swing, mutate; int8_t transpose; uint8_t spare[3]; step_t s[NSTEP]; } pat_t;
+extern pat_t dsp_pat[NPAT];
+extern volatile int dsp_play, dsp_rec, dsp_cur, dsp_patn;       /* dsp_play 1 the button's, 2 MIDI's; dsp_cur the step to enter next */
+extern volatile uint32_t dsp_seq_moves[NPAT];            /* goes up when steps are moved or replaced (SHIFT, DICE, emptied) */
+extern volatile uint32_t dsp_seq_edits;                  /* goes up with every note recorded */
+void dsp_clock(int st);                                  /* render context: MIDI's F8, FA, FB, FC */
+/* parameter locks (locks.h) */
+#define NLOCK 116                        /* a pattern */
+#define LOCK_FX (NENG * MAXP)            /* a setting's number: engine * MAXP + setting, then the effects', then the LFO's */
+#define LOCK_LFO (LOCK_FX + FX_NP)
+#define LOCK_IDS (LOCK_LFO + LF_NP)
+extern const pspec_t LF_SPEC[LF_NP], FX_SPEC[FX_NP];
+extern uint32_t dsp_lock[NPAT][NLOCK];
+extern volatile uint32_t dsp_lock_edits; /* goes up with every change to them */
+const pspec_t *lock_spec(int id);        /* 0: there is no such setting, or it can't be locked */
+uint32_t lock_word(int id, int step, float v);
+float lock_value(uint32_t w);
+float spec_norm(const pspec_t *s, float v);              /* a setting's value <-> 0..1 along its knob */
+float spec_value(const pspec_t *s, float n);
 void dsp_init(void);
 /* main loop: play these settings from the next block on (another engine or preset: after a short fade) */
 void dsp_set(int eng, const float *v, int fresh);
 void dsp_key(int note, int vel);         /* main loop: vel 0 = off */
-void dsp_midi(uint32_t st, uint32_t d1, uint32_t d2);   /* render context */
+int dsp_midi(uint32_t st, uint32_t d1, uint32_t d2);    /* render context; 0: no room, it didn't get in */
 void dsp_render(float *l, float *r, int n);             /* render context; n a multiple of DSP_CHUNK */
 void dsp_bpm(float b);                   /* WOB's clock */
 void dsp_voice_cap(int cap);             /* new notes keep to this many voices */
@@ -27,7 +60,9 @@ void dsp_panic(void);
 /* what the screen reads: written by the render, a torn read only misplaces a pixel */
 typedef struct {
     volatile int eng, voices;
-    volatile float level;
+    volatile float level, lfo;           /* lfo: where it is, -1..1 */
+    volatile int step, pat, fx;               /* the sequencer's step, -1 stopped; an effect is on */
+    volatile uint32_t arps;              /* the arpeggiator's steps so far */
     float trail[TRAIL][3];               /* ORBIT: the newest voice's path, centred and scaled */
     volatile uint32_t trail_w;
     volatile float chaos;
