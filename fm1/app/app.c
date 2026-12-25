@@ -831,10 +831,10 @@ static void pat_sound(int n)             /* now (nothing plays) */
 }
 static struct { float v[MAXP]; int eng, pre; uint32_t key, sum; } ready[2] = {{.key = ~0u}, {.key = ~0u}};        /* the sounds the render has waiting */
 static uint32_t took;
-static void sounds_back(void)            /* a preset is gone or another: nothing waits with what it was */
+static void sounds_back(int place)       /* a preset is gone or another: nothing waits with what it was */
 {
     int i;
-    for (i = 0; i < 2; i++) { dsp_next_sound(i, -1, 0, 0); ready[i].key = ~0u; }
+    for (i = 0; i < 2; i++) if (ready[i].pre == USER0 + place) { dsp_next_sound(i, -1, 0, 0); ready[i].key = ~0u; }
 }
 static void prepare(int at, int n)
 {

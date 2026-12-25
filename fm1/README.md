@@ -23,6 +23,7 @@ Install files, newest last. Back up the unit first.
 | `firmware/pump-fm1-5-engines-r12.fwsc` | the same, with a song mode, patterns with a sound of their own, copy and paste, an acid line and even rhythms, MIDI clock out | fm1-emu |
 | `firmware/pump-fm1-5-engines-r13.fwsc` | the same, with a review's fixes for the song and the presets. **Use r14: HOME held while a song changes presets can delete the wrong one** | fm1-emu |
 | `firmware/pump-fm1-5-engines-r14.fwsc` | the same, with that fixed | fm1-emu |
+| `firmware/pump-fm1-5-engines-r15.fwsc` | the same; storing a preset just as a pattern begins no longer holds up that pattern's sound | fm1-emu |
 
 r2: the limiter sees a peak coming and turns down for it (it cut the tops off when loud notes lined up); COIL fades a ringing spring before another note takes it, and is 3 dB lower and lighter; LATE and a count take the place of CPU on the screen if a block was ever not ready in time.
 
