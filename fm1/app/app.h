@@ -8,8 +8,8 @@
 #define APP_BLOCK 256u                   /* 5.8 ms at 44.1 kHz */
 #define APP_TOUCH                        /* velocity from the keys */
 
-enum { OBJ_SETTINGS, OBJ_PANEL, OBJ_SEQ, OBJ_LOCK, OBJ_NOBJ };
-#define APP_STORE_MAP {0xFC000u, 0xDC000u, 0xDE000u, 0xDA000u}
+enum { OBJ_SETTINGS, OBJ_PANEL, OBJ_SEQ, OBJ_LOCK, OBJ_USER, OBJ_USER2, OBJ_NOBJ };
+#define APP_STORE_MAP {0xFC000u, 0xDC000u, 0xDE000u, 0xDA000u, 0xD8000u, 0xD6000u}
 
 void app_init(void);
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12);
@@ -18,6 +18,11 @@ void app_ui_init(void);
 void app_frame(void);
 void app_input_only(void);
 void app_say(const char *a, const char *b);
+
+#define APP_TICK_FAST                    /* MIDI clock out */
+void app_tick_fast(void);
+#define APP_SYSEX                        /* presets to and from a computer (user.h) */
+int app_sysex(const uint8_t *p, uint32_t n);
 
 #define APP_HOST_EXPECT
 int app_expect(const char *what, int *got);

@@ -1,0 +1,207 @@
+# presets of one's own: SAVE held makes one, PRESET goes through them after the engine's, HOME held deletes one
+wait 900
+expect users 0
+turn K1 10
+wait 100
+expect k1 35
+press SAVE
+wait 900
+release SAVE
+wait 300
+expect users 1
+expect preset 128
+expect dirty 0
+shot user1.png
+turn K1 5
+wait 100
+expect k1 40
+tap HOME
+wait 100
+expect k1 35
+# a second, then through them and on to the next engine and back
+turn K1 -10
+wait 100
+press SAVE
+wait 900
+release SAVE
+wait 300
+expect users 2
+expect preset 129
+turn PRESET -1
+wait 100
+expect preset 128
+expect k1 35
+turn PRESET 1
+wait 100
+expect preset 129
+expect k1 25
+turn PRESET 1
+wait 100
+expect eng 1
+expect preset 0
+turn PRESET -1
+wait 100
+expect eng 0
+expect preset 129
+turn PRESET -2
+wait 100
+expect eng 0
+turn PRESET 1
+wait 100
+expect preset 128
+# kept over a restart
+tap SAVE
+wait 300
+reboot
+wait 900
+expect users 2
+expect preset 128
+expect k1 35
+# the computer: who, the list, a place read, one written over it, one played, one deleted
+sysex F0 7D 50 4D 01 33 F7
+wait 50
+expect_sysex F0 7D 50 4D 41 02 0F 05 38 00 01 33 F7
+sysex F0 7D 50 4D 04 F7
+wait 50
+expect_sysex F0 7D 50 4D 4F 04 02 F7
+sysex F0 7D 50 4D 04 01 00 00 00 F7
+wait 50
+expect_sysex F0 7D 50 4D 44 01 05 F7
+expect users 2
+sysex_out
+sysex F0 7D 50 4D 05 00 F7
+wait 50
+expect_sysex F0 7D 50 4D 45 00 1C 00 00 4F 52 42 49 54 20 31 20 20 20 20 20 20 20 20 20 10 05 01 01 00 4F 52 42 49 54 20 32 20 20 20 20 20 20 20 20 20 24 0E 00 F7
+sysex F0 7D 50 4D 02 05 F7
+wait 50
+expect_sysex F0 7D 50 4D 4F 02 04 F7
+# (one that isn't the one listed isn't read)
+sysex F0 7D 50 4D 02 01 24 0F 00 F7
+wait 50
+expect_sysex F0 7D 50 4D 4F 02 05 F7
+sysex F0 7D 50 4D 04 01 24 0E 00 F7
+wait 200
+expect_sysex F0 7D 50 4D 44 01 00 F7
+expect users 1
+# nonsense is refused
+sysex F0 7D 50 4D 03 7E 04 41 F7
+wait 50
+expect_sysex F0 7D 50 4D 43 7E 02 F7
+sysex F0 7D 50 4D 09 F7
+wait 50
+expect_sysex F0 7D 50 4D 4F 09 02 F7
+expect users 1
+# a place with a preset in it isn't written over; an empty one is written to
+sysex F0 7D 50 4D 03 00 00 4F 54 48 45 52 20 20 20 20 20 20 20 20 20 20 20 1E 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 F7
+wait 200
+expect_sysex F0 7D 50 4D 43 00 05 F7
+expect users 1
+# HOME held
+press HOME
+wait 2200
+release HOME
+wait 200
+expect users 0
+expect preset 0
+expect k1 35
+# a pattern's sound deleted while it waits for its turn: what plays stays
+press SAVE
+wait 900
+release SAVE
+wait 300
+expect users 1
+expect preset 128
+tap SEQ
+wait 60
+tap SEL
+tap SEL
+tap SEL
+tap SEL
+tap SEL
+wait 60
+expect sub 5
+turn K1 1
+wait 60
+turn SELECT -3
+wait 60
+turn K1 1
+wait 60
+expect pat 1
+turn ALGO 2
+wait 200
+expect eng 2
+turn SELECT 3
+wait 60
+turn K1 1
+wait 60
+turn SELECT -3
+wait 60
+tap PLAY
+wait 300
+turn K1 -1
+wait 100
+expect pat 0
+expect eng 2
+sysex F0 7D 50 4D 04 00 10 05 01 F7
+wait 200
+expect_sysex F0 7D 50 4D 44 00 00 F7
+expect users 0
+wait 2200
+expect eng 2
+tap PLAY
+wait 100
+# HOME held while the pattern changes to another preset of one's own: neither is deleted
+press SAVE
+wait 900
+release SAVE
+wait 300
+expect users 1
+expect preset 128
+expect pat 0
+turn SELECT 3
+wait 60
+turn K1 -1
+turn K1 1
+wait 60
+turn SELECT -3
+wait 60
+turn K1 1
+wait 200
+expect pat 1
+turn ALGO 1
+wait 200
+press SAVE
+wait 900
+release SAVE
+wait 300
+expect users 2
+expect preset 129
+turn SELECT 3
+wait 60
+turn K1 -1
+turn K1 1
+wait 60
+tap PLAY
+wait 200
+turn SELECT -3
+wait 60
+turn K1 -1
+wait 60
+expect pat 0
+tap HOME
+wait 60
+expect view 0
+expect preset 129
+press HOME
+wait 2600
+release HOME
+wait 100
+expect preset 128
+expect users 2
+tap PLAY
+wait 100
+press HOME
+wait 2300
+release HOME
+wait 100
+expect users 1
