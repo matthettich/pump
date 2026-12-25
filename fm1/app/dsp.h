@@ -30,6 +30,19 @@ extern volatile float dsp_tune;                          /* cents */
 #define NSTEP 64
 typedef struct { uint8_t n[4], vel, len, play; } step_t; /* its notes (0 none), len in quarters of a step (0 a rest), play: CHANCE in tenths << 4 | hits */
 typedef struct { uint8_t steps, rate, swing, mutate; int8_t transpose; uint8_t snd_eng, snd_pre, spare; step_t s[NSTEP]; } pat_t;     /* snd_eng: the engine + 1 of the pattern's own sound, 0 none; snd_pre: its preset, spare: a user preset's fingerprint */
+/* the drums (drums.h): a byte a step, so an empty one is 0: how hard | (hits - 1) << 2 | (8 - chance in eighths) << 5 */
+enum { DR_KICK, DR_SNARE, DR_HAT, DR_PERC, NLANE };
+enum { DK_TUNE, DK_DECAY, DK_TONE, DK_LEVEL, DK_NP };    /* a lane's knobs, -100 .. 100, 0 as the kit has it */
+enum { DS_NONE, DS_SOFT, DS_HIT, DS_ACCENT };
+#define DS_HITS(s) (((s) >> 2 & 7u) + 1u)
+#define DS_CHANCE(s) (8u - ((s) >> 5 & 7u))
+#define NKIT 4
+extern const char *const KIT_NAME[NKIT];
+typedef struct { uint8_t len, spare[3], s[NLANE][NSTEP]; } drum_pat_t;
+typedef struct { uint8_t kit, pump, level, mute; int8_t knob[NLANE][DK_NP]; } drum_set_t;
+extern drum_pat_t dsp_drum[NPAT];
+extern drum_set_t dsp_kit;
+void dsp_drum_key(int lane, int vel);    /* main loop */
 #define NSONG 31
 typedef struct { uint8_t n, on; struct { uint8_t pat, times; } e[NSONG]; } song_t;        /* on: PLAY goes through it */
 extern pat_t dsp_pat[NPAT];
@@ -95,6 +108,8 @@ typedef struct {
     volatile uint32_t sounds;            /* goes up when a pattern has brought its sound */
     volatile int song;                   /* where in the song, -1 not in it */
     volatile int step, pat, fx;               /* the sequencer's step, -1 stopped; an effect is on */
+    volatile int dstep;                  /* the drums' step */
+    volatile uint32_t dhit[NLANE];       /* and each one's strikes so far */
     volatile uint32_t arps;              /* the arpeggiator's steps so far */
     float trail[TRAIL][3];               /* ORBIT: the newest voice's path, centred and scaled */
     volatile uint32_t trail_w;

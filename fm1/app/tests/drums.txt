@@ -1,0 +1,131 @@
+# the drums' page: SEQ twice. White keys are steps, the first black four pick and play a drum, the next four mute
+wait 900
+tap SEQ
+wait 60
+expect view 6
+tap SEQ
+wait 60
+expect view 7
+expect lane 0
+# F: step 1, a hit; again: an accent; again soft; again none
+key 0 down
+wait 60
+key 0 up
+expect drums 1
+wait 60
+key 0 down
+wait 60
+key 0 up
+wait 60
+key 0 down
+wait 60
+key 0 up
+wait 60
+expect drums 1
+key 0 down
+wait 60
+key 0 up
+wait 60
+expect drums 0
+key 0 down
+wait 60
+key 0 up
+wait 60
+# the second black key: the snare; A (white 3), B
+key 3 down
+wait 60
+key 3 up
+expect lane 1
+key 7 down
+wait 60
+key 7 up
+expect drums 2
+expect dcur 4
+# it plays, and the synth's keys are not played
+expect voices 0
+tap PLAY
+wav drums.wav
+wait 2100
+wavstop
+expect peak_db_min -20
+expect voices 0
+shot drums1.png
+tap PLAY
+wait 60
+expect dstep -1
+# DICE
+tap SEL
+wait 60
+tap SEL
+wait 60
+turn K1 2
+wait 60
+expect kit 2
+tap SEL
+wait 60
+turn K1 1
+wait 100
+shot drums2.png
+turn K1 -1
+wait 60
+expect drums 2
+# length: longer goes on as before
+tap SEL
+wait 40
+tap SEL
+wait 40
+tap SEL
+wait 40
+turn K4 16
+wait 60
+expect drums 4
+tap OCT+
+wait 60
+expect dcur 20
+expect octave 0
+# mute the kick: the fifth black key
+key 10 down
+wait 60
+key 10 up
+wait 60
+expect mute 1
+key 10 down
+wait 60
+key 10 up
+wait 60
+expect mute 0
+# recorded as it plays
+tap REC
+tap PLAY
+wait 300
+key 5 down
+wait 60
+key 5 up
+wait 60
+expect lane 2
+expect drums 5
+tap PLAY
+tap REC
+# saved, and there after a reboot
+tap SAVE
+wait 1500
+expect pdirty 0
+reboot
+wait 900
+expect drums 5
+expect kit 2
+# copy and paste bring them along, and SEQ again is back to the sound
+expect view 7
+tap SEQ
+wait 60
+expect view 0
+# REC held on the page empties them alone
+tap SEQ
+wait 40
+tap SEQ
+wait 40
+press REC
+wait 1200
+release REC
+wait 60
+expect drums 0

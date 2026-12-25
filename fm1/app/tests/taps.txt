@@ -10,6 +10,9 @@ tap REC
 wait 60
 tap SEQ
 wait 60
+expect view 7
+tap SEQ
+wait 60
 expect view 0
 expect filled 1
 wait 47
@@ -75,6 +78,9 @@ expect rec 0
 expect view 6
 tap SEQ
 wait 60
+expect view 7
+tap SEQ
+wait 60
 expect view 0
 wait 47
 tap ARP
@@ -129,28 +135,28 @@ wait 30
 expect lock 0
 release SEQ
 wait 40
-expect view 0
+expect view 7
 wait 61
 press SEQ
 wait 30
 expect lock 0
 release SEQ
 wait 40
-expect view 6
+expect view 0
 wait 68
 press SEQ
 wait 30
 expect lock 0
 release SEQ
 wait 40
-expect view 0
+expect view 6
 wait 75
 press SEQ
 wait 30
 expect lock 0
 release SEQ
 wait 40
-expect view 6
+expect view 7
 wait 82
 press SEQ
 wait 30
@@ -171,4 +177,4 @@ wait 30
 expect lock 0
 release SEQ
 wait 40
-expect view 0
+expect view 7

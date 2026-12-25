@@ -28,6 +28,9 @@ static struct {
     rng_t rng;
 } sq = {.skip = -1, .rng = {0x5E9u}};
 
+static void drums_begin(void);
+static void drums_step(int pat, float beat);
+static void drums_more(float beat);
 static void locks_step(int pat, int step);
 static int locks_on(int pat, int step);
 static float seq_start(const pat_t *p, int k) { return (float)k + ((k & 1) ? 0.01f * (float)p->swing : 0.0f); }
@@ -101,6 +104,7 @@ int dsp_next_pat(void)
 static void seq_begin(int at)            /* from the top: the pattern chosen, or the song from an entry on */
 {
     sq.k = -1; sq.t = sq.beats = 0.0f; sq.sp = sq.sr = 0;
+    drums_begin();
     if (song_on()) sq.sp = clampi(at, 0, dsp_song.n - 1);
     sq.pat = song_on() ? song_pat(sq.sp) : clampi(dsp_patn, 0, NPAT - 1);
 }
@@ -137,12 +141,14 @@ static void seq_tick(void)               /* a chunk */
         sq.t -= (float)n; sq.rt -= (float)n; sq.k = -1;
         for (i = 0; i < sq.sn; i++) sq.s[i].off -= (float)n;
         seq_onward();
-        if (sq.pat != was) { p = &dsp_pat[sq.pat]; if (p->steps < 1 || p->steps > NSTEP) p->steps = 16; sq.skip = -1; }
+        if (sq.pat != was) { p = &dsp_pat[sq.pat]; if (p->steps < 1 || p->steps > NSTEP) p->steps = 16; sq.skip = -1; drums_begin(); }
     }
+    drums_more(sq.beats);
     if (vm.mode == M_POLY) seq_offs();   /* (one voice: the next note first, so LEGATO slides into it) */
     if (sq.k + 1 < p->steps && sq.t >= seq_start(p, sq.k + 1)) {
         const step_t *s = &p->s[++sq.k];
         sq.reps = 0;
+        drums_step(sq.pat, sq.beats);
         if (sq.skip == sq.k) sq.skip = -1;
         else if (rng_uni(&sq.rng) * 10.0f < (float)(s->play >> 4) && ((s->n[0] && s->len) || locks_on(sq.pat, sq.k))) {
             locks_step(sq.pat, sq.k);    /* (before its notes; a step may have locks and no notes) */

@@ -10,7 +10,7 @@ volatile float dsp_fx[FX_NP] = FX_DEFAULTS;
 static const float FX_BEATS[9] = {0.125f, 1.0f / 6.0f, 0.25f, 1.0f / 3.0f, 0.5f, 0.75f, 2.0f / 3.0f, 1.0f, 1.5f};
 static const int FX_LINE[8] = {1801, 1523, 1327, 1031, 379, 277, 142, 107};      /* four lines, four allpasses */
 #define FXF 512                          /* the flanger's, 11.6 ms */
-static int16_t fxf[2][FXF] PLAT_SPARE;
+static int16_t fxf[2][FXF];
 static float fxw[2][FXW], fxh[4];        /* fxh: a half-band filter's odd taps, 1 3 5 7 from the middle */
 static struct {
     int wet, still;                      /* still: chunks since the lines last sounded */

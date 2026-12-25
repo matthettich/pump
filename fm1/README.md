@@ -28,6 +28,7 @@ Install files, newest last. Back up the unit first.
 | `firmware/pump-fm1-5-engines-r17.fwsc` | WOB a good deal lighter, steps with locks flash, a speed test that can't hold the FM-1 up | fm1-emu |
 | `firmware/pump-fm1-5-engines-r18.fwsc` | both of the FM-1's cores: the heavy sounds take a little over half the time | fm1-emu, at the speed measured on a real FM-1 |
 | `firmware/pump-fm1-r19.fwsc` | and ACID, a ring modulator and a flanger | the same |
+| `firmware/pump-fm1-r20.fwsc` | and drums beside the synth | the same |
 
 r2: the limiter sees a peak coming and turns down for it (it cut the tops off when loud notes lined up); COIL fades a ringing spring before another note takes it, and is 3 dB lower and lighter; LATE and a count take the place of CPU on the screen if a block was ever not ready in time.
 
@@ -63,6 +64,8 @@ r18: each engine's voices are shared between the FM-1's two cores (`both` in `ds
 
 r19: ACID (pump ACID's voice, all five models; the tone within half a dB of the plugin's in most octaves, 6 dB lower to sit with the others; `tools/check/acmp.cpp`). FX has a fourth page, MOTION: RING and its FREQ (from 0.5 Hz, so a tremolo too), FLANGE and its RATE. What earlier versions saved loads, locks included (`LOCK_ENG`, `LOCK_FX`: a lock's number never moves).
 
+r20: the drums (below, `drums.h`): four lanes, four kits, their own steps in every pattern. SEQ goes from the notes to the drums and then back to the sound. MIDI channel 10 plays them, so with MIDI CH at ALL the synth no longer hears that channel. They are an object of their own in the flash: older versions leave it alone.
+
 `firmware/SHA256SUMS` has their checksums. Add a file for each release; don't replace one.
 
 ## Buttons
@@ -75,7 +78,7 @@ r19: ACID (pump ACID's voice, all five models; the tone within half a dB of the 
 | ARP | tap: on or off. Hold: its two pages, PATTERN, RATE, OCTAVES, GATE and TEMPO, SWING, HOLD, ACCENT |
 | ENV | the last of the sound's pages, and back |
 | HOME | from another page: back to the sound's. There: the preset as it came, the LFO off. Held two seconds on a preset of your own: deletes it |
-| SEQ | tap: the sequencer's page. Hold: parameter locks (both below) |
+| SEQ | tap: the sequencer's page, again: the drums', again: back. Hold: parameter locks (both below) |
 | PLAY | starts and stops the pattern, on any page |
 | REC | tap: record. Hold a second: empty the pattern (DICE to the left brings it back) |
 | FX | three pages: delay (TIME, FEEDBACK, TONE, DELAY), reverb (SIZE, DECAY, DAMP, REVERB), dirt (DRIVE, CRUSH, WARBLE and PING, the delay's ping-pong). Lit while any is on |
@@ -102,6 +105,17 @@ Eight patterns of up to 64 steps, up to 4 notes a step.
 - **Copy and paste:** hold SEQ; OCT- copies the pattern, OCT+ puts it in the one chosen now. Its locks and its sound go along.
 - MUTATE is the chance that a step borrows another's notes or jumps an octave, that once; the pattern stays. DICE to the right makes a new pattern of the notes already in it, to the left brings the old one back.
 - **Parameter locks**, a step's own settings: hold SEQ, tap one of the 16 white keys to pick a step (the first black keys pick the bar), and turn K1 to K4. Steps with locks flash, and so do EDIT, FX and LFO where the step picked has locks of theirs. SEL, EDIT, LFO and FX change what they turn, still holding SEQ. A locked value is white and underlined, a step with locks has a white mark. HOME, still holding SEQ, clears the step's.
+
+### Drums
+
+KICK, SNARE, HAT and PERC, synthesised, beside whatever the synth plays and dry past its effects. Tap SEQ twice.
+
+- The 16 white keys are the bar's steps, for the drum chosen: a tap is a hit, another an accent, another a soft one, another none. OCT- and OCT+ go to the bar before or after.
+- The first four black keys choose a drum and play it, the next four mute it. With REC on and PLAY running they are recorded over the pattern; with it stopped each fills a step and moves on. REC held empties the drums alone.
+- SEL: the drum's TUNE, DECAY, TONE, LEVEL; STEP, HITS, CHANCE, SHIFT; KIT (DEEP; SHARP, clicks but for its kick; SPLINTER; STATIC), PUMP (how far the kick pushes the synth down), VOLUME, LENGTH; DICE (right: a new beat, left: undone), EUCLID, MUTE.
+- They step with the pattern's RATE and SWING but have a LENGTH of their own and go round by themselves: 12 steps of drums under 16 of notes shift against each other. A change of pattern starts them again.
+- Copy and paste, songs and SAVE bring them along. The kit and its knobs are one for all patterns. MIDI: channel 10, by General MIDI's notes.
+- With a new beat on DEEP, longest block at 245 MHz: SHIMMER CLUSTER 90 % (4 notes), BELL SPRING 94 (4), BOWED STRING 83 (6), SOFT ZIPPER PAD 81 (6); with the delay and reverb too, SHIMMER CLUSTER 98 (3), SOFT ZIPPER PAD 93 (6).
 - With REC on while it plays, turning a knob records locks as it goes; the sound itself stays as it was.
 - Locks last until the next step that plays or has locks. They are for everything that sounds, as the engine is one sound. A step can have locks and no notes. DELAY locked on one step throws just that step into the echo.
 - 116 locks a pattern, of any engine's settings (another engine's wait), the effects' and the LFO's. Not: VOICES, the voice modes, LEGATO, and the LFO's MOVES.
@@ -132,17 +146,17 @@ Eight patterns of up to 64 steps, up to 4 notes a step.
 
 fm1-emu's costs are in cycles of 240 MHz, so `--mhz 245` is a real FM-1; at 360, as everything up to r17 was measured, it is half as fast again as one. A real one (r17, 2026-12-25), and the emulator at 245 MHz with r18:
 
-| | r17, real: average, longest | r18: average, longest |
-|---|---|---|
-| SHIMMER CLUSTER, 4 notes | 113, 119 | 64, 76 |
-| the same, 3 notes | 100, 120 | 62, 81 |
-| BELL SPRING, 4 | 121, 125 | 67, 78 |
-| BOWED STRING, 6 | 114, 121 | 67, 74 |
-| ORBIT, 6 | 79, 81 | 41, 43 |
-| SOFT ZIPPER PAD, 6 | 61, 112 | 37, 71 |
-| REFRESH STUTTER, 6 | 48, 112 | 25, 57 |
-| LIVING REESE | 71, 73 | 37, 38 |
-| the loops, µs | 1281 1162 1066 554 1378 | 1243 1210 1099 581 1367 |
+| | r17, real: average, longest | r18, emulator | r18 on, real |
+|---|---|---|---|
+| SHIMMER CLUSTER, 4 notes | 113, 119 | 64, 76 | 60, 71 |
+| the same, 3 notes | 100, 120 | 62, 81 | 59, 76 |
+| BELL SPRING, 4 | 121, 125 | 67, 78 | 62, 74 |
+| BOWED STRING, 6 | 114, 121 | 67, 74 | 61, 68 |
+| ORBIT, 6 | 79, 81 | 41, 43 | 41, 43 |
+| SOFT ZIPPER PAD, 6 | 61, 112 | 37, 71 | 35, 69 |
+| REFRESH STUTTER, 6 | 48, 112 | 25, 57 | 25, 56 |
+| LIVING REESE | 71, 73 | 37, 38 | 38, 39 |
+| the loops, µs | 1281 1162 1066 554 1378 | 1243 1210 1099 581 1367 | 1279 1228 1065 579 1361 |
 
 With every effect on (r18, longest): SHIMMER CLUSTER 97 (3 notes), BOWED STRING 82 (5), THOMAS PAD above C5 80 (6), SOFT ZIPPER PAD 83 (6).
 

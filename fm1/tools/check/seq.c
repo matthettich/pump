@@ -249,6 +249,29 @@ int main(void)
         run(3000); fail(fx.wet, "off once the tails are gone");
         dsp_fx[FX_MIX] = 100; dsp_fx[FX_VERB] = 100; q = run(400); printf("on again without a note: %.6f\n", q); fail(q > 1e-3, "no old echo");
     }
+    {   /* the drums: on time, a length of their own, hits, mutes, recording, and nothing left behind */
+        float at[64]; int m, j; uint32_t h0; double q;
+        for (i = 0; i < FX_NP; i++) dsp_fx[i] = 0;
+        dsp_midi(0xB0, 120, 0); clear(); dsp_play = 0; run(4); dsp_bpm(120); memset(dsp_drum, 0, sizeof dsp_drum); for (i = 0; i < NPAT; i++) dsp_drum[i].len = 16;
+        dsp_kit = (drum_set_t){0, 40, 75, 0, {{0}}}; dsp_pat[0].steps = 16; dsp_pat[0].rate = 3; dsp_pat[0].swing = 0; dsp_patn = 0; dsp_song.on = 0;
+        dsp_drum[0].len = 12; dsp_drum[0].s[DR_KICK][0] = DS_HIT; dsp_drum[0].s[DR_HAT][0] = DS_HIT | 3 << 2;         /* every 12 steps under a pattern of 16; four hats in the step */
+        h0 = dsp_view.dhit[0]; j = (int)dsp_view.dhit[DR_HAT]; m = 0; dsp_play = 1;
+        for (k = 0; k < 3100 && m < 12; k++) { uint32_t was = dsp_view.dhit[0]; run(1); if (dsp_view.dhit[0] != was) at[m++] = (float)k * 256; }
+        for (i = 1, q = 0; i < m; i++) q = fmax(q, fabs(at[i] - at[0] - i * 12 * 5512.5)); run(20);
+        printf("drums, 12 steps under 16: %d rounds, furthest off %.1f ms\n", m, q / 44.1); fail(m != 12 || q > 300, "the drums go round by themselves");
+        fail((int)dsp_view.dhit[DR_HAT] - j != 48, "four hits in a step");
+        dsp_kit.mute = 5; j = (int)(dsp_view.dhit[0] + dsp_view.dhit[2]); run(600); fail((int)(dsp_view.dhit[0] + dsp_view.dhit[2]) != j, "muted"); dsp_kit.mute = 0;
+        dsp_drum_key(DR_SNARE, 127); run(3); for (i = 0, j = 0; i < 12; i++) j += dsp_drum[0].s[1][i] != 0; fail(j, "not recorded unless REC is on");
+        dsp_rec = 1; dsp_drum_key(DR_SNARE, 127); j = (int)dsp_view.dhit[1]; run(40); dsp_rec = 0; for (i = 0, m = 0; i < 12; i++) m += (dsp_drum[0].s[1][i] & 3) == DS_ACCENT; fail(m != 1 || (int)dsp_view.dhit[1] - j != 1, "recorded once, struck once");
+        dsp_play = 0; run(900); q = run(50); fail(q > 1e-4, "silent after"); (void)h0;
+        for (k = 0; k < 900; k++) {          /* anything, in every engine */
+            if (k % 60 == 0) dsp_set(k / 60 % NENG, T[k / 60 % NENG][k % 11].v, 1);
+            if (k % 30 == 0) { dsp_play = rand() % 4 != 0; dsp_patn = rand() % NPAT; for (i = 0; i < NLANE; i++) for (j = 0; j < NSTEP; j++) dsp_drum[dsp_patn].s[i][j] = (uint8_t)(rand() % 2 ? rand() : 0); dsp_drum[dsp_patn].len = (uint8_t)(1 + rand() % 64); }
+            dsp_kit.kit = (uint8_t)(rand() % NKIT); dsp_kit.pump = (uint8_t)(rand() % 101); dsp_kit.level = 100; for (i = 0; i < NLANE; i++) for (j = 0; j < DK_NP; j++) dsp_kit.knob[i][j] = (int8_t)(rand() % 201 - 100);
+            dsp_drum_key(rand() % 4, 1 + rand() % 127); dsp_midi(0x90, 30 + rand() % 60, 100); q = run(1 + rand() % 8); if (q > 0.8911) { printf("drums over the ceiling %.3f\n", q); off++; }
+        }
+        dsp_play = 0; dsp_midi(0xB0, 120, 0); run(4); q = run(4); fail(q > 1e-4, "all sound off takes the drums too");
+    }
     printf("not finite: %d; failures: %d\n", bad, off);
     return bad || off;
 }

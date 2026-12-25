@@ -3,8 +3,6 @@
  * noise or six detuned squares through a filter, struck once or in a burst, then driven, and held a few samples for grit.
  * A kit says where a lane's voice stands; the glitchy ones also change a little with every hit. */
 #pragma once
-enum { DR_KICK, DR_SNARE, DR_HAT, DR_PERC, NLANE };
-enum { DK_TUNE, DK_DECAY, DK_TONE, DK_LEVEL, DK_NP };    /* a lane's knobs, -1 .. 1, 0 as the kit has it */
 typedef struct {
     float f, sweep, fall;                /* Hz; how many times higher it starts; s to get down */
     float ratio, fm;                     /* the second sine's: times the pitch, how far it bends */
@@ -15,8 +13,7 @@ typedef struct {
     float drive, hold, wild, open;       /* hold: samples each value stays; wild: how much a hit may differ; open: an accent's longer ring */
     float level, pan;
 } drum_t;
-#define NKIT 4
-static const char *const KIT_NAME[NKIT] = {"DEEP", "SHARP", "SPLINTER", "STATIC"};
+const char *const KIT_NAME[NKIT] = {"DEEP", "SHARP", "SPLINTER", "STATIC"};
 static const drum_t KIT[NKIT][NLANE] = {
     {   /* DEEP: a long round kick, a soft snare, thin hats, a tom */
         {47.0f, 3.2f, 0.045f, 1.0f, 0.0f, 1.0f, 0.95f, 0.10f, 0.012f, 0.0f, 2600.0f, 0.1f, 0.0f, 1, 0.0f, 1.3f, 1.0f, 0.0f, 1.3f, 0.95f, 0.0f},
@@ -43,23 +40,24 @@ static const drum_t KIT[NKIT][NLANE] = {
         {290.0f, 1.0f, 0.01f, 3.02f, 1.4f, 0.8f, 0.05f, 0.10f, 0.02f, 0.5f, 2200.0f, 0.4f, 0.2f, 5, 0.030f, 1.8f, 12.0f, 0.70f, 1.8f, 0.42f, -0.35f},
     },
 };
-static float dr_knob[NLANE][DK_NP];
-static int dr_kit;
+drum_pat_t dsp_drum[NPAT] PLAT_SPARE;
+drum_set_t dsp_kit;
 static struct {
-    float ph, ph2, inc, up, upd, fm, b, bd, a, ad, s1, s2, g, k, high, sq[6], sqi, held, hn, hold, drv, out, vl, vr, body, air, metal, ratio, amp;
+    float ph, ph2, inc, up, upd, fm, b, bd, a, ad, s1, s2, g, k, high, sqi, held, hn, hold, drv, out, vl, vr, body, air, metal, ratio, amp;
+    uint32_t sq[6];
     int left, wait, gap, on;
 } dv[NLANE];
-static rng_t dr_rng = {0xD2u};
+static rng_t dr_rng = {0xD2u}, dr_r2[2] = {{0xD3u}, {0xD4F1u}};
 static float duck_to, duck_now;          /* PUMP: how far the synth is pushed down now */
 
 static float dr_fade(float s) { return fm_exp2f(-9.96578428f / (fm_maxf(s, 0.002f) * SR)); }        /* a sample's share of s to -60 dB */
-static void drum_hit(int n, float vel, int accent, float pump)
+static void drum_hit(int n, float vel, int accent)
 {
-    const drum_t *d = &KIT[dr_kit][n];
-    const float *kn = dr_knob[n];
-    float len = fm_exp2f(2.0f * kn[DK_DECAY]) * (accent ? d->open : 1.0f), bend = fm_exp2f(kn[DK_TUNE] + d->wild * rng_bi(&dr_rng)), odd = 1.0f + 0.6f * d->wild * rng_bi(&dr_rng), f;
-    int burst = d->burst;
-    if (accent && n != DR_HAT) len = 1.0f + (len - 1.0f);
+    const drum_t *d = &KIT[dsp_kit.kit & 3][n];
+    float len, bend, odd, f, kn[DK_NP];
+    int burst = d->burst, i;
+    for (i = 0; i < DK_NP; i++) kn[i] = 0.01f * (float)dsp_kit.knob[n][i];
+    len = fm_exp2f(2.0f * kn[DK_DECAY]) * (accent ? d->open : 1.0f); bend = fm_exp2f(kn[DK_TUNE] + d->wild * rng_bi(&dr_rng)); odd = 1.0f + 0.6f * d->wild * rng_bi(&dr_rng);
     if (d->wild > 0.2f && burst > 1) burst = 1 + (int)(rng_uni(&dr_rng) * (float)(2 * burst - 1));
     f = fm_minf(d->f * bend, 9000.0f);
     dv[n].inc = f / SR; dv[n].up = d->sweep - 1.0f; dv[n].upd = dr_fade(d->fall * 6.0f);
@@ -69,43 +67,158 @@ static void drum_hit(int n, float vel, int accent, float pump)
     dv[n].g = 2.0f * fm_sinf(FM_PI * f / (2.0f * SR)); dv[n].k = 1.6f - 1.35f * d->res;          /* (two steps a sample) */
     dv[n].high = d->high; dv[n].metal = d->metal; dv[n].body = d->body; dv[n].air = d->air; dv[n].sqi = 1.0f * bend;
     dv[n].hold = d->hold * odd; dv[n].drv = d->drive;
-    dv[n].amp = d->level * vel * fm_exp2f(2.0f * kn[DK_LEVEL]) * (kn[DK_LEVEL] <= -0.99f ? 0.0f : 1.0f);
+    dv[n].amp = d->level * vel * (kn[DK_LEVEL] <= -0.99f ? 0.0f : fm_exp2f(2.0f * kn[DK_LEVEL]));
     dv[n].vl = 1.0f - fm_maxf(0.0f, d->pan); dv[n].vr = 1.0f + fm_minf(0.0f, d->pan);
     dv[n].left = burst - 1; dv[n].gap = dv[n].wait = (int)(d->gap * odd * SR);
     dv[n].ph = 0.0f; dv[n].ph2 = 0.0f; dv[n].b = dv[n].a = 1.0f; dv[n].on = 1; dv[n].hn = 1e6f;
-    if (n == DR_KICK) duck_to = pump;
+    if (n == DR_KICK) duck_to = 0.009f * (float)dsp_kit.pump * vel;
 }
-static void drums_run(float *l, float *r, float level)   /* a chunk, added to the synth's, which the kick has pushed down */
+static void drums_half(int hh);
+static void drums_run(float *l, float *r)                /* a chunk, added to the synth's, which the kick has pushed down */
 {
-    static const float HF[6] = {205.3f, 304.4f, 369.6f, 522.7f, 540.0f, 800.0f};
-    int n, i, k;
-    for (i = 0; i < CH; i++) {
+    int i;
+    if (duck_to > 1e-4f || duck_now > 1e-4f) for (i = 0; i < CH; i++) {
         duck_now += (duck_to - duck_now) * (duck_to > duck_now ? 0.012f : 0.0006f);
         if (duck_now > duck_to - 0.02f) duck_to *= 0.9f;
         l[i] *= 1.0f - duck_now; r[i] *= 1.0f - duck_now;
     }
+    half[0] = (dv[0].on ? 1u : 0u) | (dv[2].on ? 4u : 0u); half[1] = (dv[1].on ? 2u : 0u) | (dv[3].on ? 8u : 0u);
+    if (!half[0]) { half[0] = half[1]; half[1] = 0u; }
+    else if (!half[1] && half[0] == 5u) { half[0] = 1u; half[1] = 4u; }
+    if (!half[0]) return;
+    both(drums_half);
+    halves_add(l, r);
+}
+static void drums_half(int hh)            /* a pass each for the sine, the noise or squares, and the rest: a loop with everything in it takes over twice as long */
+{
+    static const float HF[6] = {205.3f, 304.4f, 369.6f, 522.7f, 540.0f, 800.0f};
+    float *l = hl[hh], *r = hr[hh], level = 0.00016f * (float)dsp_kit.level * (float)dsp_kit.level, x[CH];     /* 0.9 at 75 */
+    int n, i;
     for (n = 0; n < NLANE; n++) {
-        float gl = dv[n].amp * dv[n].vl * level, gr = dv[n].amp * dv[n].vr * level, norm = 1.0f / tanh_q(dv[n].drv);
-        if (!dv[n].on) continue;
-        for (i = 0; i < CH; i++) {
-            float x = 0.0f, o, inc = dv[n].inc * (1.0f + dv[n].up);
-            if (dv[n].left > 0 && --dv[n].wait <= 0) { dv[n].left--; dv[n].wait = dv[n].gap; dv[n].a = 1.0f; dv[n].b = fm_maxf(dv[n].b, 0.7f); }
-            dv[n].up *= dv[n].upd; dv[n].b *= dv[n].bd; dv[n].a *= dv[n].ad;
-            dv[n].ph += inc; if (dv[n].ph >= 1.0f) dv[n].ph -= 1.0f;
-            if (dv[n].fm > 0.001f) { dv[n].ph2 += inc * dv[n].ratio; dv[n].ph2 -= fm_floorf(dv[n].ph2); x = fm_sin_turns(dv[n].ph2) * dv[n].fm * dv[n].b; }
-            x += dv[n].ph; x -= fm_floorf(x);
-            o = fm_sin_turns(x) * dv[n].b * dv[n].body;
-            if (dv[n].a > 1e-4f) {
-                float w = 0.0f, h;
-                if (dv[n].metal > 0.0f) for (k = 0; k < 6; k++) { dv[n].sq[k] += HF[k] * 4.1f / SR * dv[n].sqi; if (dv[n].sq[k] >= 1.0f) dv[n].sq[k] -= 1.0f; w += dv[n].sq[k] < 0.5f ? 0.3f : -0.3f; }
-                w = w * dv[n].metal + (1.0f - dv[n].metal) * rng_bi(&dr_rng);
-                h = w - dv[n].s2 - dv[n].k * dv[n].s1; dv[n].s1 += dv[n].g * h; dv[n].s2 += dv[n].g * dv[n].s1;
-                o += (h * dv[n].high + dv[n].s1 * (1.0f - dv[n].high)) * dv[n].a * dv[n].air;
+        float gl = dv[n].amp * dv[n].vl * level, gr = dv[n].amp * dv[n].vr * level, drv = dv[n].drv, norm = 1.0f / tanh_q(drv);
+        int at = CH;                     /* the burst's next strike, if it is in this chunk */
+        if (!(half[hh] >> n & 1u)) continue;
+        if (dv[n].left > 0) {
+            if (dv[n].wait <= CH) { at = dv[n].wait > 0 ? dv[n].wait - 1 : 0; dv[n].left--; dv[n].wait = dv[n].gap - (CH - at); }
+            else dv[n].wait -= CH;
+        }
+        if (dv[n].body > 0.0f && (dv[n].b > 1e-4f || at < CH)) {
+            float up = dv[n].up, upd = dv[n].upd, b = dv[n].b * dv[n].body, bd = dv[n].bd, ph = dv[n].ph, inc = dv[n].inc, again = 0.7f * dv[n].body;
+            if (dv[n].fm > 0.001f) {
+                float ph2 = dv[n].ph2, ra = dv[n].ratio, fm = dv[n].fm / dv[n].body;
+                for (i = 0; i < CH; i++) {
+                    float d = inc * (1.0f + up), q;
+                    if (i == at && b < again) b = again;
+                    up *= upd; b *= bd;
+                    ph += d; if (ph >= 1.0f) ph -= 1.0f;
+                    ph2 += d * ra; ph2 -= fm_floorf(ph2);
+                    q = ph + fm_sin_turns(ph2) * fm * b; q -= fm_floorf(q);
+                    x[i] = fm_sin_turns(q) * b;
+                }
+                dv[n].ph2 = ph2;
+            } else for (i = 0; i < CH; i++) {
+                if (i == at && b < again) b = again;
+                b *= bd;
+                ph += inc * (1.0f + up); up *= upd; if (ph >= 1.0f) ph -= 1.0f;
+                x[i] = fm_sin_turns(ph) * b;
             }
-            dv[n].hn += 1.0f;
-            if (dv[n].hn >= dv[n].hold) { dv[n].hn = dv[n].hn > 1e5f ? 0.0f : dv[n].hn - dv[n].hold; dv[n].held = tanh_q(o * dv[n].drv) * norm; }
-            l[i] += dv[n].held * gl; r[i] += dv[n].held * gr;
+            dv[n].up = up; dv[n].ph = ph; dv[n].b = b / dv[n].body;
+        } else { for (i = 0; i < CH; i++) x[i] = 0.0f; dv[n].b = 0.0f; }
+        if (dv[n].a > 1e-4f || at < CH) {
+            float a = dv[n].a * dv[n].air, ad = dv[n].ad, s1 = dv[n].s1, s2 = dv[n].s2, g = dv[n].g, k = dv[n].k, hi = dv[n].high, bp = 1.0f - hi, me = 0.3f * dv[n].metal, no = (1.0f - dv[n].metal) * 4.656612875e-10f, air = dv[n].air;
+            uint32_t ns = dr_r2[hh].s;
+            if (me > 0.0f) {
+                uint32_t q0 = dv[n].sq[0], q1 = dv[n].sq[1], q2 = dv[n].sq[2], q3 = dv[n].sq[3], q4 = dv[n].sq[4], q5 = dv[n].sq[5], d[6];
+                for (i = 0; i < 6; i++) d[i] = (uint32_t)(HF[i] * (4.1f / SR * 65536.0f) * dv[n].sqi) << 16;
+                for (i = 0; i < CH; i++) {
+                    float w, h;
+                    q0 += d[0]; q1 += d[1]; q2 += d[2]; q3 += d[3]; q4 += d[4]; q5 += d[5];
+                    ns = ns * 1664525u + 1013904223u;
+                    w = me * (float)(6 - 2 * (int)((q0 >> 31) + (q1 >> 31) + (q2 >> 31) + (q3 >> 31) + (q4 >> 31) + (q5 >> 31))) + no * (float)(int32_t)ns;
+                    if (i == at) a = air;
+                    a *= ad;
+                    h = w - s2 - k * s1; s1 += g * h; s2 += g * s1;
+                    x[i] += (h * hi + s1 * bp) * a;
+                }
+                dv[n].sq[0] = q0; dv[n].sq[1] = q1; dv[n].sq[2] = q2; dv[n].sq[3] = q3; dv[n].sq[4] = q4; dv[n].sq[5] = q5;
+            } else for (i = 0; i < CH; i++) {
+                float h;
+                ns = ns * 1664525u + 1013904223u;
+                if (i == at) a = air;
+                a *= ad;
+                h = no * (float)(int32_t)ns - s2 - k * s1; s1 += g * h; s2 += g * s1;
+                x[i] += (h * hi + s1 * bp) * a;
+            }
+            dv[n].a = air > 0.0f ? a / air : 0.0f; dv[n].s1 = s1; dv[n].s2 = s2; dr_r2[hh].s = ns;
+        }
+        {
+            float hn = dv[n].hn, hold = dv[n].hold, y = dv[n].held;
+            if (hold <= 1.0f) for (i = 0; i < CH; i++) { y = tanh_q(x[i] * drv) * norm; l[i] += y * gl; r[i] += y * gr; }
+            else for (i = 0; i < CH; i++) {
+                hn += 1.0f;
+                if (hn >= hold) { hn = hn > 1e5f ? 0.0f : hn - hold; y = tanh_q(x[i] * drv) * norm; }
+                l[i] += y * gl; r[i] += y * gr;
+            }
+            dv[n].hn = hn; dv[n].held = y;
         }
         if (dv[n].a < 1e-4f && dv[n].b * dv[n].body < 1e-4f && dv[n].left <= 0) { dv[n].on = 0; dv[n].held = dv[n].s1 = dv[n].s2 = 0.0f; }
     }
+}
+static void drums_quiet(void) { int n; for (n = 0; n < NLANE; n++) { dv[n].on = 0; dv[n].left = 0; dv[n].s1 = dv[n].s2 = dv[n].held = 0.0f; } duck_to = duck_now = 0.0f; }
+/* ---- their steps: as long as the synth's and beginning with them, but their pattern has a length of its own and goes round by itself */
+static struct { int k, left[NLANE], skip; float next[NLANE], gap[NLANE], vel[NLANE]; } ds = {.k = -1};           /* skip: lanes just recorded ahead of their step */
+static void drum_strike(int n, float vel, int accent)
+{
+    drum_hit(n, vel, accent);
+    dsp_view.dhit[n]++;
+}
+static void drums_begin(void) { int n; ds.k = -1; ds.skip = 0; for (n = 0; n < NLANE; n++) ds.left[n] = 0; }
+static void drums_step(int pat, float beat)              /* beat: sq.beats now */
+{
+    const drum_pat_t *p = &dsp_drum[pat];
+    float gap = 1.0f / STEPS_A_BEAT[clampi(dsp_pat[pat].rate, 0, 5)];
+    int n;
+    ds.k = (ds.k + 1) % clampi(p->len, 1, NSTEP);
+    for (n = 0; n < NLANE; n++) {
+        uint32_t s = p->s[n][ds.k], hits = DS_HITS(s);
+        ds.left[n] = 0;
+        if (!(s & 3u) || ds.skip >> n & 1 || dsp_kit.mute >> n & 1u || rng_uni(&dr_rng) * 8.0f >= (float)DS_CHANCE(s)) continue;
+        ds.vel[n] = (s & 3u) == DS_SOFT ? 0.45f : (s & 3u) == DS_HIT ? 0.78f : 1.0f;
+        drum_strike(n, ds.vel[n], (s & 3u) == DS_ACCENT);
+        ds.left[n] = (int)hits - 1; ds.gap[n] = gap / (float)hits; ds.next[n] = beat + ds.gap[n];
+    }
+    ds.skip = 0;
+}
+static void drums_more(float beat)                       /* several in a step */
+{
+    int n;
+    for (n = 0; n < NLANE; n++) if (ds.left[n] > 0 && beat >= ds.next[n]) { ds.left[n]--; ds.next[n] += ds.gap[n]; drum_strike(n, ds.vel[n] * 0.8f, 0); }
+}
+static volatile uint32_t dqw, dqr;
+static volatile uint8_t dq[16];
+void dsp_drum_key(int lane, int vel)                     /* the main loop: a drum by hand; recorded while it plays, if REC is on */
+{
+    if (dqw - dqr >= 16u) return;
+    dq[dqw % 16u] = (uint8_t)(lane << 6 | clampi(vel, 1, 127) >> 1);
+    BARRIER();
+    dqw++;
+}
+static void drum_in(int n, float vel)
+{
+    drum_strike(n, vel, vel > 0.85f);
+    if (dsp_rec && sq.on) {
+        drum_pat_t *p = &dsp_drum[sq.pat];
+        int len = clampi(p->len, 1, NSTEP), ahead = sq.t >= seq_start(&dsp_pat[sq.pat], sq.k + 1) - 0.5f, k = ds.k < 0 ? 0 : ahead ? (ds.k + 1) % len : ds.k % len;
+        if (ahead || ds.k < 0) ds.skip |= 1 << n;
+        p->s[n][k] = (uint8_t)((p->s[n][k] & 3u ? p->s[n][k] & ~3u : 0u) | (vel > 0.85f ? DS_ACCENT : vel < 0.5f ? DS_SOFT : DS_HIT));
+        dsp_seq_edits++;
+    }
+}
+static void drum_keys(void)
+{
+    while (dqr != dqw) { uint32_t q = dq[dqr % 16u]; dqr++; drum_in((int)(q >> 6), (float)((q & 63u) * 2u + 1u) / 127.0f); }
+}
+static int drum_of(int note)             /* General MIDI's, channel 10 */
+{
+    return note <= 36 ? DR_KICK : note >= 37 && note <= 40 ? DR_SNARE : note == 42 || note == 44 || note == 46 ? DR_HAT : DR_PERC;
 }

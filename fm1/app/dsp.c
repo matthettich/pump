@@ -1921,6 +1921,7 @@ static void apply(int fresh)
 
 static const int NV[NENG] = {ORBIT_VOICES, MODAL_VOICES, 1, ZIP_VOICES, COIL_VOICES, 1};     /* the voices an engine has */
 #include "seq.h"
+#include "drums.h"
 #include "play.h"
 #include "fx.h"
 
@@ -1977,6 +1978,7 @@ static void midi_run(uint32_t st, uint32_t d1, uint32_t d2)
 {
     int i;
     switch (st & 0xF0u) {
+    case 0xA0: drum_in(drum_of((int)d1), (float)d2 / 127.0f); break;         /* (channel 10's, from midi_in) */
     case 0x90: if (d2) { note_in((int)d1, (float)d2 / 127.0f); break; }   /* fall through: velocity 0 is off */
     /* fallthrough */
     case 0x80: note_out((int)d1); break;
@@ -1986,6 +1988,7 @@ static void midi_run(uint32_t st, uint32_t d1, uint32_t d2)
         if (dsp_play) seq_start_over(); else { while (sq.rn > 0) rec_end(0); seq_quiet(); seq_begin(0); } break;    /* (MIDI's start, from dsp_clock) */
     case 0xE0: vm.bend = ((float)(d2 << 7 | d1) - 8192.0f) / 8192.0f; break;
     case 0xB0:
+        if (d1 == 120u) drums_quiet();
         if (d1 == 1u) vm.wheel = (float)d2 / 127.0f;
         else if (d1 == 64u) {
             int on = d2 >= 64u;
@@ -2121,6 +2124,8 @@ void dsp_render(float *l, float *r, int n)
     coil_room = 2;
     if (!take && !fading) locks_run(0);  /* (a lock changed, or the effects' or the LFO's settings) */
     if (!fading) { arp_switch(); lfo_setting(); }
+    drum_keys();
+    dsp_view.dstep = sq.on ? ds.k : -1;
     if (!fading && want_seq == want_done) {              /* the notes (they wait for a sound on its way, and while the old one fades) */
         while (mr != mw) { uint32_t m = mq[mr++ % KQ]; midi_run(m & 0xFFu, (m >> 8) & 0xFFu, m >> 16); }
         if (sq.again) { sq.again = 0; midi_run(0xF0u, 0u, 0u); }
@@ -2152,6 +2157,7 @@ void dsp_render(float *l, float *r, int n)
             l[i] *= g; r[i] *= g;
         }
         fx_run(l + c, r + c);                            /* (chunk by chunk: a step's locks may change them within the block) */
+        drums_run(l + c, r + c);                         /* (dry, and over a change of preset) */
         peak = fm_maxf(peak, limit(l + c, r + c));
     }
     dsp_view.level = fm_maxf(peak, dsp_view.level * 0.9f);

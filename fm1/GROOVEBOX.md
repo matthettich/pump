@@ -1,6 +1,6 @@
 # A groovebox: drums beside the synth
 
-A plan, not built yet. The FM-1 plays one engine at a time; this adds a drum section that plays along with it, on its own lanes of the same patterns.
+Built in r20 (README, Drums); this was the plan, with what was measured before the FM-1's second core was used. The FM-1 plays one engine at a time; this adds a drum section that plays along with it, on its own lanes of the same patterns.
 
 ## What it is
 
