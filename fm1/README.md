@@ -24,6 +24,7 @@ Install files, newest last. Back up the unit first.
 | `firmware/pump-fm1-5-engines-r13.fwsc` | the same, with a review's fixes for the song and the presets. **Use r14: HOME held while a song changes presets can delete the wrong one** | fm1-emu |
 | `firmware/pump-fm1-5-engines-r14.fwsc` | the same, with that fixed | fm1-emu |
 | `firmware/pump-fm1-5-engines-r15.fwsc` | the same; storing a preset just as a pattern begins no longer holds up that pattern's sound | fm1-emu |
+| `firmware/pump-fm1-5-engines-r16.fwsc` | a speed test, a guard against too many notes, lighter high notes in ORBIT, fewer clicks in ZIP, SEL + K1 for the step, USB recording at full level | fm1-emu |
 
 r2: the limiter sees a peak coming and turns down for it (it cut the tops off when loud notes lined up); COIL fades a ringing spring before another note takes it, and is 3 dB lower and lighter; LATE and a count take the place of CPU on the screen if a block was ever not ready in time.
 
@@ -51,13 +52,15 @@ r13: MIDI's start brings the first pattern's sound with its first note (it could
 
 r14: HOME held deletes only the preset it was pressed on; if the song goes on to another meanwhile, nothing is deleted. (r12 and r13 deleted the one it had come to.) A deleted preset is taken back at once from a pattern waiting with it.
 
+r16: ZIP's new loop comes in over 4 ms where XFADE is 0 (the plugin cuts, a click each time), and its filter moves without steps. The computer records over USB at full level, wherever MASTER is. LATE is shown beside the load, not instead of it.
+
 `firmware/SHA256SUMS` has their checksums. Add a file for each release; don't replace one.
 
 ## Buttons
 
 | Button | Does |
 |---|---|
-| SEL | the next page of knobs, round and round (the SELECT knob steps both ways) |
+| SEL | the next page of knobs, round and round (the SELECT knob steps both ways). Held while K1 turns: K1 picks the sequencer's step, on any page |
 | EDIT | every setting of the engine, four at a time; again to leave |
 | LFO | its page: RATE, DEPTH (negative turns it over), MOVES, SHAPE. MOVES is pitch, level or any smooth setting of the engine. The light blinks with it |
 | ARP | tap: on or off. Hold: its two pages, PATTERN, RATE, OCTAVES, GATE and TEMPO, SWING, HOLD, ACCENT |
@@ -109,10 +112,28 @@ Eight patterns of up to 64 steps, up to 4 notes a step.
 - `tools/check/fuzz.c`: COIL with random settings, bends and engine changes, for sanitizers.
 - `tools/check/play.c`: the LFO on everything it can move, and the arpeggiator, in all engines, for sanitizers.
 - `presets/`: the page that moves presets to and from Thunder Plus.
+- `tools/check/shed.c`: a note taken away for want of time, in every engine, without a click.
 - `tools/check/seq.c`: the sequencer's timing, wild patterns and locks in all engines, the MIDI clock, recording, and the effects at their limits, for sanitizers.
 - `tools/check/emu_load.sh`: the CPU load in [fm1-emu](https://github.com/joakimeriksson/fm1-emu) with `FM1_STRICT=1` at 360 MHz.
 
 ## Load
+
+The emulator is kinder than an FM-1: on a real one four notes of SHIMMER CLUSTER came late (LATE 422, r15), where it says 87 % at most. **SPEED**, on GLO's second page (K4), measures the FM-1 itself: it plays its heaviest sounds for some 20 s, then shows the average and the longest block of each in %, how many came late, and the time of five small loops in µs (`app/speed.h`). The emulator's answers, for r16:
+
+| | average | longest |
+|---|---|---|
+| SHIMMER CLUSTER, 4 notes | 74 | 81 |
+| the same, 3 notes | 69 | 82 |
+| BELL SPRING, 4 | 79 | 86 |
+| BOWED STRING, 6 | 87 | 92 |
+| ORBIT, 6 | 53 | 53 |
+| SOFT ZIPPER PAD, 6 | 43 | 75 |
+| REFRESH STUTTER, 6 | 31 | 74 |
+| LIVING REESE | 58 | 60 |
+
+Loops: 838, 822 (the same from RAM), 737, 391, 933. From r16 on a block over 97 % takes the oldest note away in some 4 ms (`dsp_took`), and the sound keeps to one note less until it has had five easy seconds. On an emulated FM-1 slowed to 260 MHz fast SHIMMER chords were late 146 times in r15 and not once in r16. ORBIT's high notes were never measured before: six of THOMAS PAD's above C5 were late even at 360 MHz (179 times in 3 s); THOMAS, HALVORSEN and DUFFING now take half as many steps up there (level within 0.7 dB, pitch the same).
+
+The figures below are the emulator's.
 
 Worst single block seen, with chords changing five times a second:
 

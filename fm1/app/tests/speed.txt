@@ -1,0 +1,24 @@
+# the speed test: runs through its sounds and loops, shows its table until a button, and gives the sound back
+wait 300
+turn PRESET 3
+wait 100
+expect eng 0
+expect preset 3
+tap GLO
+tap SEL
+wait 60
+turn K4 1
+wait 400
+expect playing_eng 4
+wait 22000
+shot speed.png
+expect playing_eng 0
+expect preset 3
+expect voices 0
+tap HOME
+wait 100
+key 5 down
+wait 60
+expect voices 1
+key 5 up
+shot speed_after.png

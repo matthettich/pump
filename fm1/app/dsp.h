@@ -64,6 +64,12 @@ void dsp_key(int note, int vel);         /* main loop: vel 0 = off */
 int dsp_midi(uint32_t st, uint32_t d1, uint32_t d2);    /* render context; 0: no room, it didn't get in */
 void dsp_render(float *l, float *r, int n);             /* render context; n a multiple of DSP_CHUNK */
 void dsp_bpm(float b);                   /* WOB's clock */
+typedef struct {
+    volatile int on, kern;               /* measuring; which small loop + 1, instead of the sound */
+    volatile uint32_t sum, n, most, us;  /* the blocks since on, in 1/24 us; the loop's best, us */
+} dsp_speed_t;
+extern dsp_speed_t dsp_speed;
+void dsp_took(uint32_t ticks);           /* the render, after each block: how long it took */
 void dsp_voice_cap(int cap);             /* new notes keep to this many voices */
 void dsp_panic(void);
 

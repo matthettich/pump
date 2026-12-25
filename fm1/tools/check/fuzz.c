@@ -1,6 +1,7 @@
 /* COIL with random settings, knobs, bends and engine changes: finite, never growing by itself, in tune when HARMONIC turns.
  * gcc -O1 -g -fsanitize=address,undefined -DPLAT_HOST -I$FM1_BASE/include fuzz.c ../../app/zip_frames.c -lm */
 #include "../../app/dsp.c"
+uint32_t plat_ticks24(void) { return 0u; }
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>

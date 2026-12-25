@@ -2,6 +2,7 @@
  * nothing at 0, finite and bounded at their limits, and silent again after.
  * gcc -O1 -g -fsanitize=address,undefined -DPLAT_HOST -I$FM1_BASE/include seq.c ../../app/zip_frames.c -lm */
 #include "../../app/dsp.c"
+uint32_t plat_ticks24(void) { return 0u; }
 static int rt_n[3];
 static void tick(void) { int o = dsp_tick(); rt_n[2] += o & 1; rt_n[0] += o >> 1 & 1; rt_n[1] += o >> 2 & 1; }
 #include <stdio.h>

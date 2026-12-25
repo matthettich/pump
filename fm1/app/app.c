@@ -51,6 +51,7 @@ static const pspec_t SQ_SPEC[SQ_NP] = {{"STEP", 1.0f, NSTEP, 1.0f, 0, 1, 0, 0}, 
     {"SWING", 0.0f, 60.0f, 1.0f, 0, 1, 1, 0}, {"TEMPO", 40.0f, 240.0f, 1.0f, 0, 1, 0, 0}, {"TRANSP", -24.0f, 24.0f, 1.0f, 0, 1, 0, 0}, {"MUTATE", 0.0f, 100.0f, 1.0f, 0, 1, 1, 0}, {"DICE", -1.0f, 1.0f, 1.0f, 0, 1, 0, 0},
     {"POS", 1.0f, NSONG, 1.0f, 0, 1, 0, 0}, {"PATTERN", 0.0f, NPAT, 1.0f, 0, 1, 0, 0}, {"TIMES", 1.0f, 16.0f, 1.0f, 0, 1, 0, 0}, {"PLAY", 0.0f, 1.0f, 1.0f, 0, 1, 0, SQ_PLAY},
     {"SOUND", 0.0f, 1.0f, 1.0f, 0, 1, 0, 0}, {"ACID", -1.0f, 1.0f, 1.0f, 0, 1, 0, 0}, {"EUCLID", 0.0f, NSTEP, 1.0f, 0, 1, 0, 0}, {"ROOT", 24.0f, 60.0f, 1.0f, 0, 1, 0, 0}};
+static const pspec_t SPEED_SPEC = {"SPEED", 0.0f, 1.0f, 1.0f, 0, 1, 0, OFF_ON};       /* (as wide as the page has room for) */
 static const pspec_t CLOCK_SPEC = {"CLK OUT", 0.0f, 1.0f, 1.0f, 0, 1, 0, OFF_ON};
 static const int NPS[NENG] = {OR_NP, MO_NP, WO_NP, ZI_NP, CO_NP};
 
@@ -68,6 +69,7 @@ typedef struct {
     int32_t pat;
     float more[4];                       /* MORE_ */
 } settings_t;
+static float speed_on;                   /* the speed test's knob */
 enum { MORE_CLOCK, MORE_USER };          /* MORE_USER: the fingerprint of the user preset playing (0: not said) */
 #define PAT_MAGIC 0x31544150u            /* "PAT1" */
 typedef struct { uint32_t magic; pat_t p[NPAT]; song_t song; } patterns_t;           /* (r11 and before: without the song) */
@@ -131,7 +133,7 @@ static const pspec_t *knob_of(int k, float **v)     /* what K1..K4 turns: its sp
     if (pg.view == V_LFO) { *v = &set.lfo[k]; return &LF_SPEC[k]; }
     if (pg.view == V_ARP) { *v = &set.arp[pg.sub * 4 + k]; return &AR_SPEC[pg.sub * 4 + k]; }
     if (pg.view == V_FX) { *v = &set.fx[pg.sub * 4 + k]; return &FX_SPEC[pg.sub * 4 + k]; }
-    if (pg.view == V_GLO && pg.sub) { *v = &set.more[k]; return k == MORE_CLOCK ? &CLOCK_SPEC : 0; }
+    if (pg.view == V_GLO && pg.sub) { *v = k == 3 ? &speed_on : &set.more[k]; return k == MORE_CLOCK ? &CLOCK_SPEC : k == 3 ? &SPEED_SPEC : 0; }
     if (pg.view == V_GLO) { *v = k == GL_TEMPO ? &set.arp[AR_TEMPO] : &set.glo[k]; return &GL_SPEC[k]; }
     if (pg.view == V_SEQ) { seq_read(); *v = &sqv[pg.sub * 4 + k]; return &SQ_SPEC[pg.sub * 4 + k]; }
     if (i < 0) return 0;
@@ -283,7 +285,7 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 {
     static float l[APP_BLOCK], r[APP_BLOCK], g;
     float to = (float)master_q12 * (8388607.0f / 4096.0f);
-    uint32_t i;
+    uint32_t i, t0 = plat_ticks24();
     midi_in();
     dsp_render(l, r, (int)n);
     for (i = 0; i < n; i++) {
@@ -291,6 +293,7 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
         lr[2 * i] = (int32_t)(l[i] * g);
         lr[2 * i + 1] = (int32_t)(r[i] * g);
     }
+    dsp_took(plat_ticks24() - t0);
 }
 void app_panic(void) { dsp_panic(); }
 
@@ -396,6 +399,7 @@ static struct {
     char msg[2][24];
     uint32_t save_t, home_t;             /* SAVE and HOME went down then */
     int home_p;                          /* and HOME on this preset */
+    uint8_t sel;                         /* SEL is down: 1, and 2 when K1 was turned meanwhile */
     uint32_t rec_t, edits, bars_t;       /* rec_t: REC went down then */
     int32_t step;
     uint8_t pdirty;                      /* the patterns are not saved */
@@ -995,7 +999,8 @@ static void input(void)
         ui.bar = 1;
         ui.say = 5;
     }
-    if (hit >> B_SEL & 1u) step_page(1, 1);
+    if (hit >> B_SEL & 1u) ui.sel = 1;
+    if (ui.sel && !(btn >> B_SEL & 1u)) { if (ui.sel == 1) step_page(1, 1); ui.sel = 0; }      /* (let go: it may have been held for K1) */
     if (hit >> B_EDIT & 1u) show(V_EDIT);
     if (hit >> B_LFO & 1u) show(V_LFO);
     if (hit >> B_FX & 1u) show(V_FX);
@@ -1071,7 +1076,14 @@ static void input(void)
     if ((e = plat_enc(EN_ALGO)) != 0) step_engine(e);
     if ((e = plat_enc(EN_SELECT)) != 0) step_page((int)e, 0);
     for (k = 0; k < 4u; k++)
-        if ((e = plat_enc(EN_K1 + (int)k)) != 0) { if (ui.seq_t) lock_begin(); turn_k((int)k, e); }
+        if ((e = plat_enc(EN_K1 + (int)k)) != 0 && k == 0u && ui.sel) {          /* SEL held: K1 is the step, on any page */
+            char t[12] = "";
+            ui.sel = 2;
+            dsp_cur = clamp(clamp(dsp_cur, 0, cur_pat()->steps - 1) + e, 0, cur_pat()->steps - 1);
+            num(t, dsp_cur + 1); cat(t, " OF "); num(t, cur_pat()->steps);
+            app_say("STEP", t);
+            ui.bar = 1;
+        } else if (e != 0) { if (ui.seq_t) lock_begin(); turn_k((int)k, e); }
     ui.keys = keys;
     ui.btn = btn;
     plat_glow(1);
@@ -1352,12 +1364,77 @@ static void view_song(void)              /* the song's entries, eight a row: the
         if (i == at) { cv_rect(x, y, 26, 1, C_WHITE); cv_rect(x, y + 27, 26, 1, C_WHITE); cv_rect(x, y, 1, 28, C_WHITE); cv_rect(x + 25, y, 1, 28, C_WHITE); }
     }
 }
+/* the speed test: each heavy sound struck four times, then the small loops; the table stays until a button is pressed */
+#define SPN 8
+static const struct { const char *name; uint8_t eng, pre, notes; } SP[SPN] = {
+    {"SHIMMER 4", ENG_COIL, 7, 4}, {"SHIMMER 3", ENG_COIL, 7, 3}, {"BELL 4", ENG_COIL, 16, 4}, {"BOWED 6", ENG_MODAL, 12, 6},
+    {"ORBIT 6", ENG_ORBIT, 0, 6}, {"PAD 6", ENG_ZIP, 6, 6}, {"STUTTER 6", ENG_ZIP, 8, 6}, {"REESE", ENG_WOB, 24, 1}};
+static struct { int at; uint32_t t, late; uint8_t hit; uint16_t avg[SPN], most[SPN], lates[SPN], us[5]; } sp;      /* at: 0 off, 1 .. SPN, then the loops, then the table */
+static void speed_notes(int c, int n, int on)
+{
+    static const uint8_t N[6] = {48, 52, 55, 60, 64, 67};
+    int i;
+    for (i = 0; i < n; i++) dsp_key(N[i] + (c & 1) * 2, on ? 100 : 0);
+}
+static void speed_end(void)
+{
+    dsp_speed.on = 0; dsp_speed.kern = 0; speed_on = 0.0f;
+    dsp_set(set.eng, set.v, 1);
+    send_play();
+}
+static void speed_test(uint32_t now)
+{
+    int c = sp.at - 1;
+    uint32_t dt = now - sp.t;
+    if (!sp.at) {
+        if (speed_on < 0.5f) return;
+        dsp_play = 0; dsp_rec = 0; sp.at = 1; sp.t = now; sp.hit = 0;
+        return;
+    }
+    if (c < SPN) {
+        if (!sp.hit) {
+            dsp_fx[FX_MIX] = dsp_fx[FX_VERB] = 0.0f; dsp_fx[FX_DRIVE] = dsp_fx[FX_CRUSH] = dsp_fx[FX_WARBLE] = 0.0f;
+            dsp_arp[AR_ON] = 0.0f; dsp_lfo[LF_DEPTH] = 0.0f;
+            dsp_voice_cap(8);
+            dsp_set(SP[c].eng, PRE[SP[c].eng][SP[c].pre].v, 1);
+            sp.hit = 1;
+        } else if (dt >= 250u + 500u * (uint32_t)(sp.hit - 1)) {
+            if (sp.hit == 1) { dsp_speed.on = 0; dsp_speed.sum = dsp_speed.n = dsp_speed.most = 0; sp.late = plat_xruns(); dsp_speed.on = 1; }
+            else speed_notes(sp.hit, SP[c].notes, 0);
+            if (sp.hit < 5) speed_notes(sp.hit + 1, SP[c].notes, 1);
+            else {
+                uint32_t n = dsp_speed.n ? dsp_speed.n : 1u, b = 256u * 240000u / 441u;
+                sp.avg[c] = (uint16_t)(dsp_speed.sum / n * 100u / b); sp.most[c] = (uint16_t)(dsp_speed.most * 100u / b); sp.lates[c] = (uint16_t)(plat_xruns() - sp.late);
+                sp.at++; sp.t = now; sp.hit = 0;
+                return;
+            }
+            sp.hit++;
+        }
+    } else if (c < SPN + 5) {
+        if (!sp.hit) { dsp_speed.us = 65535u; dsp_speed.kern = c - SPN + 1; sp.hit = 1; }
+        else if (dt >= 120u) { sp.us[c - SPN] = (uint16_t)dsp_speed.us; sp.at++; sp.t = now; sp.hit = 0; if (sp.at > SPN + 5) speed_end(); }
+    }
+}
+static void view_speed(void)
+{
+    char t[48];
+    int i;
+    for (i = 0; i < SPN && i < sp.at - 1; i++) {
+        cv_text(4, 2 + i * 15, &FONT_XS, SP[i].name, C_GRAY);
+        t[0] = 0; num(t, sp.avg[i]); cv_text(104, 2 + i * 15, &FONT_XS, t, C_WHITE);
+        t[0] = 0; num(t, sp.most[i]); cv_text(140, 2 + i * 15, &FONT_XS, t, C_WHITE);
+        if (sp.lates[i]) { t[0] = 0; cat(t, "LATE "); num(t, sp.lates[i]); cv_text(176, 2 + i * 15, &FONT_XS, t, C_WHITE); }
+    }
+    if (sp.at <= SPN) cv_text(4, 2 + i * 15, &FONT_XS, "TESTING...", C_GRAY);
+    if (sp.at > SPN + 5) { t[0] = 0; for (i = 0; i < 5; i++) { num(t, sp.us[i]); cat(t, "  "); } cv_text(4, 2 + SPN * 15, &FONT_XS, t, C_WHITE); }
+}
 static void draw_view(uint32_t now)
 {
     float dt = fm_minf(0.2f, (float)(now - ui.view_t) * 0.001f);
     ui.view_t = now;
     cv_begin(VW, VH, C_BLACK);
-    if (pg.view == V_SEQ && pg.sub == 4 && !ui.lock) view_song();
+    if (sp.at) view_speed();
+    else if (pg.view == V_SEQ && pg.sub == 4 && !ui.lock) view_song();
     else if (pg.view == V_SEQ || ui.lock) view_seq(now);
     else if (dsp_view.eng == set.eng) {
         if (set.eng == ENG_ORBIT) view_orbit(dt);
@@ -1491,8 +1568,8 @@ static void draw_bars(uint32_t now)
         num(t, set.octave);
         cv_text(134, 49, &FONT_XS, t, C_GRAY);
         t[0] = 0;
-        if (ui.late) { cat(t, "LATE "); num(t, (int32_t)ui.late); }      /* blocks not ready in time since power-on: each one a click */
-        else { cat(t, "CPU "); num(t, ui.last_pct); }
+        cat(t, ui.late ? "" : "CPU "); num(t, ui.last_pct);
+        if (ui.late) { cat(t, " LATE "); num(t, (int32_t)ui.late); }     /* blocks not ready in time since power-on: each one a click */
         cv_text(232 - text_w(&FONT_XS, t), 49, &FONT_XS, t, ui.last_pct > 85 ? hue : C_GRAY);
     }
     cv_blit(0, 172);
@@ -1501,6 +1578,7 @@ void app_ui_init(void)
 {
     int k;
     touch_on(1);
+    plat_usb_audio_full(1);              /* the computer records at full level, wherever MASTER is */
     for (k = 0; k < NKEYS; k++) ui.down[k] = -1;
     lcd_fill(0, 0, 240, 240, C_BLACK);
     ui.cap = 8;
@@ -1515,7 +1593,8 @@ void app_frame(void)
     if (now - ui.cap_t >= 250u) {            /* four times a second: the load, and fewer voices for new notes when it is high */
         int pct = (int)plat_cpu_pct();
         ui.cap_t = now;
-        if (pct > 88 && ui.cap > 1) dsp_voice_cap(--ui.cap);
+        if (speed_on >= 0.5f) ui.cap = 8;
+        else if (pct > 88 && ui.cap > 1) dsp_voice_cap(--ui.cap);
         else if (pct < 55 && ui.cap < 8) dsp_voice_cap(++ui.cap);
         if (pct != ui.last_pct) { ui.last_pct = pct; ui.bar = 1; }
         if (now > 2000u) {                   /* (the start's own don't count) */
@@ -1528,6 +1607,8 @@ void app_frame(void)
     if (h != hot) { hot = (uint8_t)h; ui.bar = 1; }
     if (ui.live && now - ui.live_t >= 1500u) { ui.live = 0; ui.bar = 1; }
     if (ui.msg_until && now >= ui.msg_until) { ui.msg_until = 0; ui.bar = 1; }
+    speed_test(now);
+    if (sp.at > SPN + 5 && plat_buttons()) { sp.at = 0; ui.bar = 1; }
     follow();
     if (pg.view == V_SEQ && ui.step != dsp_cur) { ui.step = dsp_cur; ui.bar = 1; }
     if (ui.bar) { ui.bar = 0; draw_bars(now); }

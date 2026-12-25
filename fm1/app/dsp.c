@@ -116,10 +116,15 @@ static void vm_pop(int note)
     vm.sn = k;
 }
 static volatile int voice_cap = 8;
+static int room = 8, shed;               /* what this sound turned out to leave time for, until another is chosen */
+#define BLOCK_TICKS (256u * 24000000u / 44100u)
+#define DROP 6
+static uint8_t drop[8];                 /* a voice on its way out to make room: the chunks left */
 static int fx_cap = 8;                   /* and with the delay or the reverb on */
 static void vm_on(int note, float vel)
 {
     int i, p = -1, pass, n = clampi(vm.n, 1, voice_cap < fx_cap ? voice_cap : fx_cap);
+    if (n > room) n = room;
     if (vm.mode != M_POLY) {
         int leg = vm.v[0].active && vm.v[0].held && vm.mode == M_LEGATO;
         vm_pop(note);
@@ -137,7 +142,7 @@ static void vm_on(int note, float vel)
             if ((pass || (!vm.v[i].held && !vm.v[i].sus)) && vm.v[i].age < best) { best = vm.v[i].age; p = i; }
     }
     if (p < 0) p = 0;
-    vm.v[p].active = vm.v[p].held = 1; vm.v[p].sus = 0; vm.v[p].note = note; vm.v[p].age = ++vm.count;
+    vm.v[p].active = vm.v[p].held = 1; vm.v[p].sus = 0; vm.v[p].note = note; vm.v[p].age = ++vm.count; drop[p] = 0;
     voice_cmd(V_START, p, note, vel);
 }
 static void vm_off(int note)
@@ -255,7 +260,7 @@ static void orbit_tune(ov_t *v)
     orbit_cal(&v->cal, oc.sys, v->chaos);
     v->par = orbit_par(oc.sys, v->chaos);
     dts = v->cal.turn * v->f * (1.0f / SR);
-    r = 40.0f * v->f * (1.0f / SR);                      /* no step longer than a fortieth of a turn */
+    r = (oc.sys >= 3 ? 20.0f : 40.0f) * v->f * (1.0f / SR);        /* no step longer than a fortieth of a turn, as in the plugin; the smooth and costly systems half as many */
     v->sub = clampi((int)r + 1, 1, 8);
     v->h = dts / (float)v->sub;
     v->phi = v->f * (1.0f / SR);
@@ -347,6 +352,7 @@ static void orbit_render(float *L, float *R)
             dsp_view.chaos = v->chaos;
             oc.trail_every = clampi((int)(SR / fm_maxf(1.0f, v->f) / 96.0f + 0.5f), 1, 64);
         }
+        if (drop[vi] && --drop[vi] == 0) { orbit_cmd(V_KILL, vi, 0, 0.0f); vm.v[vi].active = 0; continue; }
         for (i = 0; i < CH; i++) {
             float nx, ny, nz, xl, xr, yl, yr, a, fg = 1.0f;
 #define STEPS(F) for (k = 0; k < v->sub; k++) F(&v->s, v->par, v->h)
@@ -392,6 +398,7 @@ static void orbit_render(float *L, float *R)
             v->gains += (v->gain - v->gains) * 0.0112746f;       /* 2 ms */
             if (v->fade < 88) { float t = (float)++v->fade * (1.0f / 88.0f); fg = t * t * (3.0f - 2.0f * t); }
             a = env_next(&v->amp, &oc.amp) * v->gains * fg * oc.dcomp;
+            if (drop[vi]) a *= (float)(drop[vi] * CH - i) * (1.0f / (float)((DROP - 1) * CH));
             env_next(&v->mod, &oc.mod);
             L[i] += lad_run(&v->fl, tanh_q(oc.dg * yl) * comp, invl) * a;
             R[i] += lad_run(&v->fr, tanh_q(oc.dg * yr) * comp, invl) * a;
@@ -588,10 +595,13 @@ static void modal_render(float *L, float *R)
         if (fm_fabsf(v->target - v->pitch) > 0.001f) { v->pitch += (v->target - v->pitch) * gk; if (!v->stale) v->stale = 1; }
         if ((bent || (P[MO_VIBRATO] > 0.0f && ((tick + (uint32_t)vi) & 3u) == 0u)) && !v->stale) v->stale = 1;    /* a bend: all at once; vibrato: every 4th chunk, voices in turn */
         if (v->stale) modal_tune(v);
+        if (drop[vi] && --drop[vi] == 0) { voice_cmd(V_KILL, vi, 0, 0.0f); v->active = 0; vm.v[vi].active = 0; continue; }
         on = modal_excite(v, d, at, amt, &np);
+        if (drop[vi]) on = np = 0;       /* its modes die away at once */
         at[np] = CH;
         for (m = 0; m < v->nm; m++) {
             float zr = v->zr[m], zi = v->zi[m], pr = v->pr[m], pi = v->pi[m], t;
+            if (drop[vi]) { pr *= 0.955f; pi *= 0.955f; }
             if (!on && zr * zr + zi * zi < 1e-13f) { v->zr[m] = v->zi[m] = 0.0f; continue; }     /* this mode has died */
             if (m == 1 || m == 2) {                      /* (two modes with a place of their own) */
                 float a = m == 1 ? m_pr[0] : m_pl[1], b = m == 1 ? m_pl[0] : m_pr[1], g = on == 1 ? v->gin[m] : on ? v->gnz[m] : 0.0f;
@@ -860,6 +870,7 @@ typedef struct {
     zl_t lp[2];
     adsr_t amp;
     lad_t fl, fr;
+    float inv, comp;                     /* the filter's, at the end of the last chunk; inv 0: a new note */
 } zv_t;
 static zv_t zv[ZIP_VOICES];
 static union { int16_t zip[ZIP_VOICES][2][2][ZIP_LOOP]; float coil[COIL_VOICES][3][2048]; } zcmem POOL;   /* one engine plays at a time */
@@ -968,7 +979,7 @@ static void zip_swap(void)
         lp->pos = (float)(int)(v->lp[v->ci].pos * (float)zj.len / (float)v->lp[v->ci].len);
         if (lp->pos >= (float)zj.len) lp->pos = 0.0f;
         if (P[ZI_XFADE] > 0.0f) { v->xf = 0.0f; v->xfi = (float)CH / fm_maxf((float)CH, fl); }
-        else { v->ci = zj.idx; v->xf = 1.0f; }
+        else { v->xf = 0.0f; v->xfi = 1.0f / 6.0f; }         /* (the plugin cuts: a click each time. 4 ms) */
     }
     v->since = 0; v->gen = zj.gen;
     if (zj.vi == newest) {
@@ -1058,6 +1069,7 @@ static void zip_start(zv_t *v, int note, float vel)
     v->has = 0; v->want = 1; v->ci = 0; v->xf = 1.0f; v->onset = 0; v->seam = 0; v->since = 0; v->tick = 0;
     v->pos = P[ZI_POSITION] * 0.01f;
     v->kl = v->kr = v->ll = v->lr = 0.0f;
+    v->inv = 0.0f;
     v->fl.s[0] = v->fl.s[1] = v->fl.s[2] = v->fl.s[3] = v->fr.s[0] = v->fr.s[1] = v->fr.s[2] = v->fr.s[3] = 0.0f;
 }
 static void zip_cmd(int kind, int vi, int note, float vel)
@@ -1175,7 +1187,8 @@ static void zip_render(float *L, float *R)
         v->pitch += (v->target - v->pitch) * gk;
         zip_tune(v);
         if (!v->has) { v->since += CH; continue; }
-        if (v->pend) { g0 = (float)v->fade * 0.2f; g1 = (float)(v->fade - 1) * 0.2f; }
+        if (v->pend) { drop[t] = 0; g0 = (float)v->fade * 0.2f; g1 = (float)(v->fade - 1) * 0.2f; }
+        else if (drop[t]) { g0 = (float)drop[t] * (1.0f / DROP); g1 = (float)--drop[t] * (1.0f / DROP); }
         if (v->xf >= 1.0f)
             wrapped = zip_play(&v->lp[v->ci], (const int16_t(*)[ZIP_LOOP])zbuf[t][v->ci], zip_rate(v, v->lp[v->ci].len), 1.0f, 1.0f, 0, l, r);
         else {
@@ -1199,21 +1212,28 @@ static void zip_render(float *L, float *R)
             }
         }
         if (filt) {
-            float G4, comp, inv;
+            float G4, comp, inv, G0 = v->fl.G, inv0 = v->inv, comp0 = v->comp, dG, di, dc;
             lad_set(&v->fl, clampf(P[ZI_CUTOFF] * fm_exp2f(P[ZI_ENV_AMT] * 0.06f * v->amp.v), 20.0f, 20000.0f), P[ZI_RESO] * 0.01f);
             v->fr.G = v->fl.G; v->fr.k = v->fl.k;
             G4 = v->fl.G * v->fl.G; G4 *= G4; comp = 1.0f + 0.5f * v->fl.k; inv = 1.0f / (1.0f + v->fl.k * G4);
-            for (i = 0; i < CH; i++) { l[i] = lad_run(&v->fl, tanh_q(l[i]) * comp, inv); r[i] = lad_run(&v->fr, tanh_q(r[i]) * comp, inv); }
+            if (v->inv <= 0.0f) { G0 = v->fl.G; inv0 = inv; comp0 = comp; }
+            v->inv = inv; v->comp = comp;
+            dG = (v->fl.G - G0) * (1.0f / CH); di = (inv - inv0) * (1.0f / CH); dc = (comp - comp0) * (1.0f / CH);        /* in a line over the chunk: steps would tick */
+            v->fl.G = v->fr.G = G0;
+            for (i = 0; i < CH; i++) {
+                v->fl.G = v->fr.G = G0 += dG; inv0 += di; comp0 += dc;
+                l[i] = lad_run(&v->fl, tanh_q(l[i]) * comp0, inv0); r[i] = lad_run(&v->fr, tanh_q(r[i]) * comp0, inv0);
+            }
         }
         for (i = 0; i < CH; i++) {
             float a = env_next(&v->amp, &zc.e) * v->gain;
             if (v->onset < 96) a *= (float)v->onset++ * (1.0f / 96.0f);
-            if (v->pend) a *= g0 + (g1 - g0) * (float)i * (1.0f / CH);
+            if (g0 < 1.0f || g1 < 1.0f) a *= g0 + (g1 - g0) * (float)i * (1.0f / CH);
             L[i] += l[i] * a; R[i] += r[i] * a;
         }
         v->since += CH;
         if (v->pend) { if (--v->fade <= 0) { j = v->pendoff; zip_start(v, v->pendnote, v->pendvel); if (j) env_gate(&v->amp, 0); } }
-        else if (v->amp.st == A_IDLE) { v->active = 0; vm.v[t].active = 0; }
+        else if (v->amp.st == A_IDLE || g1 <= 0.0f) { v->active = 0; vm.v[t].active = 0; }
     }
     dsp_view.voices = act;
 }
@@ -1680,6 +1700,13 @@ static void coil_render(float *L, float *R)
         cc.bend = vm.bend; cc.lfo = vm.lfo;
         for (i = 0; i < COIL_VOICES; i++) if (cvv[i].active && !cvv[i].wait) { cvv[i].freq = coil_hz(cvv[i].note); coil_design(&cvv[i], 0); }
     }
+    if (shed == 1) {                     /* (as shed_run) */
+        int p = -1, pass;
+        for (pass = 0; pass < 2 && p < 0; pass++)
+            for (i = 0; i < COIL_VOICES; i++) if (cvv[i].active && !cvv[i].pend && !cvv[i].fade && (pass || !cvv[i].held) && (p < 0 || vm.v[i].age < vm.v[p].age)) p = i;
+        if (p >= 0) cvv[p].fade = COIL_FADE;
+        shed = 2;
+    }
     for (i = 0; i < COIL_VOICES; i++) {
         if (!cvv[i].active) { dsp_view.clev[i] = 0.0f; continue; }
         act++;
@@ -1689,10 +1716,10 @@ static void coil_render(float *L, float *R)
         }
         dsp_view.clev[i] = cvv[i].energy;
         if (cvv[i].wait ? coil_room > 0 : cvv[i].fade && --cvv[i].fade == 0) {          /* quiet now: the note that took it */
-            int note = cvv[i].pendnote, off = cvv[i].pendoff;
+            int note = cvv[i].pendnote, off = cvv[i].pendoff, next = cvv[i].pend;
             cvv[i].active = cvv[i].pend = cvv[i].wait = 0;
-            coil_cmd(V_START, i, note, cvv[i].pendvel);
-            if (off) coil_cmd(V_RELEASE, i, note, 0.0f);
+            if (next) coil_cmd(V_START, i, note, cvv[i].pendvel);
+            if (next && off) coil_cmd(V_RELEASE, i, note, 0.0f);
         }
         if (!cvv[i].active) vm.v[i].active = 0;
     }
@@ -1803,6 +1830,7 @@ static void sound_take(int at)           /* a pattern begins and brings its soun
     int i;
     seq_quiet();
     for (i = 0; i < MAXP; i++) setv[i] = nx[at].v[i];
+    room = 8; shed = 0; for (i = 0; i < 8; i++) drop[i] = 0;
     eng = nx[at].eng;
     lf.id = -1; lk.step = -1;
     locks_run(2);
@@ -1850,6 +1878,18 @@ static void midi_run(uint32_t st, uint32_t d1, uint32_t d2)
 }
 void dsp_bpm(float b) { bpm = clampf(b, 20.0f, 300.0f); }
 /* the render runs late: new notes keep to fewer voices (cap), those sounding finish */
+dsp_speed_t dsp_speed;
+#include "speed.h"
+void dsp_took(uint32_t t)
+{
+    if (dsp_speed.on) { dsp_speed.sum += t; dsp_speed.n++; if (t > dsp_speed.most) dsp_speed.most = t; return; }
+#if !defined PLAT_HOST && !defined __wasm__
+    static uint32_t calm;
+    if (t > BLOCK_TICKS * 97u / 100u && dsp_view.voices > 2 && !shed) { room = dsp_view.voices - 1; shed = 1; }      /* too much for this FM-1: a note less from here on */
+    calm = t < BLOCK_TICKS * 6u / 10u ? calm + 1u : 0u;
+    if (calm > 860u) { calm = 0u; if (room < 8) room++; }        /* (five easy seconds: one may come back) */
+#endif
+}
 void dsp_voice_cap(int cap) { voice_cap = clampi(cap, 1, 8); }
 void dsp_panic(void)
 {
@@ -1902,6 +1942,16 @@ static float limit(float *l, float *r)
     at = to; need = nx;
     return out;
 }
+static void shed_run(void)               /* the oldest goes, in 4 ms: one let go if there is one (COIL picks its own) */
+{
+    int i, p = -1, pass;
+    if (shed == 1 && eng != ENG_COIL) {
+        for (pass = 0; pass < 2 && p < 0; pass++)
+            for (i = 0; i < vm.n; i++) if (vm.v[i].active && !drop[i] && (pass || !vm.v[i].held) && (p < 0 || vm.v[i].age < vm.v[p].age)) p = i;
+        if (p >= 0) drop[p] = DROP;
+        shed = 2;
+    } else if (shed > 1 && ++shed > 25) shed = 0;        /* (its fade first, then a look at what that brought) */
+}
 void dsp_render(float *l, float *r, int n)
 {
     static float tempo = 120.0f, trem = 1.0f;
@@ -1920,7 +1970,7 @@ void dsp_render(float *l, float *r, int n)
         for (i = 0; i < MAXP; i++) setv[i] = want[i];
         eng = want_eng;
         brought = 0;
-        if (fresh) lf.id = -1;
+        if (fresh) { lf.id = -1; room = 8; shed = 0; for (i = 0; i < 8; i++) drop[i] = 0; }
         locks_run(1 + fresh);
     }
     clock_block();
@@ -1938,9 +1988,11 @@ void dsp_render(float *l, float *r, int n)
         }
     }
     for (i = 0; i < n; i++) l[i] = r[i] = 0.0f;
+    if (dsp_speed.kern) { uint32_t t = sp_kernel(dsp_speed.kern - 1) / 24u; if (t < dsp_speed.us) dsp_speed.us = t; return; }
     for (c = 0; c + CH <= n; c += CH) {
         if (!fading) { seq_tick(); arp_tick(); }
         lfo_tick(c / CH);
+        if (shed) shed_run();
         if (eng == ENG_ORBIT) orbit_render(l + c, r + c);
         else if (eng == ENG_MODAL) modal_render(l + c, r + c);
         else if (eng == ENG_WOB) wob_render(l + c, r + c);
