@@ -127,10 +127,19 @@ int main(void)
         /* held over to a pattern at another rate: still in the steps of its own; moved meanwhile: left alone */
         for (d = 0; d < 2; d++) {
             clear(); dsp_set(0, T[0][0].v, 1); run(3); dsp_pat[1].rate = 1; dsp_play = 1; dsp_rec = 1; run(2); while (sq.t < 14.1f) run(1); dsp_midi(0x90, 65, 100); run(1); dsp_patn = 1; while (sq.pat != 1 || sq.t < 1.05f) run(1);
-            if (d) { dsp_seq_moves++; dsp_pat[0].s[14].len = 7; }
+            dsp_seq_moves[3]++; if (d) { dsp_seq_moves[0]++; dsp_pat[0].s[14].len = 7; }
             dsp_midi(0x80, 65, 0); run(2);
             fail(d ? dsp_pat[0].s[14].len != 7 : abs(dsp_pat[0].s[14].len - 16) > 1, d ? "a step moved keeps its length" : "a length over a change of rate"); dsp_play = dsp_rec = 0; dsp_patn = 0; run(3);
         }
+        /* stop with a key down: as long as it was held till then */
+        for (d = 0; d < 2; d++) {
+            clear(); dsp_cur = 0; dsp_rec = 1; if (d) dsp_clock(0xFA); else dsp_play = 1; run(2); while (sq.t < 4.1f) run(1); dsp_midi(0x90, 65, 100); run(1); while (sq.t < 7.1f) run(1);
+            if (d) dsp_clock(0xFC); else dsp_play = 0;
+            run(2); dsp_midi(0x80, 65, 0); run(1); if (abs(dsp_pat[0].s[4].len - 12) > 1) printf("length %d\n", dsp_pat[0].s[4].len); fail(abs(dsp_pat[0].s[4].len - 12) > 1 || dsp_cur, "stop ends a recorded note"); dsp_rec = 0;
+        }
+        /* by hand: another pattern chosen with the chord still down */
+        clear(); dsp_cur = 2; dsp_rec = 1; dsp_midi(0x90, 60, 90); run(1); dsp_patn = 1; dsp_midi(0x90, 64, 90); run(1); dsp_midi(0x80, 60, 0); dsp_midi(0x80, 64, 0); run(1);
+        fail(dsp_cur != 2 || dsp_pat[1].s[2].n[0] || dsp_pat[0].s[2].n[0] != 60 || dsp_pat[0].s[2].n[1] != 64, "a chord stays in its pattern"); dsp_rec = 0; dsp_patn = 0; dsp_cur = 0; run(2);
         /* from every engine to every other, notes held and the delay on or off */
         for (i = 0; i < 400; i++) {
             dsp_fx[FX_MIX] = rand() % 2 * 50; dsp_set(i % 5, T[i % 5][0].v, 1); run(rand() % 3); for (d = 0; d < 8; d++) dsp_midi(0x90, 36 + 5 * d, 100); run(1 + rand() % 3);

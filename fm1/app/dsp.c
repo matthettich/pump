@@ -1790,9 +1790,11 @@ void dsp_key(int note, int vel)
     kw++;
 }
 static uint32_t mq[KQ], mw, mr;          /* MIDI waiting for the block (all in the render) */
-void dsp_midi(uint32_t st, uint32_t d1, uint32_t d2)
+int dsp_midi(uint32_t st, uint32_t d1, uint32_t d2)
 {
-    if (mw - mr < KQ) mq[mw++ % KQ] = st | d1 << 8 | d2 << 16;
+    if (mw - mr >= KQ) return 0;
+    mq[mw++ % KQ] = st | d1 << 8 | d2 << 16;
+    return 1;
 }
 static void midi_run(uint32_t st, uint32_t d1, uint32_t d2)
 {

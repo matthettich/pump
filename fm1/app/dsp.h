@@ -31,7 +31,7 @@ typedef struct { uint8_t n[4], vel, len, play; } step_t; /* its notes (0 none), 
 typedef struct { uint8_t steps, rate, swing, mutate; int8_t transpose; uint8_t spare[3]; step_t s[NSTEP]; } pat_t;
 extern pat_t dsp_pat[NPAT];
 extern volatile int dsp_play, dsp_rec, dsp_cur, dsp_patn;       /* dsp_play 1 the button's, 2 MIDI's; dsp_cur the step to enter next */
-extern volatile uint32_t dsp_seq_moves;                  /* goes up when steps are moved or replaced (SHIFT, DICE, emptied) */
+extern volatile uint32_t dsp_seq_moves[NPAT];            /* goes up when steps are moved or replaced (SHIFT, DICE, emptied) */
 extern volatile uint32_t dsp_seq_edits;                  /* goes up with every note recorded */
 void dsp_clock(int st);                                  /* render context: MIDI's F8, FA, FB, FC */
 /* parameter locks (locks.h) */
@@ -51,7 +51,7 @@ void dsp_init(void);
 /* main loop: play these settings from the next block on (another engine or preset: after a short fade) */
 void dsp_set(int eng, const float *v, int fresh);
 void dsp_key(int note, int vel);         /* main loop: vel 0 = off */
-void dsp_midi(uint32_t st, uint32_t d1, uint32_t d2);   /* render context */
+int dsp_midi(uint32_t st, uint32_t d1, uint32_t d2);    /* render context; 0: no room, it didn't get in */
 void dsp_render(float *l, float *r, int n);             /* render context; n a multiple of DSP_CHUNK */
 void dsp_bpm(float b);                   /* WOB's clock */
 void dsp_voice_cap(int cap);             /* new notes keep to this many voices */
