@@ -723,6 +723,7 @@ function saveStore(store) {
     const raw = {};
     for (const [o, u8] of Object.entries(store)) { let s = ""; for (const c of u8) s += String.fromCharCode(c); raw[o] = btoa(s); }
     localStorage.setItem(STORE_KEY, JSON.stringify(raw));
+    if ($("alert").textContent.startsWith("Not saved:")) showAlert("");
   } catch { showAlert("Not saved: this browser won't keep anything for this page (a private window, or its storage is full). It lasts until you close it."); }
 }
 

@@ -1823,7 +1823,8 @@ static void midi_run(uint32_t st, uint32_t d1, uint32_t d2)
             vm.sn = 0;
             ar.n = ar.sn = 0;
             live[0] = live[1] = live[2] = live[3] = 0u;
-            sq.sn = sq.reps = sq.rn = sq.entry = 0;
+            while (sq.rn > 0) rec_end(0);
+            sq.sn = sq.reps = sq.entry = 0;
         }
         break;
     default: break;

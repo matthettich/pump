@@ -140,6 +140,19 @@ int main(void)
         /* by hand: another pattern chosen with the chord still down */
         clear(); dsp_cur = 2; dsp_rec = 1; dsp_midi(0x90, 60, 90); run(1); dsp_patn = 1; dsp_midi(0x90, 64, 90); run(1); dsp_midi(0x80, 60, 0); dsp_midi(0x80, 64, 0); run(1);
         fail(dsp_cur != 2 || dsp_pat[1].s[2].n[0] || dsp_pat[0].s[2].n[0] != 60 || dsp_pat[0].s[2].n[1] != 64, "a chord stays in its pattern"); dsp_rec = 0; dsp_patn = 0; dsp_cur = 0; run(2);
+        /* the arpeggiator at a full gate, one key: the same pitch step after step; twelve keys; all notes off with one down */
+        dsp_midi(0xB0, 123, 0); run(2);
+        clear(); dsp_set(0, T[0][0].v, 1); dsp_arp[AR_GATE] = 100; dsp_arp[AR_ON] = 1; run(2); dsp_play = 1; dsp_rec = 1; run(2); dsp_midi(0x90, 60, 100); while (sq.k < 9) run(1); dsp_midi(0x80, 60, 0); run(2); dsp_play = dsp_rec = 0; dsp_arp[AR_ON] = 0; run(3);
+        for (i = 2, d = 0; i < 8; i++) d += dsp_pat[0].s[i].n[0] != 60 || abs(dsp_pat[0].s[i].len - 4) > 1;
+        if (d) for (i = 0; i < 10; i++) printf("step %d note %d length %d\n", i, dsp_pat[0].s[i].n[0], dsp_pat[0].s[i].len);
+        fail(d, "the arpeggiator's repeated pitch");
+        clear(); dsp_pat[0].steps = 64; dsp_play = 1; dsp_rec = 1; run(2); for (i = 0; i < 12; i++) { while (sq.t < i + 0.1f) run(1); dsp_midi(0x90, 50 + i, 100); run(1); } while (sq.t < 20.1f) run(1); for (i = 0; i < 12; i++) dsp_midi(0x80, 50 + i, 0); run(2);
+        for (i = 0, d = 0; i < 12; i++) d += abs(dsp_pat[0].s[i].len - 4 * (20 - i)) > 1;
+        fail(d, "twelve keys held");
+        while (sq.t < 24.1f) run(1); dsp_midi(0x90, 65, 100); while (sq.t < 27.1f) run(1); dsp_midi(0xB0, 123, 0); run(2); fail(abs(dsp_pat[0].s[24].len - 12) > 1, "all notes off ends a recorded note"); dsp_play = dsp_rec = 0; run(3);
+        /* by hand: the pattern emptied with a key down */
+        clear(); dsp_cur = 0; dsp_rec = 1; dsp_midi(0x90, 60, 90); run(1); dsp_pat[0].s[0].n[0] = 0; dsp_seq_moves[0]++; dsp_cur = 3; dsp_midi(0x90, 64, 90); run(1); dsp_midi(0x80, 60, 0); run(1);
+        fail(dsp_cur != 3 || dsp_pat[0].s[0].n[0] || dsp_pat[0].s[3].n[0] != 64, "a new step after the pattern was emptied"); dsp_midi(0x80, 64, 0); run(1); fail(dsp_cur != 4, "which moves on"); dsp_rec = 0; dsp_cur = 0; run(2);
         /* from every engine to every other, notes held and the delay on or off */
         for (i = 0; i < 400; i++) {
             dsp_fx[FX_MIX] = rand() % 2 * 50; dsp_set(i % 5, T[i % 5][0].v, 1); run(rand() % 3); for (d = 0; d < 8; d++) dsp_midi(0x90, 36 + 5 * d, 100); run(1 + rand() % 3);

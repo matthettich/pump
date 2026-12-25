@@ -17,6 +17,7 @@ Install files, newest last. Back up the unit first.
 | `firmware/pump-fm1-5-engines-r6.fwsc` | the same, with a review's fixes. **Use r7: changing to COIL can crash it** | fm1-emu |
 | `firmware/pump-fm1-5-engines-r7.fwsc` | the same, with a second review's fixes | fm1-emu |
 | `firmware/pump-fm1-5-engines-r8.fwsc` | the same, with a third review's fixes: small ones, for recording | fm1-emu |
+| `firmware/pump-fm1-5-engines-r9.fwsc` | the same, with a fourth review's: smaller still | fm1-emu |
 
 r2: the limiter sees a peak coming and turns down for it (it cut the tops off when loud notes lined up); COIL fades a ringing spring before another note takes it, and is 3 dB lower and lighter; LATE and a count take the place of CPU on the screen if a block was ever not ready in time.
 
@@ -31,6 +32,8 @@ r6: a tap of REC, ARP or SEQ could count as a hold, every other millisecond: REC
 r7: changing to COIL with several notes held and the delay or the reverb on wrote outside its voices (r6 only) and could crash. A note recorded over the change to a pattern at another RATE gets its length in its own steps, and SHIFT or DICE meanwhile leaves the steps alone; changing MIDI CH ends only the notes that came in by MIDI; a lock on a step past the pattern's end no longer limits the voices. (r5's locks were saved without the check r6 added: if the power went during an r5 SAVE, or during the first SAVE after it, look over that pattern's locks.)
 
 r8: stopping while a recorded key is down keeps the length it had by then; a chord entered by hand stays in its step if another pattern is chosen meanwhile; SHIFT and DICE in one pattern don't touch what is being recorded into another. The web page says so when the browser won't keep a save.
+
+r9: recording the arpeggiator at a full GATE keeps each step's length when a pitch repeats; more than eight keys held are recorded at their lengths; a chord half entered when its pattern is moved or emptied starts anew.
 
 `firmware/SHA256SUMS` has their checksums. Add a file for each release; don't replace one.
 

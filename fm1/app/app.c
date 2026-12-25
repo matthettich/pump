@@ -239,7 +239,7 @@ static void midi_in(void)
             uint32_t k = (pkt >> 16) & 0x7Fu, v = (pkt >> 24) & 0x7Fu;
             if ((st & 0xF0u) == 0x90u && v) { held[k >> 5] |= 1u << (k & 31u); off[k >> 5] &= ~(1u << (k & 31u)); }
             else if ((st & 0xE0u) == 0x80u) held[k >> 5] &= ~(1u << (k & 31u));
-            dsp_midi(st, k, v);
+            if (!dsp_midi(st, k, v) && ((st & 0xF0u) == 0x80u || ((st & 0xF0u) == 0x90u && !v))) off[k >> 5] |= 1u << (k & 31u);     /* (no room for a note-off: later) */
         }
     }
 }
