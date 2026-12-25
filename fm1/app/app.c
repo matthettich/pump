@@ -551,14 +551,26 @@ static int white(int k)                  /* a key's number among the white ones,
     int w = W[k % 12];
     return w >= 0 ? w + 7 * (k / 12) : w - 5 * (k / 12);
 }
-static uint32_t lock_lights(void)        /* and the keys' lights then: the steps with something in them, and the one playing */
+static int blink(void) { return plat_ms() % 320u < 200u; }
+static uint32_t lock_pages(uint32_t on)  /* SEQ held: EDIT, FX and LFO flash where the step picked has locks of theirs */
+{
+    const uint32_t *w = dsp_lock[clamp(dsp_patn, 0, NPAT - 1)];
+    int i, st = clamp(dsp_cur, 0, cur_pat()->steps - 1);
+    uint32_t m = 0;
+    for (i = 0; i < NLOCK; i++) if (w[i] && (int)((w[i] >> 16) & 63u) == st) {
+        int id = (int)(w[i] >> 22) - 1;
+        if (id >= LOCK_LFO) m |= 1u << B_LFO; else if (id >= LOCK_FX) m |= 1u << B_FX; else if (id / MAXP == set.eng) m |= 1u << B_EDIT;
+    }
+    return blink() ? on | m : on & ~m;
+}
+static uint32_t lock_lights(void)        /* and the keys' lights then: the steps with something in them (with locks: flashing), and the one playing */
 {
     const pat_t *p = cur_pat();
     int k, bar = clamp(dsp_cur, 0, p->steps - 1) & ~15;
     uint32_t m = 0;
     for (k = 0; k < NKEYS; k++) {
         int w = white(k), n = bar + w;
-        if (w >= 0 ? n < p->steps && ((p->s[n].n[0] && p->s[n].len) || locked_step(n)) != (dsp_play && dsp_view.step == n) : -1 - w == bar / 16) m |= 1u << k;
+        if (w >= 0 ? n < p->steps && (locked_step(n) ? blink() : p->s[n].n[0] && p->s[n].len) != (dsp_play && dsp_view.step == n) : -1 - w == bar / 16) m |= 1u << k;
     }
     return m;
 }
@@ -1088,10 +1100,11 @@ static void input(void)
     ui.btn = btn;
     plat_glow(1);
     if (ui.edits != dsp_seq_edits) { ui.edits = dsp_seq_edits; ui.pdirty = 1; if (undo_of == dsp_patn) undo_of = -1; if (pg.view == V_SEQ) ui.bar = 1; }
-    plat_leds(btn | (dirty || ui.pdirty ? 1u << B_SAVE : 0u) | (pg.view == V_FX || dsp_view.fx ? 1u << B_FX : 0u) | (pg.view == V_GLO ? 1u << B_GLO : 0u)
+    k = btn | (dirty || ui.pdirty ? 1u << B_SAVE : 0u) | (pg.view == V_FX || dsp_view.fx ? 1u << B_FX : 0u) | (pg.view == V_GLO ? 1u << B_GLO : 0u)
               | (pg.view == V_SEQ ? 1u << B_SEQ : 0u) | (dsp_play && (dsp_view.step & 3) <= 1 ? 1u << B_PLAY : 0u) | (dsp_rec ? 1u << B_REC : 0u) | (pg.view == V_SOUND && set.page == 3 ? 1u << B_ENV : 0u)
               | (pg.view == V_EDIT ? 1u << B_EDIT : 0u) | (set.arp[AR_ON] >= 0.5f || pg.view == V_ARP ? 1u << B_ARP : 0u)
-              | (pg.view == V_LFO || (set.lfo[LF_TO] >= 0.5f && set.lfo[LF_DEPTH] != 0.0f && dsp_view.lfo > 0.0f) ? 1u << B_LFO : 0u), ui.lock ? lock_lights() : keys);     /* (LFO blinks with it) */
+              | (pg.view == V_LFO || (set.lfo[LF_TO] >= 0.5f && set.lfo[LF_DEPTH] != 0.0f && dsp_view.lfo > 0.0f) ? 1u << B_LFO : 0u);
+    plat_leds(ui.lock ? lock_pages(k) : k, ui.lock ? lock_lights() : keys);     /* (LFO blinks with it) */
 }
 void app_input_only(void) { input(); }
 
