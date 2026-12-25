@@ -2,7 +2,7 @@
 
 The pick-up doc: where things stand, what is verified and what is not, and what is open. Conventions and the layout
 are in [DEVELOPING.md](DEVELOPING.md) and the plan is in [ROADMAP.md](ROADMAP.md); this file does not repeat them.
-Last updated 2026-12-18 (pump SUB; before it 2026-12-17: pump CHIP; before it 2026-12-10: pump MIST; pump VAULT; pump BLUR; before them 2026-11-08: pump STRETCH; before it 2026-11-02: pump STRIP; pump MASTER; pump ROOM PHONE MIC; before it: ACID, X0X, GLOSS; pump ROOM, GUI pass, COIL modulation, LIFE sound, AU crash fix).
+Last updated 2026-12-24 (pump on the FM-1; before it 2026-12-18: pump SUB; before it 2026-12-17: pump CHIP; before it 2026-12-10: pump MIST; pump VAULT; pump BLUR; before them 2026-11-08: pump STRETCH; before it 2026-11-02: pump STRIP; pump MASTER; pump ROOM PHONE MIC; before it: ACID, X0X, GLOSS; pump ROOM, GUI pass, COIL modulation, LIFE sound, AU crash fix).
 
 ## State
 
@@ -24,6 +24,13 @@ Last updated 2026-12-18 (pump SUB; before it 2026-12-17: pump CHIP; before it 20
   It ignores comments that merely mention MACHINE. Negative-tested against six injected violations.
 - DPF prints `Unknown license string 'All rights reserved (c) wake'` while generating the AU plist. Harmless: DPF only
   knows SPDX names, "Proprietary" hit the same warning, and the string is not written into the plist.
+
+## pump on the FM-1 (2026-12-24)
+
+`fm1/` holds ORBIT, MODAL, WOB, ZIP and COIL ported to single precision as one firmware for the M-VAVE FM-1, with every
+install file in `fm1/firmware/`. Its [README](../fm1/README.md) has the build, the checks and the measured load. It is
+separate from the plugins' build and CI. When an engine or its presets change here, the port does not follow by itself:
+run `fm1/tools/gen_presets.cpp` again and compare with `fm1/tools/check/`.
 
 ## pump SUB, subharmonic synth (2026-12-18)
 

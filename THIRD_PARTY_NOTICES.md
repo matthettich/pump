@@ -116,3 +116,9 @@ and H. Kawahara, "YIN, a fundamental frequency estimator for speech and music" (
 Levinson-Durbin recursion; band-limited oscillators after V. Välimäki and A. Huovilainen (2007); pitch-synchronous overlap-add after E. Moulines and
 F. Charpentier (1990). Phase-randomised time stretching (pump STRETCH) after N. Nasca's published description of extreme
 sound stretching: written from the description, not from any code.
+
+## fm1-base (Mozilla Public License 2.0) and felucca-bsp, used by the FM-1 firmware in fm1/
+Copyright (c) 2026 Charles Vestal and contributors. https://github.com/charlesvestal/fm1-base (source, and its LICENSING.md
+for felucca-bsp and the other parts). Used unmodified: the install files in fm1/firmware/ are built on it, and fm1/site/ is
+its browser version with this firmware's text. They also carry start-up files from JieLi's AC79 SDK (Apache-2.0). Fonts:
+Barlow and Barlow Semi Condensed, SIL Open Font License 1.1 (fm1/site/fonts/OFL.txt).
