@@ -81,11 +81,25 @@ static struct {
     float ph;
     rng_t rng;
 } ar = {.rng = {0xA49u}};
-static void arp_quiet(void)
+static int arp_has(int note)
 {
     int i;
-    for (i = 0; i < ar.sn; i++) { vm_off(ar.s[i]); rec_off(ar.s[i]); }
-    ar.sn = 0;
+    for (i = 0; i < ar.sn; i++) if (ar.s[i] == note) return 1;
+    return 0;
+}
+static void arp_quiet(void)
+{
+    while (ar.sn > 0) { int note = ar.s[--ar.sn]; let_go(note); rec_off(note); }
+}
+static void live_on(int note, float vel)
+{
+    live[note >> 5 & 3] |= 1u << (note & 31);
+    vm_on(note, vel); rec_on(note, vel);
+}
+static void live_off(int note)
+{
+    live[note >> 5 & 3] &= ~(1u << (note & 31));
+    let_go(note); rec_off(note);
 }
 static void arp_drop(int all)            /* the notes no longer held down (HOLD keeps them) */
 {
@@ -103,23 +117,26 @@ static void note_in(int note, float vel)
         if (i == ar.n && ar.n++ == 0 && ar.on) { ar.step = 0; ar.ph = 2.0f; }      /* from rest: now */
         ar.h[i].note = (uint8_t)note; ar.h[i].down = 1; ar.h[i].vel = vel;
     }
-    if (!ar.on) { vm_on(note, vel); rec_on(note, vel); }
+    if (!ar.on) live_on(note, vel);
 }
 static void note_out(int note)
 {
     int i;
     for (i = 0; i < ar.n; i++) if (ar.h[i].note == note) ar.h[i].down = 0;
     if (!(ar.on && ar.hold)) arp_drop(0);
-    if (!ar.on) { vm_off(note); rec_off(note); }
+    if (!ar.on) live_off(note);
 }
 static void arp_switch(void)             /* once a block: on, off and HOLD */
 {
     int i, on = dsp_arp[AR_ON] >= 0.5f, hold = dsp_arp[AR_HOLD] >= 0.5f;
     if (on && !ar.on) {
-        for (i = 0; i < ar.n; i++) { vm_off(ar.h[i].note); rec_off(ar.h[i].note); }
+        for (i = 0; i < 128; i++) if (live[i >> 5] >> (i & 31) & 1u) live_off(i);
         ar.step = 0; ar.ph = 2.0f; ar.sn = 0;
     }
-    if (!on && ar.on) { arp_quiet(); arp_drop(0); }
+    if (!on && ar.on) {                  /* the keys still down play on by themselves */
+        arp_quiet(); arp_drop(0);
+        for (i = 0; i < ar.n; i++) live_on(ar.h[i].note, ar.h[i].vel);
+    }
     if (!hold && ar.hold) arp_drop(0);
     ar.on = on; ar.hold = hold;
 }
@@ -148,7 +165,7 @@ static void arp_step(void)
     }
     for (i = 0; i < was; i++) {          /* a full GATE: the last one ends as the next begins, so LEGATO slides */
         for (j = 0; j < ar.sn && ar.s[j] != old[i]; j++) { }
-        if (j == ar.sn) { vm_off(old[i]); rec_off(old[i]); }
+        if (j == ar.sn) { let_go(old[i]); rec_off(old[i]); }
     }
     ar.step++;
     dsp_view.arps++;

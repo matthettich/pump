@@ -12,8 +12,9 @@ Install files, newest last. Back up the unit first.
 | `firmware/pump-fm1-5-engines.fwsc` | the same and COIL | fm1-emu and a real FM-1 (2026-12-24): works well apart from now and then a click, on ZIP's Sung Vowels and COIL's SHIMMER CLUSTER with several notes |
 | `firmware/pump-fm1-5-engines-r2.fwsc` | the same; the clicks fixed (below) | fm1-emu |
 | `firmware/pump-fm1-5-engines-r3.fwsc` | the same, with SEL, EDIT, LFO and ARP | fm1-emu |
-| `firmware/pump-fm1-5-engines-r4.fwsc` | the same, with a sequencer (SEQ, PLAY, REC), effects (FX) and GLO | fm1-emu |
-| `firmware/pump-fm1-5-engines-r5.fwsc` | the same, with parameter locks | fm1-emu |
+| `firmware/pump-fm1-5-engines-r4.fwsc` | the same, with a sequencer (SEQ, PLAY, REC), effects (FX) and GLO. **Use r6: tapping REC can empty the pattern** | fm1-emu |
+| `firmware/pump-fm1-5-engines-r5.fwsc` | the same, with parameter locks. **Use r6: tapping REC can empty the pattern** | fm1-emu |
+| `firmware/pump-fm1-5-engines-r6.fwsc` | the same, with a review's fixes | fm1-emu |
 
 r2: the limiter sees a peak coming and turns down for it (it cut the tops off when loud notes lined up); COIL fades a ringing spring before another note takes it, and is 3 dB lower and lighter; LATE and a count take the place of CPU on the screen if a block was ever not ready in time.
 
@@ -22,6 +23,8 @@ r3: SEL, EDIT, LFO and ARP work (below), and a review's fixes: COIL's WOBBLE (it
 r4: SEQ, PLAY, REC, FX and GLO work (below). A COIL chord's springs are set up over two blocks: all four at once took 97 % of one. What r3 saved still loads; r3 doesn't read what r4 saves.
 
 r5: parameter locks (below). DELAY and REVERB are now how much goes into them, so echoes ring on when they are turned down. MIDI's continue goes on from where it stopped. What r4 saved still loads.
+
+r6: a tap of REC, ARP or SEQ could count as a hold, every other millisecond: REC emptied the pattern (r4, r5), ARP opened its page (r3 on). Also: a note held by the keys no longer ends when the sequencer lets go of the same pitch, or the other way round; keys still down play on when ARP goes off; a recorded note keeps its length over the change to another pattern; changing MIDI CH ends the old channel's notes; and if the power goes during SAVE, locks that don't belong to the pattern saved are dropped. What r5 saved still loads.
 
 `firmware/SHA256SUMS` has their checksums. Add a file for each release; don't replace one.
 
@@ -86,9 +89,9 @@ Worst single block seen, with chords changing five times a second:
 | WOB, LIVING REESE | | 67 % (1) |
 | ORBIT, DEFAULT | 53 % (6 notes) | 61 % (6) |
 
-With the sequencer changing chords eight times a second and five locks on every step: BELL SPRING 92 % dry and 82 % with effects, BOWED STRING 91 % and 84 %.
+With the sequencer changing chords eight times a second and five locks on every step: BELL SPRING 94 % dry and 84 % with effects, BOWED STRING 91 % and 85 %.
 
-No late blocks in any. The delay or the reverb limits COIL to 3 notes and MODAL to 5 (`fx_cap` in `dsp.c`); and they count until the tails are gone; the delay's line is 0.69 s, and a longer TIME is halved until it fits. (r2's and r3's notes said 83 % for BELL SPRING: with all four notes in one block it was 97 %.) The LFO adds up to 4 %. The limits are in `app/dsp.h` (`ORBIT_VOICES`, `MODAL_VOICES`, `COIL_VOICES`, `WOB_PARTIALS`) and `COIL_LOAD` in `dsp.c`. fm1-live's "starved" count is false for a 512-sample ZIP loop (VOWEL BUZZ), which is as long as the DMA buffer.
+No late blocks in any. The delay or the reverb limits COIL to 3 notes and MODAL to 5 (`fx_limit` in `fx.h`); and they count until the tails are gone, and through a pattern with either locked on any step; the delay's line is 0.69 s, and a longer TIME is halved until it fits. (r2's and r3's notes said 83 % for BELL SPRING: with all four notes in one block it was 97 %.) The LFO adds up to 4 %. The limits are in `app/dsp.h` (`ORBIT_VOICES`, `MODAL_VOICES`, `COIL_VOICES`, `WOB_PARTIALS`) and `COIL_LOAD` in `dsp.c`. fm1-live's "starved" count is false for a 512-sample ZIP loop (VOWEL BUZZ), which is as long as the DMA buffer.
 
 ## COIL here and in the plugin
 

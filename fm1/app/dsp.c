@@ -1470,7 +1470,7 @@ static void coil_apply(int fresh)
         cc.voices = P[CO_VOICES];
     } else if (cc.voices != P[CO_VOICES]) {     /* fewer or more: what rings is let go */
         cc.voices = P[CO_VOICES];
-        for (i = 0; i < COIL_VOICES; i++) if (cvv[i].active) cvv[i].held = 0;
+        for (i = 0; i < COIL_VOICES; i++) if (cvv[i].active) { cvv[i].held = 0; if (cvv[i].pend) cvv[i].pendoff = 1; }
         vm_setup(fm_minf(P[CO_VOICES], (float)COIL_VOICES), M_POLY);
     }
     for (i = 0; i < COIL_VOICES; i++) if (cvv[i].active && !cvv[i].wait) coil_design(&cvv[i], 0);
@@ -1820,6 +1820,7 @@ static void midi_run(uint32_t st, uint32_t d1, uint32_t d2)
             if (d1 == 120u) for (i = 0; i < NV[eng]; i++) voice_cmd(V_KILL, i, 0, 0.0f);        /* (also those a new VOICES let go of) */
             vm.sn = 0;
             ar.n = ar.sn = 0;
+            live[0] = live[1] = live[2] = live[3] = 0u;
             sq.sn = sq.reps = sq.rn = sq.entry = 0;
         }
         break;
@@ -1883,7 +1884,6 @@ static float limit(float *l, float *r)
 void dsp_render(float *l, float *r, int n)
 {
     static float tempo = 120.0f, trem = 1.0f;
-    float tt[8];
     int i, c, take = want_seq != want_done && !(want_seq & 1u), fresh = 0;
     float peak = 0.0f;
     if (take && want_fresh && !fading && dsp_view.voices) { fading = 1; take = 0; }      /* one block down to silence first */
@@ -1899,7 +1899,6 @@ void dsp_render(float *l, float *r, int n)
     if (dsp_arp[AR_TEMPO] != tempo) { tempo = dsp_arp[AR_TEMPO]; dsp_bpm(tempo); }     /* (a MIDI clock sets it over again) */
     coil_room = 2;
     if (!take && !fading) locks_run(0);  /* (a lock changed, or the effects' or the LFO's settings) */
-    fx_cap = fx_flat() && !fx.wet ? 8 : eng == ENG_COIL ? 3 : eng == ENG_MODAL ? 5 : 8;
     if (!fading) { arp_switch(); lfo_setting(); }
     if (!fading && want_seq == want_done) {              /* the notes (they wait for a sound on its way, and while the old one fades) */
         while (mr != mw) { uint32_t m = mq[mr++ % KQ]; midi_run(m & 0xFFu, (m >> 8) & 0xFFu, m >> 16); }
@@ -1913,20 +1912,20 @@ void dsp_render(float *l, float *r, int n)
     for (c = 0; c + CH <= n; c += CH) {
         if (!fading) { seq_tick(); arp_tick(); }
         lfo_tick(c / CH);
-        tt[(c / CH) & 7] = lf.trem;
         if (eng == ENG_ORBIT) orbit_render(l + c, r + c);
         else if (eng == ENG_MODAL) modal_render(l + c, r + c);
         else if (eng == ENG_WOB) wob_render(l + c, r + c);
         else if (eng == ENG_ZIP) zip_render(l + c, r + c);
         else coil_render(l + c, r + c);
+        for (i = c; i < c + CH; i++) {                   /* volume and the fade */
+            float g;
+            vol_now += (vol_to - vol_now) * 0.0011f;
+            trem += (lf.trem - trem) * 0.01f;       /* the LFO's LEVEL, its corners rounded (2 ms) */
+            g = (fading ? vol_now * (float)(n - 1 - i) / (float)n : vol_now) * trem;
+            l[i] *= g; r[i] *= g;
+        }
+        fx_run(l + c, r + c);                            /* (chunk by chunk: a step's locks may change them within the block) */
+        peak = fm_maxf(peak, limit(l + c, r + c));
     }
-    for (i = 0; i < n; i++) {                            /* volume and the fade */
-        float g;
-        vol_now += (vol_to - vol_now) * 0.0011f;
-        trem += (tt[(i / CH) & 7] - trem) * 0.01f;       /* the LFO's LEVEL, its corners rounded (2 ms) */
-        g = (fading ? vol_now * (float)(n - 1 - i) / (float)n : vol_now) * trem;
-        l[i] *= g; r[i] *= g;
-    }
-    for (c = 0; c + CH <= n; c += CH) { fx_run(l + c, r + c); peak = fm_maxf(peak, limit(l + c, r + c)); }
     dsp_view.level = fm_maxf(peak, dsp_view.level * 0.9f);
 }

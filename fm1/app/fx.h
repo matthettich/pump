@@ -33,7 +33,10 @@ static void fx_clear(void)
     int i;
     for (i = 0; i < FXD; i++) fxd[0][i] = fxd[1][i] = 0;
     for (i = 0; i < FXR; i++) fxr[i] = 0;
-    for (i = 0; i < 2; i++) fx.lp[i] = fx.hp[i] = 0.0f;
+    for (i = 0; i < 2; i++) fx.lp[i] = fx.hp[i] = fx.hold[i] = 0.0f;
+    for (i = 0; i < 14; i++) fx.hi[0][i] = fx.hi[1][i] = fx.ho[0][i] = fx.ho[1][i] = 0.0f;
+    for (i = 0; i < FXW; i++) fxw[0][i] = fxw[1][i] = 0.0f;
+    fx.hn = 0.0f;
     for (i = 0; i < 4; i++) fx.damp[i] = 0.0f;
 }
 static inline float fx_soft(float x)     /* +-1.9 at most, straight up to about 1 */
@@ -44,6 +47,14 @@ static inline float fx_soft(float x)     /* +-1.9 at most, straight up to about 
     return x < 0.0f ? -a : a;
 }
 static inline int fx_flat(void) { return fxp[FX_MIX] <= 0.0f && fxp[FX_VERB] <= 0.0f; }
+/* fewer voices for the heavy engines while the delay or the reverb runs, or may at any step of the pattern; those over it let go */
+static void fx_limit(void)
+{
+    int i, cap = fx_flat() && !fx.wet && !lk.wet ? 8 : eng == ENG_COIL ? 3 : eng == ENG_MODAL ? 5 : 8;
+    if (cap < fx_cap && vm.mode == M_POLY)
+        for (i = cap; i < vm.n; i++) if (vm.v[i].active && (vm.v[i].held || vm.v[i].sus)) { vm.v[i].held = vm.v[i].sus = 0; voice_cmd(V_RELEASE, i, vm.v[i].note, 0.0f); }
+    fx_cap = cap;
+}
 static void fx_wet(float *L, float *R)   /* a chunk through the delay and the reverb */
 {
     float x[2][CH / 2], w[2][CH / 2], tm, fb = fxp[FX_FEEDBACK] * 0.0105f, tone = fxp[FX_TONE] * 0.01f, pp = fxp[FX_PING] * 0.01f, beat, cl, ch, dg;
@@ -170,7 +181,11 @@ static void fx_run(float *L, float *R)   /* a chunk */
     if (!fx.wet && !fx_flat()) { fx.wet = 1; fx.still = 0; fx.mix = fx.rmix = 0.0f; fx.ddly = 0.0f; fx.size = 0.25f + 0.0075f * fxp[FX_SIZE]; }
     if (fx.wet) {
         fx_wet(L, R);
-        if (fx.still > SR / CH) fx.wet = 0;                  /* a second of nothing: off until it is wanted (the lines are empty then) */
+        if (fx.still > SR / CH) {        /* a second of nothing: off until it is wanted, and empty (a smaller SIZE leaves some of it unread) */
+            fx.wet = 0;
+            for (i = 0; i < FXD; i++) fxd[0][i] = fxd[1][i] = 0;
+            for (i = 0; i < FXR; i++) fxr[i] = 0;
+        }
     }
     dsp_view.fx = fx.wet || !fx_flat() || fxp[FX_DRIVE] > 0.0f || fxp[FX_CRUSH] > 0.0f || fxp[FX_WARBLE] > 0.0f;
 }

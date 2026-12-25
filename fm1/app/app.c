@@ -63,8 +63,11 @@ typedef struct {
 } settings_t;
 #define PAT_MAGIC 0x31544150u            /* "PAT1" */
 typedef struct { uint32_t magic; pat_t p[NPAT]; } patterns_t;
-#define LOCK_MAGIC 0x314B434Cu           /* "LCK1" */
-typedef struct { uint32_t magic; uint32_t w[NPAT][NLOCK]; } locks_t;
+#define LOCK_MAGIC 0x324B434Cu           /* "LCK2" */
+#define LOCK_MAGIC1 0x314B434Cu          /* "LCK1": without sum (r5) */
+/* sum: of each pattern saved with them. The two objects are written one after the other: if the power goes in between, the
+ * locks of a pattern that isn't the one they were made for are dropped rather than played on the wrong steps */
+typedef struct { uint32_t magic; uint32_t w[NPAT][NLOCK]; uint32_t sum[NPAT]; } locks_t;
 _Static_assert(sizeof(locks_t) <= PLAT_STORE_MAX, "the locks fit one object");
 _Static_assert(sizeof(patterns_t) <= PLAT_STORE_MAX, "the patterns fit one object");
 static settings_t set;
@@ -154,9 +157,16 @@ static void pat_clear(pat_t *p)
     }
 }
 static union { patterns_t s; locks_t l; } pats;                  /* the patterns on their way to and from the flash */
+static uint32_t pat_sum(const pat_t *p)
+{
+    const uint8_t *b = (const uint8_t *)p;
+    uint32_t h = 2166136261u, i;
+    for (i = 0; i < sizeof *p; i++) h = (h ^ b[i]) * 16777619u;
+    return h;
+}
 static void patterns_load(void)
 {
-    int i, k, ok = plat_store_load(OBJ_SEQ, &pats, sizeof(patterns_t)) == (int)sizeof(patterns_t) && pats.s.magic == PAT_MAGIC;
+    int i, k, n, ok = plat_store_load(OBJ_SEQ, &pats, sizeof(patterns_t)) == (int)sizeof(patterns_t) && pats.s.magic == PAT_MAGIC;
     for (i = 0; i < NPAT; i++) {
         pat_t *p = &pats.s.p[i];
         if (!ok || p->steps < 1 || p->steps > NSTEP || p->rate > 5 || p->swing > 60 || p->mutate > 100 || p->transpose < -24 || p->transpose > 24) pat_clear(p);
@@ -166,17 +176,22 @@ static void patterns_load(void)
         }
         dsp_pat[i] = *p;
     }
-    ok = plat_store_load(OBJ_LOCK, &pats.l, sizeof(locks_t)) == (int)sizeof(locks_t) && pats.l.magic == LOCK_MAGIC;
-    for (i = 0; i < NPAT; i++) for (k = 0; k < NLOCK; k++) dsp_lock[i][k] = ok && lock_spec((int)(pats.l.w[i][k] >> 22) - 1) ? pats.l.w[i][k] : 0u;
+    n = plat_store_load(OBJ_LOCK, &pats.l, sizeof(locks_t));
+    for (i = 0; i < NPAT; i++) for (k = 0, ok = n == (int)sizeof(locks_t) ? pats.l.magic == LOCK_MAGIC && pats.l.sum[i] == pat_sum(&dsp_pat[i])
+                                                                          : n == (int)offsetof(locks_t, sum) && pats.l.magic == LOCK_MAGIC1; k < NLOCK; k++)
+        dsp_lock[i][k] = ok && lock_spec((int)(pats.l.w[i][k] >> 22) - 1) ? pats.l.w[i][k] : 0u;
 }
 static int patterns_save(void)
 {
+    static uint32_t sum[NPAT];
     int i;
     pats.s.magic = PAT_MAGIC;
     for (i = 0; i < NPAT; i++) pats.s.p[i] = dsp_pat[i];
+    for (i = 0; i < NPAT; i++) sum[i] = pat_sum(&pats.s.p[i]);
     if (plat_store_save(OBJ_SEQ, &pats, sizeof(patterns_t)) != 0) return -1;
     pats.l.magic = LOCK_MAGIC;
     for (i = 0; i < NPAT; i++) { int k; for (k = 0; k < NLOCK; k++) pats.l.w[i][k] = dsp_lock[i][k]; }
+    for (i = 0; i < NPAT; i++) pats.l.sum[i] = sum[i];
     return plat_store_save(OBJ_LOCK, &pats.l, sizeof(locks_t));
 }
 static void play_defaults(void)
@@ -191,8 +206,14 @@ static void play_defaults(void)
 static void midi_in(void)
 {
     static uint32_t clocks, t0;
+    static int was = -1;
     uint32_t pkt;
-    int port;
+    int port, ch = (int)set.glo[GL_CHANNEL];
+    if (was >= 0 && was != ch) {         /* another channel: the old one's note-offs won't come any more */
+        dsp_midi(0xB0u, 64u, 0u);
+        dsp_midi(0xB0u, 123u, 0u);
+    }
+    was = ch;
     while (plat_midi_in(&pkt, &port)) {
         uint32_t st = (pkt >> 8) & 0xFFu;
         if (st == 0xF8u || (st >= 0xFAu && st <= 0xFCu)) dsp_clock((int)st);
@@ -205,7 +226,7 @@ static void midi_in(void)
             }
         } else if (st == 0xFAu) {
             clocks = 0;
-        } else if (st < 0xF0u && (set.glo[GL_CHANNEL] < 0.5f || (int)(st & 15u) + 1 == (int)set.glo[GL_CHANNEL])) {
+        } else if (st < 0xF0u && (ch == 0 || (int)(st & 15u) + 1 == ch)) {
             dsp_midi(st, (pkt >> 16) & 0x7Fu, (pkt >> 24) & 0x7Fu);
         }
     }
@@ -536,6 +557,8 @@ static void turn_seq(int i, int32_t e)
         }
     }
 }
+/* a button down since t (kept as plat_ms() | 1, 0: not): for ms or longer? t can be a millisecond ahead, so signed */
+static int held_for(uint32_t t, int32_t ms) { return (int32_t)(plat_ms() - t) >= ms; }
 static float turned(const pspec_t *s, float v, int32_t e)
 {
     if (s->isint && s->scale == 1) {                 /* a long range of whole numbers: by a thirtieth, a sample at the least */
@@ -629,7 +652,7 @@ static void input(void)
     hit = btn & ~ui.btn;
     if (hit >> B_SEQ & 1u) ui.seq_t = plat_ms() | 1u;
     if (ui.seq_t && btn >> B_SEQ & 1u) {             /* SEQ held: a step's locks. The white keys are the bar's 16 steps, the first black ones the bars */
-        if (plat_ms() - ui.seq_t >= 250u || (hit & ~(1u << B_SEQ)) || (keys & ~ui.keys)) lock_begin();
+        if (held_for(ui.seq_t, 250) || (hit & ~(1u << B_SEQ)) || (keys & ~ui.keys)) lock_begin();
     } else if (ui.seq_t) {
         ui.seq_t = 0;
         if (ui.lock) {
@@ -693,7 +716,7 @@ static void input(void)
         dsp_rec = !dsp_rec;
         if (dsp_rec && !dsp_play && pg.view != V_SEQ) show(V_SEQ);
         app_say("RECORD", OFF_ON[dsp_rec]);
-    } else if (ui.rec_t && plat_ms() - ui.rec_t >= 1000u) {     /* held: the pattern emptied */
+    } else if (ui.rec_t && held_for(ui.rec_t, 1000)) {     /* held: the pattern emptied */
         ui.rec_t = 0;
         keep();
         lock_clear(-1);
@@ -713,7 +736,7 @@ static void input(void)
         dirty = 1;
         send_play();
         app_say("ARP", OFF_ON[(int)set.arp[AR_ON]]);
-    } else if (ui.arp_t && plat_ms() - ui.arp_t >= 350u) {      /* held: its page, or back */
+    } else if (ui.arp_t && held_for(ui.arp_t, 350)) {      /* held: its page, or back */
         ui.arp_t = 0;
         show(V_ARP);
     }
@@ -733,6 +756,7 @@ static void input(void)
     if (hit >> B_SAVE & 1u) {
         int ok = plat_store_save(OBJ_SETTINGS, &set, sizeof set) == 0;
         if (ok) dirty = 0;
+        if (ui.edits != dsp_seq_edits) { ui.edits = dsp_seq_edits; ui.pdirty = 1; if (undo_of == dsp_patn) undo_of = -1; }     /* (recorded since the last look) */
         if (ok && ui.pdirty) { ok = patterns_save() == 0; if (ok) ui.pdirty = 0; }
         app_say(ok ? "SAVED" : "SAVE FAILED", "");
     }

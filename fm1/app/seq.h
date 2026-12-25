@@ -13,8 +13,9 @@ static struct {
     struct { uint8_t note; float off; } s[16];           /* what sounds, and until when */
     int cont;                            /* MIDI's continue: on from where it stopped */
     int skip;                            /* a step just recorded ahead of its time: not again this once */
-    struct { uint8_t note, step; float at; } r[8];       /* recording: the keys held */
-    int rn, entry;                       /* entry: keys held of the step being entered by hand */
+    struct { uint8_t note, step, pat; float at; } r[8];       /* recording: the keys held */
+    int rn, entry;                       /* entry: keys held of the step being entered by hand, en[] */
+    uint8_t en[8];
     uint32_t ext;                        /* MIDI clocks since its start, 0: none comes */
     int age;
     rng_t rng;
@@ -23,11 +24,20 @@ static struct {
 static void locks_step(int pat, int step);
 static int locks_on(int pat, int step);
 static float seq_start(const pat_t *p, int k) { return (float)k + ((k & 1) ? 0.01f * (float)p->swing : 0.0f); }
-static void seq_quiet(void)
+/* a voice belongs to a pitch, but the keys, the arpeggiator and the sequencer may each hold the same one: it ends when the
+ * last of them lets go. The caller has taken it off its own list */
+static uint32_t live[4];                 /* the pitches held by hand or by MIDI */
+static int arp_has(int note);
+static void let_go(int note)
 {
     int i;
-    for (i = 0; i < sq.sn; i++) vm_off(sq.s[i].note);
-    sq.sn = 0;
+    if (live[note >> 5 & 3] >> (note & 31) & 1u || arp_has(note)) return;
+    for (i = 0; i < sq.sn; i++) if (sq.s[i].note == note) return;
+    vm_off(note);
+}
+static void seq_quiet(void)
+{
+    while (sq.sn > 0) let_go(sq.s[--sq.sn].note);
 }
 static void seq_note(int note, float vel, float off)
 {
@@ -41,9 +51,10 @@ static void seq_note(int note, float vel, float off)
 }
 static void seq_offs(void)
 {
-    int i, k = 0;
-    for (i = 0; i < sq.sn; i++) if (sq.s[i].off <= sq.t + 1e-4f) vm_off(sq.s[i].note); else sq.s[k++] = sq.s[i];
-    sq.sn = k;
+    int i;
+    for (i = 0; i < sq.sn; )
+        if (sq.s[i].off <= sq.t + 1e-4f) { int note = sq.s[i].note; sq.s[i] = sq.s[--sq.sn]; let_go(note); }
+        else i++;
 }
 static void seq_hit(const pat_t *p, int k, float at, float most)
 {
@@ -78,7 +89,7 @@ static void seq_tick(void)               /* a chunk */
         sq.t -= (float)n; sq.rt -= (float)n; sq.k = -1;
         for (i = 0; i < sq.sn; i++) sq.s[i].off -= (float)n;
         for (i = 0; i < sq.rn; i++) sq.r[i].at -= (float)n;
-        if (sq.pat != dsp_patn) { sq.pat = clampi(dsp_patn, 0, NPAT - 1); p = &dsp_pat[sq.pat]; sq.rn = 0; }
+        if (sq.pat != dsp_patn) { sq.pat = clampi(dsp_patn, 0, NPAT - 1); p = &dsp_pat[sq.pat]; }
     }
     if (vm.mode == M_POLY) seq_offs();   /* (one voice: the next note first, so LEGATO slides into it) */
     if (sq.k + 1 < p->steps && sq.t >= seq_start(p, sq.k + 1)) {
@@ -128,17 +139,19 @@ static void rec_on(int note, float vel)
 {
     pat_t *p;
     if (!dsp_rec || note < 1) return;
+    p = &dsp_pat[sq.on ? sq.pat : clampi(dsp_patn, 0, NPAT - 1)];
+    if (note - p->transpose < 1 || note - p->transpose > 127) return;        /* (a step can't hold it) */
     if (!sq.on) {                        /* stopped: a step at a time, a chord if keys overlap */
         step_t *s;
         int c;
-        p = &dsp_pat[clampi(dsp_patn, 0, NPAT - 1)];
+        if (sq.entry == 8) return;
         c = clampi(dsp_cur, 0, p->steps - 1);
         s = &p->s[c];
         if (sq.entry++ == 0) { s->n[0] = s->n[1] = s->n[2] = s->n[3] = 0; if (!s->len) s->len = 3; }
+        sq.en[sq.entry - 1] = (uint8_t)note;
         rec_put(s, note - p->transpose, vel);
         return;
     }
-    p = &dsp_pat[sq.pat];
     {
         int k = (int)(sq.t + 0.5f), i;
         step_t *s;
@@ -149,20 +162,23 @@ static void rec_on(int note, float vel)
         if (!s->n[0]) s->len = 2;
         rec_put(s, note - p->transpose, vel);
         for (i = 0; i < sq.rn && sq.r[i].note != note; i++) { }
-        if (i < 8) { sq.r[i].note = (uint8_t)note; sq.r[i].step = (uint8_t)k; sq.r[i].at = sq.t; if (i == sq.rn) sq.rn++; }
+        if (i < 8) { sq.r[i].note = (uint8_t)note; sq.r[i].step = (uint8_t)k; sq.r[i].pat = (uint8_t)sq.pat; sq.r[i].at = sq.t; if (i == sq.rn) sq.rn++; }
     }
 }
 static void rec_off(int note)
 {
     int i;
     if (!sq.on) {
-        if (sq.entry > 0 && --sq.entry == 0 && dsp_rec) dsp_cur = (dsp_cur + 1) % dsp_pat[clampi(dsp_patn, 0, NPAT - 1)].steps;
+        for (i = 0; i < sq.entry && sq.en[i] != note; i++) { }
+        if (i == sq.entry) return;       /* (held since before) */
+        sq.en[i] = sq.en[--sq.entry];
+        if (sq.entry == 0 && dsp_rec) dsp_cur = (dsp_cur + 1) % dsp_pat[clampi(dsp_patn, 0, NPAT - 1)].steps;
         return;
     }
     sq.entry = 0;
     for (i = 0; i < sq.rn; i++)
         if (sq.r[i].note == note) {      /* how long it was held */
-            dsp_pat[sq.pat].s[sq.r[i].step].len = (uint8_t)clampi((int)((sq.t - sq.r[i].at) * 4.0f + 0.5f), 1, 4 * NSTEP - 1);
+            dsp_pat[sq.r[i].pat].s[sq.r[i].step].len = (uint8_t)clampi((int)((sq.t - sq.r[i].at) * 4.0f + 0.5f), 1, 4 * NSTEP - 1);
             sq.r[i] = sq.r[--sq.rn];
             dsp_seq_edits++;
             return;

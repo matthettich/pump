@@ -16,7 +16,7 @@ volatile uint32_t dsp_lock_edits;
 static float base[MAXP];                 /* the settings as set, or locked; P differs in the one the LFO moves */
 static float setv[MAXP];                 /* as set */
 static float fxp[FX_NP] = {5.0f, 40.0f, 60.0f, 0.0f, 60.0f, 40.0f, 40.0f, 0.0f, 0.0f, 0.0f, 0.0f, 50.0f}, lfop[LF_NP] = {2.0f, 30.0f, 0.0f, 0.0f};     /* the effects' and the LFO's, playing */
-static struct { int step, pat; uint32_t edits; } lk = {-1, 0, 0};
+static struct { int step, pat, wet; uint32_t edits; } lk = {-1, 0, 0, 0};       /* wet: a lock of the pattern opens the delay or the reverb */
 
 const pspec_t *lock_spec(int id)
 {
@@ -45,6 +45,7 @@ static int locks_on(int pat, int step)
     return n;
 }
 static void lfo_over(void);
+static void fx_limit(void);
 /* the settings with the locks of the step holding over them; always: work them out even if none moved */
 static void locks_run(int always)
 {
@@ -65,6 +66,14 @@ static void locks_run(int always)
         }
     if (always) for (i = 0; i < MAXP; i++) base[i] = P[i] = b[i];
     for (i = 0; i < NPS[eng]; i++) if (b[i] != base[i]) { base[i] = P[i] = b[i]; moved = 1; }
+    lk.wet = 0;
+    if (sq.on)
+        for (i = 0; i < NLOCK; i++) {
+            uint32_t w = dsp_lock[sq.pat][i];
+            int id = (int)(w >> 22) - 1;
+            if ((id == LOCK_FX + FX_MIX || id == LOCK_FX + FX_VERB) && (w & 65535u)) lk.wet = 1;
+        }
+    fx_limit();
     if (!moved) return;
     lfo_over();
     apply(always > 1);

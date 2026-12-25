@@ -104,6 +104,30 @@ int main(void)
         printf("recorded: step 4 note %d length %.2f velocity %d\n", dsp_pat[0].s[4].n[0], dsp_pat[0].s[4].len * 0.25, dsp_pat[0].s[4].vel);
         fail(dsp_pat[0].s[4].n[0] != 65 || abs(dsp_pat[0].s[4].len - 8) > 1, "recording");
     }
+    {   /* who holds a note: the keys, the arpeggiator, the sequencer */
+        int d;
+        clear(); dsp_patn = 0; dsp_arp[AR_ON] = 0; dsp_set(0, T[0][0].v, 1); run(3);
+        dsp_pat[0].s[0].n[0] = 60; dsp_pat[0].s[0].len = 2; dsp_play = 1; run(2); dsp_midi(0x90, 60, 100); while (sq.k < 3) run(1);
+        fail(held() != 1, "a key held on through the sequencer's end of the same note"); dsp_play = 0; run(3); fail(held() != 1, "and through stop");
+        dsp_midi(0x80, 60, 0); run(2); fail(held(), "until it is let go");
+        dsp_play = 1; run(2); dsp_midi(0x90, 60, 100); run(1); dsp_midi(0x80, 60, 0); run(1); fail(held() != 1 || sq.k > 1, "the sequencer's holds on after the key"); while (sq.k < 3) run(1); fail(held(), "and then ends"); dsp_play = 0; run(3);
+        dsp_midi(0x90, 50, 100); dsp_midi(0x90, 57, 100); run(2); dsp_arp[AR_ON] = 1; run(40); dsp_arp[AR_ON] = 0; run(3); fail(held() != 2, "keys play on when ARP goes off");
+        dsp_midi(0x80, 50, 0); dsp_midi(0x80, 57, 0); run(2); fail(held(), "and end");
+        for (i = 0; i < 20; i++) dsp_midi(0x90, 40 + i, 90);
+        run(2); dsp_arp[AR_ON] = 1; run(1); for (i = 0; i < 20; i++) dsp_midi(0x80, 40 + i, 0); run(3); fail(held() || ar.sn, "twenty keys, then ARP"); dsp_arp[AR_ON] = 0; run(2);
+        /* by hand: a key held since before doesn't move the step on; a pitch the step can't hold changes nothing */
+        clear(); dsp_cur = 0; dsp_midi(0x90, 40, 90); run(1); dsp_rec = 1; dsp_midi(0x90, 64, 90); run(1); dsp_midi(0x80, 40, 0); run(1); fail(dsp_cur, "a stranger's release");
+        dsp_midi(0x80, 64, 0); run(1); fail(dsp_cur != 1 || dsp_pat[0].s[0].n[0] != 64, "the step entered");
+        dsp_pat[0].transpose = -24; dsp_pat[0].s[1].n[0] = 50; d = dsp_cur; dsp_midi(0x90, 110, 90); run(1); dsp_midi(0x80, 110, 0); run(1); fail(dsp_cur != d || dsp_pat[0].s[1].n[0] != 50, "a pitch out of range"); dsp_rec = 0;
+        /* held over the change to another pattern */
+        clear(); dsp_play = 1; dsp_rec = 1; run(2); while (sq.t < 14.1f) run(1); dsp_midi(0x90, 65, 100); run(1); dsp_patn = 1; while (sq.pat != 1 || sq.t < 2.1f) run(1); dsp_midi(0x80, 65, 0); run(2);
+        printf("held over the pattern's end: length %.2f\n", dsp_pat[0].s[14].len * 0.25); fail(abs(dsp_pat[0].s[14].len - 16) > 1, "a length over the pattern's end"); dsp_play = dsp_rec = 0; dsp_patn = 0; run(3);
+        /* COIL: VOICES turned as a chord waits its turn */
+        { float v[MAXP]; for (i = 0; i < MAXP; i++) v[i] = T[4][0].v[i]; dsp_set(4, v, 1); run(3); for (i = 0; i < 4; i++) dsp_midi(0x90, 40 + 5 * i, 100); run(1); v[CO_VOICES] = 3; dsp_set(4, v, 0); run(4); for (i = 0, d = 0; i < COIL_VOICES; i++) d += cvv[i].active && cvv[i].held; fail(d, "VOICES lets a waiting note go"); }
+        /* the limit with the delay, also when only a later step opens it */
+        clear(); dsp_set(4, T[4][0].v, 1); run(3); for (i = 0; i < 4; i++) dsp_pat[0].s[0].n[i] = (uint8_t)(40 + 5 * i); dsp_pat[0].s[0].len = 8; dsp_lock[0][0] = lock_word(LOCK_FX + FX_MIX, 8, 50); dsp_lock_edits++; dsp_play = 1; run(8); fail(held() > 3, "three notes in a pattern with the delay"); dsp_play = 0; run(3);
+        clear(); dsp_fx[FX_MIX] = 0; dsp_midi(0xB0, 120, 0); run(400); for (i = 0; i < 4; i++) dsp_midi(0x90, 40 + 5 * i, 100); run(4); d = held(); dsp_fx[FX_MIX] = 50; run(2); fail(d != 4 || held() != 3, "and when it is turned up"); dsp_fx[FX_MIX] = 0; dsp_midi(0xB0, 120, 0); run(3);
+    }
     {   /* the effects */
         float a[CH], b[CH]; double q; int j; for (i = 0; i < FX_NP; i++) dsp_fx[i] = 0; run(3000);
         for (i = 0; i < CH; i++) a[i] = b[i] = u();
