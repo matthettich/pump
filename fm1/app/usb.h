@@ -87,7 +87,7 @@ static int dx_write(int what, const uint8_t *q, uint32_t n)
         p->len = b[0];
         for (k = 0; k < NLANE; k++) for (i = 0; i < NSTEP; i++) p->s[k][i] = b[3 + k * NSTEP + i];
         for (i = 0; i < NSTEP; i++) { int v = b[3 + NLANE * NSTEP + i]; p->note[i] = (uint8_t)(v >= BASS_LO && v <= BASS_HI ? v : 0); }
-        dcur = 0; bkey = -1; bgone = 0;      /* (a key held on the old one's step) */
+        dcur = 0; if (bpat == what) { bkey = -1; bgone = 0; }      /* (a key held on the old one's step; on another beat's, it finishes as it would) */
         dx_pat = what; dx_sum = drum_sum(p);
     } else if (what < 2 * NPAT && (what - NPAT != dx_pat || drum_sum(&dsp_drum[dx_pat]) != dx_sum)) return WHY_OTHER;
     else if (what < 2 * NPAT) for (i = 0; i < NDLOCK; i++) {

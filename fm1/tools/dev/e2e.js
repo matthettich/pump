@@ -10,7 +10,7 @@ const {chromium}=require('/opt/npm-tools/node_modules/playwright');const fs=requ
  await p.exposeFunction('fm1send',send);
  await p.addInitScript(()=>{const i={name:'pump FM-1',id:'a',onmidimessage:null},d={name:'Other synth',id:'c',send(){}},o={name:'pump FM-1',id:'b',send:async a=>{for(const f of await fm1send(a))i.onmidimessage({data:Uint8Array.from(f),target:i})}};navigator.requestMIDIAccess=async()=>({inputs:new Map([['a',i]]),outputs:new Map([['c',d],['b',o]])})});
  await p.goto('http://127.0.0.1:8123/index.html');const st=()=>p.textContent('#status');const ok=(c,m)=>{if(!c)process.exitCode=1;console.log((c?'  ok ':'FAIL ')+m)};
- await p.click('#connect');await p.waitForTimeout(500);ok(/Connected: pump r32/.test(await st()),await st());
+ await p.click('#connect');await p.waitForTimeout(500);ok(/Connected: pump r33/.test(await st()),await st());
  await p.click('#keep');await p.waitForTimeout(500);ok(/Stored/.test(await st()),await st());
  const [d1]=await Promise.all([p.waitForEvent('download'),p.click('#export')]);await d1.saveAs('/tmp/out1.json');const o1=JSON.parse(fs.readFileSync('/tmp/out1.json'));ok(o1.engines.length===2&&o1.engines[0].engine==='porbit'&&Object.keys(o1.engines[0].p).length===30,'file: '+o1.engines.map(e=>e.name+' '+e.engine)+' cutoff '+o1.engines[0].p.cutoff);
  // a Thunder Plus song with pads and presets on all five engines, every factory preset of pump's

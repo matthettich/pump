@@ -41,6 +41,7 @@ Install files, newest last. Back up the unit first.
 | `firmware/pump-fm1-r30.fwsc` | and GLOSS | the same |
 | `firmware/pump-fm1-r31.fwsc` | the same, with a review's fixes | the same |
 | `firmware/pump-fm1-r32.fwsc` | the same, with another's | the same |
+| `firmware/pump-fm1-r33.fwsc` | the same, with one fix more | the same |
 
 r2: the limiter sees a peak coming and turns down for it (it cut the tops off when loud notes lined up); COIL fades a ringing spring before another note takes it, and is 3 dB lower and lighter; LATE and a count take the place of CPU on the screen if a block was ever not ready in time.
 
@@ -102,7 +103,7 @@ r30: GLOSS (`gloss.h`), pump GLOSS's hyperpop engine: seven machines (RUBBER, CH
 
 r31: a soft hit whose key is held to give it a lock keeps those it has, and several settings turned in one hold all stay; a lock from the computer with a value there isn't is left out. The presets page keeps the bass's PITCH in the kit, opens its own kit files, and tells parts of a song apart that differ only in length.
 
-r32: with all 96 of a pattern's drum locks taken, a further one no longer leaves a hit behind; SAVE while a step's key is down saves the step whole; a beat from the computer ends what a held key was doing, and its locks go only with the steps they came with.
+r32: with all 96 of a pattern's drum locks taken, a further one no longer leaves a hit behind; SAVE while a step's key is down saves the step whole; a beat from the computer ends what a held key was doing, and its locks go only with the steps they came with. r33: a step being tapped empty in one beat still loses its locks while another beat comes from the computer.
 
 **Going back to an older version:** save your own presets to a file with the presets page first. Before r19 the firmware doesn't know ACID, RING or FLANGE, before r22 not OPL, before r24 not SLIDE, WHEN and RAMP (it empties the steps with SLIDE or WHEN, notes and all, and a pattern with RAMP loses its sound and its locks; the presets page doesn't save patterns, so set these to OFF and ALWAYS, and SAVE, before going back), before r26 only one kit for all drums (with several, it starts from DEEP and the drums' knobs at 0; the beats stay), before r30 not GLOSS, before r27 not the bass, before r28 not the drums' locks, edits and new kits (it leaves these alone, plays the new kits as one of the old ones, and they are there again after an update, except the locks of beats changed meanwhile). It leaves out presets, patterns' sounds and locks that use what it doesn't know, and once it saves, they are gone, the mixed kits, the drums' knobs and their mutes too. r15's paste leaves the drums behind. r26 and before paste and empty beats without the bass, r27 without the locks: the bass that was there is back after an update. (SAVE writes the drums, the bass and the locks one after the other: if the power goes in between, look that pattern's bass over.) It also starts from its default sound.
 
