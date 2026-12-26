@@ -29,8 +29,8 @@ Install files, newest last. Back up the unit first.
 | `firmware/pump-fm1-5-engines-r18.fwsc` | both of the FM-1's cores: the heavy sounds take a little over half the time | fm1-emu, at the speed measured on a real FM-1 |
 | `firmware/pump-fm1-r19.fwsc` | and ACID, a ring modulator and a flanger | the same |
 | `firmware/pump-fm1-r20.fwsc` | and drums beside the synth | the same |
-| `firmware/pump-fm1-r21.fwsc` | the same, all sounds about equally loud | the same |
-| `firmware/pump-fm1-r22.fwsc` | and OPL, and a review's fixes | the same |
+| `firmware/pump-fm1-r21.fwsc` | the same, with a review's fixes | the same |
+| `firmware/pump-fm1-r22.fwsc` | and OPL, and all sounds about equally loud | the same |
 
 r2: the limiter sees a peak coming and turns down for it (it cut the tops off when loud notes lined up); COIL fades a ringing spring before another note takes it, and is 3 dB lower and lighter; LATE and a count take the place of CPU on the screen if a block was ever not ready in time.
 
@@ -68,13 +68,17 @@ r19: ACID (pump ACID's voice, all five models; the tone within half a dB of the 
 
 r20: the drums (below, `drums.h`): four lanes, four kits, their own steps in every pattern. SEQ goes from the notes to the drums and then back to the sound. MIDI channel 10 plays them, so with MIDI CH at ALL the synth no longer hears that channel. They are an object of their own in the flash: older versions leave it alone.
 
-r21: every preset plays about as loud as every other. They were up to 25 dB apart (WOB's BAND SWEEP and ACID's RUBBER LOW against COIL's MUSIC BOX); now 98 of the 102 are within 0.6 dB, by ear-weighted level over notes and chords (`tools/check/loud.c`). The others are 1 to 4 dB lower: WOB's BAND SWEEP, whose VOLUME goes no higher, and three with sharp attacks. Each engine has a trim and each preset its VOLUME (`tools/loudness.inc`), so a preset's VOLUME is not the plugin's; nothing else of its sound has changed. Presets of your own keep the VOLUME they were saved with and get only the engine's trim: ORBIT +1 dB, MODAL +1.5, WOB +4.5, COIL -3.5, ACID +3.5. A sound kept with SAVE before r21 has its old VOLUME too: HOME brings the preset back with the new one.
+r21: a step of several HITS plays all of them with SWING on, the synth's and the drums' (every other step lost some); a drum muted within such a step stops at once, and so does all of it at all sound off. Aftertouch from a keyboard no longer strikes drums (r20). ACID doesn't sound again when MODEL is turned to ACID just after a note; the flanger starts clean; SEL and K1 show the step picked while another bar plays.
 
-r22: OPL (`opl.h`), two-operator FM as on the PC's sound cards, 8 notes, 24 presets, written from scratch. Its settings are pump PHASE's for its PC CARD 2-OP and it sounds as that does (within some 0.2 dB in most octaves; `tools/check/ocmp.cpp`), so its presets go to and from PHASE in Thunder Plus. Eight notes take 16 % of a block at most, 25 % with the delay and the reverb. Fixed: several HITS in a step that SWING makes short are all played, drums and notes (the last ones were lost); a drum muted, or all sound off, in the middle of such a step stops the rest of it; key pressure from a MIDI keyboard no longer plays drums; the flanger starts empty when it is turned on again; SEL + K1 shows the bar of the step it picks while playing; ACID's MODEL turned to ACID just after a key was let go no longer starts the note again.
+r22: OPL (`opl.h`), two-operator FM as on the PC's sound cards, 8 notes, 24 presets, written from scratch. Its settings are pump PHASE's for its PC CARD 2-OP and it sounds as that does (within some 0.2 dB in most octaves; `tools/check/ocmp.cpp`), so its presets go to and from PHASE in Thunder Plus. Eight notes take 16 % of a block at most, 25 % with the delay and the reverb.
+
+Every preset plays about as loud as every other. They were up to 25 dB apart (WOB's BAND SWEEP and ACID's RUBBER LOW against COIL's MUSIC BOX); now 98 of the 102 are within 0.6 dB, by ear-weighted level over notes and chords (`tools/check/loud.c`). The others are 1 to 4 dB lower: WOB's BAND SWEEP, whose VOLUME goes no higher, and three with sharp attacks. Each engine has a trim and each preset its VOLUME (`tools/loudness.inc`), so a preset's VOLUME is not the plugin's; nothing else of its sound has changed. Presets of your own keep the VOLUME they were saved with and get only the engine's trim: ORBIT +1 dB, MODAL +1.5, WOB +4.5, COIL -3.5, ACID +3.5. A sound kept with SAVE before r22 has its old VOLUME too: HOME brings the preset back with the new one.
 
 **Going back to an older version:** save your own presets to a file with the presets page first. Before r19 the firmware doesn't know ACID, RING or FLANGE, before r22 not OPL: it leaves out presets, patterns' sounds and locks that use them, and once it saves, they are gone. It also starts from its default sound.
 
 `firmware/SHA256SUMS` has their checksums. Add a file for each release; don't replace one.
+
+Help, one page with search, easy on a phone: https://matthettich.github.io/pump/fm1/help/ (`help/index.html`).
 
 ## Buttons
 
@@ -142,6 +146,7 @@ KICK, SNARE, HAT and PERC, synthesised, beside whatever the synth plays and dry 
 - `tools/check/ccmp.cpp` plays each COIL preset through the plugin and through this one and compares level, tone and pitch; `cmp.cpp` and `zcmp.cpp` compare level and tone for the others.
 - `tools/check/fuzz.c`: COIL with random settings, bends and engine changes, for sanitizers.
 - `tools/check/play.c`: the LFO on everything it can move, and the arpeggiator, in all engines, for sanitizers.
+- `help/`: the help page. Keep it in step with the buttons and pages here.
 - `presets/`: the page that moves presets to and from Thunder Plus.
 - `tools/check/cores.h`: the second core for the checks, as a thread with `-DTHREADS` (for the race detector).
 - `tools/check/shed.c`: a note taken away for want of time, in every engine, without a click.

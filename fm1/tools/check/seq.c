@@ -287,6 +287,25 @@ int main(void)
             dsp_pat[0].swing = 0;
         }
         dsp_play = 0; dsp_midi(0xB0, 120, 0); run(4); q = run(4); fail(q > 1e-4, "all sound off takes the drums too");
+        /* several in a step: all of them in a swung one too, none after a mute or after all sound off; the synth's as well */
+        for (m = 0; m < 4; m++) {
+            int drums = m != 1;
+            memset(dsp_drum, 0, sizeof dsp_drum); for (i = 0; i < NPAT; i++) dsp_drum[i].len = 16;
+            clear(); dsp_kit = (drum_set_t){0, 0, 75, 0, {{0}}}; dsp_patn = 0; dsp_pat[0].steps = 16; dsp_pat[0].rate = 3; dsp_pat[0].swing = 60; dsp_bpm(60); dsp_set(1, T[1][0].v, 1); run(6);
+            if (drums) for (i = 1; i < 16; i += 2) dsp_drum[0].s[DR_HAT][i] = DS_HIT | 3 << 2;
+            else { dsp_pat[0].s[1].n[0] = 60; dsp_pat[0].s[1].len = 2; dsp_pat[0].s[1].play = 10 << 4 | 4; }
+            j = (int)dsp_view.dhit[DR_HAT]; dsp_play = 1;
+            if (m == 0) { run(16 * 43 + 20); fail((int)dsp_view.dhit[DR_HAT] - j != 32, "a swung step's hits"); }
+            else if (m == 1) { int hits = 0, least = 9; for (k = 0; k < 3 * 43; k++) { run(1); if (sq.on && sq.k == 1 && sq.reps < least) { least = sq.reps; hits++; } } fail(hits != 4 || least != 0, "and the synth's"); }
+            else { while ((int)dsp_view.dhit[DR_HAT] == j) run(1); if (m == 2) dsp_kit.mute = 4; else dsp_midi(0xB0, 120, 0); run(20); fail((int)dsp_view.dhit[DR_HAT] - j != 1, m == 2 ? "muted within a step" : "all sound off within a step"); }
+            dsp_play = 0; dsp_kit.mute = 0; run(8);
+        }
+        /* channel 10 plays them, aftertouch doesn't */
+        j = (int)dsp_view.dhit[0]; dsp_midi(0xA0, 36, 100); run(2); fail((int)dsp_view.dhit[0] != j, "aftertouch is no drum"); dsp_midi(0xF1, 36, 100); run(2); fail((int)dsp_view.dhit[0] != j + 1, "channel 10's kick");
+        /* ACID: MODEL turned to ACID after the key is up doesn't strike it again; the flanger keeps nothing once off */
+        dsp_midi(0xB0, 120, 0); run(4);
+        { float v[MAXP]; for (i = 0; i < MAXP; i++) v[i] = i < AC_NP ? T[5][0].v[i] : 0; v[AC_MODEL] = 1; v[AC_SUSTAIN] = 100; v[AC_RELEASE] = 800; dsp_set(5, v, 1); run(4); dsp_midi(0x90, 40, 100); run(40); dsp_midi(0x80, 40, 0); run(6); v[AC_MODEL] = 0; dsp_set(5, v, 0); run(40); fail(ac.vst != 0, "ACID rings on after MODEL"); q = run(20); fail(q > 1e-3, "or sounds again"); }
+        dsp_fx[FX_FLANGE] = 100; dsp_midi(0x90, 40, 100); run(60); dsp_fx[FX_FLANGE] = 0; run(60); for (i = 0, m = 0; i < FXF; i++) m += fxf[0][i] != 0 || fxf[1][i] != 0; fail(m || fx.ffb[0] != 0.0f, "the flanger emptied"); dsp_midi(0x80, 40, 0); run(100);
     }
     printf("not finite: %d; failures: %d\n", bad, off);
     return bad || off;
