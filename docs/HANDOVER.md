@@ -442,7 +442,7 @@ the web view's own process) was silent; quitting System EQ brought it back. Two 
 
 - **A gap in the stale-tap check, fixed.** Its three rebuilds could be used up by an app that keeps its output open in
   silence, and only sound gave them back, so an app that started later and never reached the tap stayed mute. An app that
-  starts its output now gets one more rebuild (`processesChanged`; not within 6 s of a rebuild, so rebuilds can't chain).
+  starts its output now gets one more rebuild (`processesChanged`; within 6 s of a rebuild it waits, and apps that were already playing before it don't count, so rebuilds can't chain).
 - **Copy Audio Report** (menu): listens to each playing app for 3 s through its own listen-only tap (`Probe`) and copies each
   one's level, its output device, whether the EQ's tap heard anything, and the last 40 restarts with their reasons.
 

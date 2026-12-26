@@ -739,13 +739,18 @@ struct Probe
             error = AudioDeviceStart(aggregate, ioProc);
     }
 
+    void stop()
+    {
+        if (ioProc == nullptr)
+            return;
+        AudioDeviceStop(aggregate, ioProc);
+        AudioDeviceDestroyIOProcID(aggregate, ioProc);
+        ioProc = nullptr;
+    }
+
     ~Probe()
     {
-        if (ioProc != nullptr)
-        {
-            AudioDeviceStop(aggregate, ioProc);
-            AudioDeviceDestroyIOProcID(aggregate, ioProc);
-        }
+        stop();
         if (aggregate != kAudioObjectUnknown)
             AudioHardwareDestroyAggregateDevice(aggregate);
         if (tap != kAudioObjectUnknown)
@@ -756,24 +761,27 @@ struct Probe
     Probe& operator=(const Probe&) = delete;
 };
 
+static std::vector<AudioObjectID> outputDevicesOf(AudioObjectID p)
+{
+    AudioObjectPropertyAddress a = addr(kAudioProcessPropertyDevices, kAudioObjectPropertyScopeOutput);
+    UInt32 size = 0;
+    if (AudioObjectGetPropertyDataSize(p, &a, 0, nullptr, &size) != noErr || size == 0)
+        return {};
+    std::vector<AudioObjectID> devs(size / sizeof(AudioObjectID));
+    if (AudioObjectGetPropertyData(p, &a, 0, nullptr, &size, devs.data()) != noErr)
+        return {};
+    devs.resize(size / sizeof(AudioObjectID));
+    return devs;
+}
+
 // "com.apple.WebKit.GPU (pid 123) on MacBook Pro Speakers"
 static NSString* processLabel(AudioObjectID p)
 {
     pid_t pid = 0;
     getProp(p, kAudioProcessPropertyPID, pid);
     NSMutableArray<NSString*>* names = [NSMutableArray array];
-    AudioObjectPropertyAddress a = addr(kAudioProcessPropertyDevices, kAudioObjectPropertyScopeOutput);
-    UInt32 size = 0;
-    if (AudioObjectGetPropertyDataSize(p, &a, 0, nullptr, &size) == noErr && size > 0)
-    {
-        std::vector<AudioObjectID> devs(size / sizeof(AudioObjectID));
-        if (AudioObjectGetPropertyData(p, &a, 0, nullptr, &size, devs.data()) == noErr)
-        {
-            devs.resize(size / sizeof(AudioObjectID));
-            for (AudioObjectID d : devs)
-                [names addObject:stringProp(d, kAudioObjectPropertyName) ?: @"unnamed device"];
-        }
-    }
+    for (AudioObjectID d : outputDevicesOf(p))
+        [names addObject:stringProp(d, kAudioObjectPropertyName) ?: @"unnamed device"];
     return [NSString stringWithFormat:@"%@ (pid %d) on %@", stringProp(p, kAudioProcessPropertyBundleID) ?: @"unnamed app",
                                       (int)pid, names.count > 0 ? [names componentsJoinedByString:@", "] : @"no output listed"];
 }
@@ -876,6 +884,9 @@ static NSView* keyViewIn(NSView* v)
     NSTimeInterval nextStaleRetry;       // not before this time
     uint64_t lastSoundSlices;            // Engine::soundSlices at the last check
     std::vector<AudioObjectID> playingBefore;   // the processes whose output was running at the last look
+    std::vector<AudioObjectID> atRebuild;       // playingBefore when the tap was last built
+    bool startPending;                   // an app started within 6 s of a rebuild: its own check is still owed
+    bool reporting;                      // a Copy Audio Report is being made
     NSTimeInterval lastStart;            // when the tap and device were last built
     NSMutableArray<NSString*>* events;   // the last restarts and their reasons, for Copy Audio Report
     std::vector<std::unique_ptr<Probe>> probes;   // only while a report is being made
@@ -1035,6 +1046,8 @@ static NSString* currentOutputKey()
 
     problem = engine.start();
     lastStart = NSDate.timeIntervalSinceReferenceDate;
+    atRebuild = playingBefore;
+    startPending = false;
     [self note:problem ?: [NSString stringWithFormat:@"audio started on %@, %.0f Hz",
                                     stringProp(engine.output, kAudioObjectPropertyName) ?: @"output", engine.outputRate]];
     if (problem != nil)
@@ -1238,18 +1251,16 @@ static OSStatus processListener(AudioObjectID, UInt32, const AudioObjectProperty
 
     // An app that has just started its output gets a stale-tap check of its own. The three rebuilds in idleCheck can be
     // used up by an app that holds its output open in silence, and only sound brings them back: an app that started
-    // later and never came through the tap then stayed mute. One rebuild per start, and not for starts within 6 s of a
-    // rebuild (a rebuild may make apps restart their own output, which must not lead to the next one).
+    // later and never came through the tap then stayed mute. One rebuild per start. Within 6 s of a rebuild, an app that
+    // was already playing before it does not count (a rebuild may make apps restart their own output, which must not
+    // lead to the next one), and a new app's check waits until the 6 s are over (idleCheck).
     const std::vector<AudioObjectID> now = playingProcesses();
-    bool started = false;
+    const auto in = [](const std::vector<AudioObjectID>& v, AudioObjectID p) { return std::find(v.begin(), v.end(), p) != v.end(); };
+    const bool justRebuilt = NSDate.timeIntervalSinceReferenceDate - lastStart <= 6.0;
     for (AudioObjectID p : now)
-        started = started || std::find(playingBefore.begin(), playingBefore.end(), p) == playingBefore.end();
+        if (!in(playingBefore, p) && !(justRebuilt && in(atRebuild, p)))
+            startPending = true;
     playingBefore = now;
-    if (started && staleRetries > 0 && NSDate.timeIntervalSinceReferenceDate - lastStart > 6.0)
-    {
-        staleRetries = std::min(staleRetries, 2u);
-        nextStaleRetry = 0;
-    }
 
     if (playing && engine.paused && !asleep && !engine.resume())
     {
@@ -1307,6 +1318,16 @@ static OSStatus processListener(AudioObjectID, UInt32, const AudioObjectProperty
             nextStaleRetry = 0;
         }
         lastSoundSlices = sound;
+        if (startPending && NSDate.timeIntervalSinceReferenceDate - lastStart > 6.0)
+        {
+            // an app has started since the last rebuild (see processesChanged): one more rebuild if it stays silent
+            startPending = false;
+            if (staleRetries > 0)
+            {
+                staleRetries = std::min(staleRetries, 2u);
+                nextStaleRetry = 0;
+            }
+        }
         if (silent > (uint64_t)(4.0 * engine.auRate) && staleRetries < 3 &&
                  NSDate.timeIntervalSinceReferenceDate >= nextStaleRetry && otherProcessPlaying())
         {
@@ -1327,40 +1348,52 @@ static OSStatus processListener(AudioObjectID, UInt32, const AudioObjectProperty
 
 - (void)copyReport:(id)sender
 {
-    if (!probes.empty())
-        return;   // one is being made
+    if (reporting)
+        return;
+    reporting = true;
+    // the EQ's counts are read before the probes start and after they stop, so whatever a probe heard is inside them
+    const uint64_t sound = engine.soundSlices.load(), calls = engine.ioCalls.load();
+    const NSTimeInterval built = lastStart;
     for (AudioObjectID p : playingProcesses())
         if (probes.size() < 16)
             probes.push_back(std::make_unique<Probe>(p));
-    const uint64_t sound = engine.soundSlices.load(), calls = engine.ioCalls.load();
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-        [self finishReportFrom:sound calls:calls];
+        [self finishReportFrom:sound calls:calls built:built];
     });
 }
 
-- (void)finishReportFrom:(uint64_t)sound calls:(uint64_t)calls
+- (void)finishReportFrom:(uint64_t)sound calls:(uint64_t)calls built:(NSTimeInterval)built
 {
+    for (const auto& p : probes)
+        p->stop();
     NSMutableString* t = [NSMutableString string];
+    const bool rebuilt = lastStart != built;   // the EQ's counts started over: no verdict from this report
     const bool heard = engine.soundSlices.load() != sound;
     [t appendFormat:@"System EQ %@ · macOS %@\n", NSBundle.mainBundle.infoDictionary[@"CFBundleShortVersionString"] ?: @"?",
                     NSProcessInfo.processInfo.operatingSystemVersionString];
     [t appendFormat:@"EQ %@%@ · output %@ · %.0f Hz\n", engine.running ? @"on" : @"off", engine.paused ? @" (idle)" : @"",
                     stringProp(defaultOutputDevice(), kAudioObjectPropertyName) ?: @"none", engine.outputRate];
     [t appendFormat:@"Over 3 s: the EQ's tap heard %@, %llu audio callbacks, automatic rebuilds used %u of 3\n",
-                    heard ? @"sound" : @"only silence", (unsigned long long)(engine.ioCalls.load() - calls), staleRetries];
+                    heard ? @"sound" : @"only silence", (unsigned long long)(rebuilt ? 0 : engine.ioCalls.load() - calls), staleRetries];
+    if (rebuilt)
+        [t appendString:@"The EQ restarted its audio during these 3 s: make the report again.\n"];
     [t appendString:@"\nApps with their output running (each one's own level):\n"];
     bool missing = false;
     for (const auto& p : probes)
     {
         NSString* level = p->error != noErr ? [NSString stringWithFormat:@"not measured (error %d)", (int)p->error]
                         : p->calls.load() == 0 ? @"not measured (no audio callbacks)" : levelText(p->peak.load());
-        missing = missing || (p->error == noErr && p->peak.load() > 1.0e-3f && !heard);
-        [t appendFormat:@"- %@: %@\n", processLabel(p->process), level];
+        // an app playing only through another output is not the EQ's to hear
+        const std::vector<AudioObjectID> devs = outputDevicesOf(p->process);
+        const bool elsewhere = !devs.empty() && std::find(devs.begin(), devs.end(), engine.output) == devs.end();
+        missing = missing || (p->error == noErr && p->peak.load() > 1.0e-3f && !heard && !elsewhere);
+        [t appendFormat:@"- %@: %@%@\n", processLabel(p->process), level, elsewhere ? @" (another output, not the EQ's)" : @""];
     }
     if (probes.empty())
         [t appendString:@"- none\n"];
     probes.clear();
-    if (missing && engine.running)
+    reporting = false;
+    if (missing && !rebuilt && engine.running)
         [t appendString:@"\nAN APP IS MAKING SOUND THAT THE EQ DOES NOT HEAR.\n"];
     [t appendString:@"\nRecent restarts:\n"];
     for (NSString* e in events)
