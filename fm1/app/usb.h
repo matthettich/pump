@@ -88,7 +88,7 @@ static int dx_write(int what, const uint8_t *q, uint32_t n)
         dcur = 0;
     } else if (what < 2 * NPAT) for (i = 0; i < NDLOCK; i++) {
         uint32_t w = (uint32_t)b[4 * i] | (uint32_t)b[4 * i + 1] << 8 | (uint32_t)b[4 * i + 2] << 16 | (uint32_t)b[4 * i + 3] << 24;
-        dsp_drum[what - NPAT].lock[i] = w >> 31 && !(w >> 22 & 511u) && (w >> 19 & 7u) < NLANE && (w >> 14 & 31u) < DL_NP ? w : 0u;
+        dsp_drum[what - NPAT].lock[i] = dl_ok(w) ? w : 0u;
     } else {
         for (k = 0; k < NDRUM; k++) dsp_kit.kit[k] = (uint8_t)clamp(b[k], 0, NKIT - 1);
         b += NDRUM; dsp_kit.pump = (uint8_t)clamp(b[0], 0, 100); dsp_kit.level = (uint8_t)clamp(b[1], 0, 100); dsp_kit.mute = b[2] & 31u; b += 3;

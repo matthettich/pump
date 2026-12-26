@@ -37,7 +37,7 @@ int main(int c, char **)
             for (int k = 0; k < ne; k++) if (ev[3 * k] >= o && ev[3 * k] < o + 256) { int q = ev[3 * k + 1]; m.push_back({0u, (uint8_t)(q < 0 ? 0x80 : 0x90), (uint8_t)abs(q), (uint8_t)ev[3 * k + 2]}); }
             e.process(b.data() + o, r.data() + o, 256, m.data(), (int)m.size());
         }
-        if (c > 1) for (int w = 0; w < 2; w++) { char f[80]; snprintf(f, 80, "/tmp/out/gloss-%02d-%s.raw", p, w ? "plugin" : "fm1"); FILE *o = fopen(f, "wb"); if (o) { fwrite(w ? b.data() : a.data(), 4, n, o); fclose(o); } }
+        if (c > 1) for (int w = 0; w < 2; w++) { char f[80]; snprintf(f, 80, "/tmp/out/gloss-%02d-%s.raw", p, w ? "plugin" : "fm1"); FILE *o = fopen(f, "wb"); if (!o) { perror(f); return 1; } fwrite(w ? b.data() : a.data(), 4, n, o); fclose(o); }
         auto A = bands(a), B = bands(b), A2 = bands(std::vector<float>(fm_r, fm_r + n)), B2 = bands(r); double sa = 0, sb = 0, top = 0; float pk = 0, pb = 0;
         for (int i = 0; i < 9; i++) { A[i] += A2[i]; B[i] += B2[i]; }
         for (int i = 0; i < n; i++) { sa += a[i] * a[i] + fm_r[i] * fm_r[i]; sb += b[i] * b[i] + r[i] * r[i]; pk = std::max(pk, std::fabs(a[i])); pb = std::max(pb, std::fabs(b[i])); }

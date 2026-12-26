@@ -205,3 +205,50 @@ wait 60
 expect drums 2
 expect dlocks 0
 expect see1 0
+# a soft hit with a lock, its key held (a tap would empty it): it stays, with the lock, and two edits in one hold both stay
+key 7 down
+wait 40
+key 7 up
+wait 60
+expect drums 2
+key 7 down
+wait 60
+turn K1 20
+wait 60
+key 7 up
+wait 60
+expect dlocks 1
+key 7 down
+wait 40
+key 7 up
+wait 60
+expect dlocks 1
+key 7 down
+wait 60
+turn K2 5
+wait 60
+expect see1 20
+key 7 up
+wait 60
+expect dlocks 2
+expect drums 2
+tap SEL
+wait 40
+key 7 down
+wait 60
+turn K2 2
+wait 40
+turn K3 -2
+wait 40
+key 7 up
+wait 60
+expect dhitsat 3
+expect drums 2
+expect dlocks 2
+# tapped empty: the locks go as the key does
+key 7 down
+wait 60
+key 7 up
+wait 60
+expect drums 1
+expect dlocks 0

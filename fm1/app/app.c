@@ -191,8 +191,8 @@ static drum_pat_t *cur_drum(void) { return &dsp_drum[clamp(dsp_patn, 0, NPAT - 1
 static int dg_at(int k) { k += pg.sub * 4; return lane == DR_BASS ? k < 20 ? BASS_PAGE[k] : -1 : k < 28 ? DRUM_PAGE[k] : -1; }      /* what K1..K4 is on the drums' page */
 static float dgv[DG_NP];
 static uint8_t dgo[DG_NP];               /* 1: that is the step's own, a lock */
-static int bkey = -1, bstep, bpat;       /* the step's key that is down, and which step that is */
-static int step_held(void) { return bkey >= 0 && dcur == bstep && dsp_patn == bpat; }
+static int bkey = -1, bstep, bpat, blane, bgone;      /* the step's key that is down, and which step that is; bgone: the tap has emptied it, its locks go when the key does */
+static int step_held(void) { return bkey >= 0 && dcur == bstep && dsp_patn == bpat && lane == blane; }
 static int dl_which(int i)               /* what a lock calls it, -1 if it can't be locked (HITS, CHANCE and NOTE are a step's own as it is) */
 {
     if (i < 0) return -1;
@@ -211,6 +211,18 @@ static int dl_clear(drum_pat_t *p, int ln, int step, int keep)      /* a step's 
     int i, n = 0;
     for (i = 0; i < NDLOCK; i++) { uint32_t w = p->lock[i]; if (w && (int)(w >> 19 & 7u) == ln && (step < 0 || (int)(w >> 8 & 63u) == step) && (int)(w >> 14 & 31u) != keep) { p->lock[i] = 0u; n++; } }
     return n;
+}
+static void key_done(void)               /* the step's key is let go */
+{
+    drum_pat_t *p = &dsp_drum[bpat];
+    if (bkey >= 0 && bgone && !(p->s[blane][bstep] & 3u)) { dl_clear(p, blane, bstep, -1); if (blane == DR_BASS) p->note[bstep] = 0; }
+    bkey = -1; bgone = 0;
+}
+static int dl_ok(uint32_t w)             /* a lock from elsewhere: is it one, its value in its range */
+{
+    int which = (int)(w >> 14 & 31u), v = (int8_t)(w & 255u);
+    if (!(w >> 31) || w >> 22 & 511u || (w >> 19 & 7u) >= NLANE) return 0;
+    return which < DK_NP ? v >= -100 && v <= 100 : which == DL_KIT ? v >= 0 && v < NKIT : which == DL_WHEN ? v >= 1 && v <= 15 : which == DL_HOLD ? v >= 0 && v <= 64 : which < DL_NP && v >= 0 && v <= 100;
 }
 static int dl_any(const drum_pat_t *p, int ln, int step) { int i; for (i = 0; i < NDLOCK; i++) if ((p->lock[i] & (31u << 19 | 63u << 8)) == (drum_lock(ln, 0, step, 0) & (31u << 19 | 63u << 8)) && p->lock[i] && (p->lock[i] >> 14 & 31u) != DL_WHEN) return 1; return 0; }
 static int dl_when(const drum_pat_t *p, int ln, int step) { int i = drum_lock_at(p, ln, DL_WHEN, step); return i < 0 ? 0 : (int)(p->lock[i] & 15u); }
@@ -349,7 +361,7 @@ static void drums_load(void)
     }
     for (i = 0; i < NPAT; i++) if (pats.x.sum[i] == drum_sum(&dsp_drum[i])) for (j = 0; j < NDLOCK; j++) {
         uint32_t w = pats.x.lock[i][j];
-        if (w >> 31 && (w >> 19 & 7u) < NLANE && (w >> 14 & 31u) < DL_NP) dsp_drum[i].lock[j] = w;
+        if (dl_ok(w)) dsp_drum[i].lock[j] = w;
     }
 }
 static int drums_save(void)
@@ -813,7 +825,7 @@ static void bassline(drum_pat_t *p)      /* a new one for the bass: around PITCH
     }
 }
 static int boct;                         /* the keyboard's octave for the bass */
-static uint8_t bwas;                     /* what the step whose key is down was before it */
+static int bwas;                         /* what the step whose key is down was before it, -1: put back already */
 static int bass_keys(void) { return pg.view == V_DRUM && lane == DR_BASS && dsp_rec; }       /* the keys play the bass */
 static void lane_play(int vel)           /* the chosen drum, or the bass at the chosen step's note: to hear a change while nothing plays */
 {
@@ -856,7 +868,7 @@ static void turn_drum(int i, int32_t e)
         ui.pdirty = 1;
         return;
     }
-    if (own && step_held()) *s = bwas & 3u ? bwas : DS_HIT;    /* (a step's key held: it was to pick the step, not to change it) */
+    if (own && step_held() && bwas >= 0) { *s = bwas & 3 ? (uint8_t)bwas : DS_HIT; bwas = -1; bgone = 0; }    /* (a step's key held: it was to pick the step, not to change it) */
     if (i == DG_OWN || (own && i == DG_PITCH)) { bass_own(dcur, n); lane_strike(100); return; }
     if (own && which >= 0) {
         if (!(*s & 3u)) *s = DS_HIT;
@@ -934,9 +946,10 @@ static int drum_key(int k, uint32_t vel) /* a key on the drums' page: white ones
     if (w >= 0) {
         n = (dcur & ~15) + w;
         if (n >= p->len) return 0;
-        dcur = bstep = n; bkey = k; bpat = dsp_patn; bwas = p->s[lane][n];
+        key_done();
+        dcur = bstep = n; bkey = k; bpat = clamp(dsp_patn, 0, NPAT - 1); blane = lane; bwas = p->s[lane][n];
         p->s[lane][n] = p->s[lane][n] & 3u ? (uint8_t)((p->s[lane][n] & ~3u) | AFTER[p->s[lane][n] & 3u]) : DS_HIT;
-        if (!(p->s[lane][n] & 3u)) { p->s[lane][n] = 0; dl_clear(p, lane, n, -1); if (lane == DR_BASS) p->note[n] = 0; }
+        if (!(p->s[lane][n] & 3u)) { p->s[lane][n] = 0; bgone = 1; }
         else lane_strike((p->s[lane][n] & 3u) == DS_SOFT ? 57 : (p->s[lane][n] & 3u) == DS_HIT ? 99 : 127);
         ui.pdirty = 1;
         return 1;
@@ -1371,7 +1384,7 @@ static void input(void)
             ui.bar = 1;
         } else show(pg.view == V_SEQ || pg.view == V_DRUM ? V_DRUM : V_SEQ);          /* the notes, the drums, and back to the sound */
     }
-    if (bkey >= 0 && (!(keys >> bkey & 1u) || pg.view != V_DRUM)) bkey = -1;
+    if (bkey >= 0 && (!(keys >> bkey & 1u) || pg.view != V_DRUM)) key_done();
     for (k = 0; k < NKEYS; k++) {
         uint32_t bit = 1u << k;
         if (ui.lock && (keys & bit) && !(ui.keys & bit)) {
@@ -2245,6 +2258,7 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "kit")) *got = kits_byte();
     else if (!strcmp(what, "sound")) *got = dsp_kit.kit[lane < NDRUM ? lane : 0];
     else if (!strcmp(what, "dlocks")) { int i, n = 0; for (i = 0; i < NDLOCK; i++) n += cur_drum()->lock[i] != 0u; *got = n; }
+    else if (!strcmp(what, "dhitsat")) *got = (int)DS_HITS(cur_drum()->s[lane][dcur]);
     else if (!strcmp(what, "dlock")) *got = ui.dlock;
     else if (!strcmp(what, "dwhen")) *got = dl_when(cur_drum(), lane, dcur);
     else if (!strcmp(what, "drums")) { int i, j, n = 0; for (i = 0; i < NDRUM; i++) for (j = 0; j < cur_drum()->len; j++) n += (cur_drum()->s[i][j] & 3) != 0; *got = n; }

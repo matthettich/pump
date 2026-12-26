@@ -28,8 +28,8 @@ int main(int c, char **v)
     }
     printf("in tune within %.2f cents (from 90 ms on %.1f)\n", worst, w90); fail(worst > 1 || w90 > 5, "the bass is in tune");
     {   /* a new note on top of a held one: no step in the wave beyond what the waves themselves have */
-        double d0 = 0, d1 = 0; dsp_bass = B; dsp_bass.hold = 64; dsp_bass.punch = 0; drums_quiet();
-        for (m = 0; m < 200; m++) { int at; bass_hit(30 + m * 7 % 24, m % 3 ? 1 : 0.45f, 0); at = play(20 + m % 37); for (i = 2; i < at; i++) { double d = fabs(rec[i] - 2 * rec[i - 1] + rec[i - 2]); if (i < CH + 2) d1 = fmax(d1, d); else d0 = fmax(d0, d); } }
+        double d0 = 0, d1 = 0; int last = 2; rec[0] = rec[1] = 0; dsp_bass = B; dsp_bass.hold = 64; dsp_bass.punch = 0; drums_quiet();
+        for (m = 0; m < 200; m++) { int at; double p2 = rec[last - 2], p1 = rec[last - 1]; bass_hit(30 + m * 7 % 24, m % 3 ? 1 : 0.45f, 0); at = play(20 + m % 37); last = at; for (i = 0; i < at; i++) { double d = fabs(rec[i] - 2 * p1 + p2); p2 = p1; p1 = rec[i]; if (i < CH + 2) d1 = fmax(d1, d); else d0 = fmax(d0, d); } }
         printf("sharpest bend held %.4f, at a new note %.4f\n", d0, d1); fail(d1 > 0.02, "a new note clicks");
     }
     for (m = 0; m <= 64; m += 16) {      /* HOLD */

@@ -92,12 +92,12 @@ function pad(v, name) {
 function bassPad(b, stepMs) {
   const drv = 0.2 * 2 ** (0.05 * b.drive);
   return { name: "BASS", engine: "layers", level: +db(0.62 * 2 ** (0.02 * b.level)).toFixed(1), drive: +Math.sqrt(clamp((drv - 1) / 24, 0, 1)).toFixed(3), choke: 0, fx: [],
-    layers: [{ on: true, type: "sine", a: 0, b: 0, level: 1, tune: 0, fine: 0, pAmt: +(12 * Math.log2(1 + 0.045 * b.punch)).toFixed(2), pDec: +(4000 * 0.8 * 0.03 * 2 ** (0.04 * b.fall) / 6.9).toFixed(1), mode: "AHD", atk: 0.7, hold: Math.round(0.25 * b.hold * stepMs), dec: Math.round(900 * 2 ** (0.02 * b.decay)) }] };
+    layers: [{ on: true, type: "sine", a: 0, b: 0, level: 1, tune: b.pitch - 36, fine: 0, pAmt: +(12 * Math.log2(1 + 0.045 * b.punch)).toFixed(2), pDec: +(4000 * 0.8 * 0.03 * 2 ** (0.04 * b.fall) / 6.9).toFixed(1), mode: "AHD", atk: 0.7, hold: Math.round(0.25 * b.hold * stepMs), dec: Math.round(900 * 2 ** (0.02 * b.decay)) }] };
 }
 function kitTo(s, name, stepMs) { return { name, voices: [...s.drums.map((d, n) => pad(voice(d.kit, n, d.knob), LANES[n])), bassPad(s.bass, stepMs)] }; }
 const VEL = [0, 171, 225, 255];                                       // (its gain is the square)
 function row(s, n, sounds) {
-  const c = [], bass = n === 4, note = bass ? 48 + (s.note || sounds.bass.pitch) - 36 : 48;
+  const c = [], bass = n === 4, note = bass && s.note ? 48 + s.note - sounds.bass.pitch : 48;
   if (s.hits > 1) c.push([CMD.MUL, s.hits]);
   const w = s.locks[K.WHEN] || 0;
   if (w && WHEN[w]) c.push([CMD.NTH, WHEN[w][0] << 4 | WHEN[w][1]]); else if (w >= 12) c.push([CMD.CND, [6, 7, 0, 1][w - 12]]); else if (s.chance < 8) c.push([CMD.CHA, Math.round(255 * s.chance / 8)]);
@@ -159,7 +159,7 @@ function guess(name) {
   return /kick|\bbd\b|bass ?drum/.test(n) ? 0 : /snare|\bsd\b|clap|rim/.test(n) ? 1 : /hat|\bhh\b|\bch\b|\boh\b|cym|ride|shak/.test(n) ? 2 : /bass|sub|acid|303/.test(n) ? 4 : /tom|perc|cow|conga|bell|block|zap|blip|click|clave/.test(n) ? 3 : -1;
 }
 function songOf(j) {                                                  // { name, bpm, pads: [{name, voice}], parts: [{label, hits by pad}] }, or null: no song in it
-  const s = j && (j.song && !Array.isArray(j.song) ? j.song : j.app === "thunder-song" || (Array.isArray(j.phrases) && Array.isArray(j.song)) ? j : null), kit = j && (j.kit || (Array.isArray(j.voices) && j.app === "thunder" ? j : null));
+  const s = j && (j.song && !Array.isArray(j.song) ? j.song : j.app === "thunder-song" || (Array.isArray(j.phrases) && Array.isArray(j.song)) ? j : null), kit = j && (j.kit || (Array.isArray(j.voices) && j.app === "thunder" ? j : Array.isArray(j.kits) && j.kits[0] ? j.kits[0].kit : null));
   const pads = kit && Array.isArray(kit.voices) ? kit.voices.map((v, i) => ({ name: v && v.name || "Pad " + (i + 1), voice: v })) : [];
   if (!s || !Array.isArray(s.song)) return pads.length ? { name: kit.name || "Kit", bpm: 0, pads, parts: [] } : null;
   const parts = [], lpb = num(s.lpb, 4), slots = Math.max(16, pads.length), len = p => clamp(num(s.plen && s.plen[p], num(s.dlen, 16)), 1, 32), padOf = i => { const x = s.insts && s.insts[i]; return x && Number.isFinite(x.pad) ? x.pad : i % slots; };
@@ -192,7 +192,7 @@ function songOf(j) {                                                  // { name,
       }
       part.len = Math.max(part.len, Math.min(64, at));
     });
-    const key = JSON.stringify(part.hits), used = Object.keys(part.hits).length;
+    const key = JSON.stringify([part.len, part.rate, part.hits]), used = Object.keys(part.hits).length;
     if (used && !parts.some(x => x.key === key)) parts.push({ ...part, key });
   });
   return { name: s.name || "Song", bpm: num(s.bpm, 120), pads, parts };
