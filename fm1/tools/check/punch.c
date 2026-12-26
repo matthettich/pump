@@ -13,7 +13,7 @@ static void ok(int c, const char *s, double v) { printf("%s %s (%.4f)\n", c ? "o
 static void through(float hz, uint32_t mask, int a, int b)
 {
     int i, n, c; double p = 0; uint32_t r = 1;
-    memset(&pu, 0, sizeof pu); pu.gate = 1.0f; sq.on = 0; bpm = 120.0f;
+    memset(&pu, 0, sizeof pu); pu.gate = 1.0f; memset(&pl, 0, sizeof pl); fx_lent = 0; sq.on = 0; bpm = 120.0f;
     for (n = 0; n < N; n++) {
         dsp_punch = n >= a && n < b ? mask : 0;
         for (i = 0; i < 256; i++) { float v; r = r * 1664525u + 1013904223u; v = hz > 0 ? 0.4f * (float)sin(p) : 0.3f * ((float)(r >> 8) / 8388608.0f - 1.0f); p += 2 * M_PI * hz / SR; x[n * 256 + i] = A[i] = B[i] = v; }
@@ -48,17 +48,73 @@ int main(void)
         double re = 0, im = 0, re2 = 0, im2 = 0; for (i = 0; i < 44100; i++) { double v = y[100 * 256 + i], a = 2 * M_PI * i / 44100.0; re += v * cos(1000 * a); im += v * sin(1000 * a); re2 += v * cos(1311 * a); im2 += v * sin(1311 * a); }
         ok(sqrt(re * re + im * im) < 0.02 * sqrt(re2 * re2 + im2 * im2), "nothing at the note itself", sqrt(re * re + im * im) / 22050);
     }
-    for (k = 0; k < PU_N; k++) {         /* in and out on a low sine, 0.4 high: a cut would be a corner of 0.1 and more, a gate's edge is 0.004 */
+    for (k = 0; k < PU_LINE; k++) {      /* in and out on a low sine, 0.4 high: a cut would be a corner of 0.1 and more, a gate's edge is 0.004 */
         through(80, 1u << k, 100, 300);
         if (k == PU_CRUSH) ok(step(298, 512) < 0.08, "crush out", step(302, 512)); else ok(step(2, 512) < 0.01, "in and out, no click: effect", k + step(2, 512));
         for (i = 304 * 256, g = 0; i < N * 256; i++) g = fmaxf(g, fabsf(y[i] - x[i]));
         ok(g == 0.0f && !pu.on, "gone after it, to the bit", g);
     }
+    /* those in the delay's line, on noise from block 10 to 442. After a jump the step dies away: off by at most 1 / 2000 from 30 ms on */
+#define AT (10 * 256)
+#define FAR(j) ((j) > 1500)
+    for (k = 0; k < 4; k++) {
+        int len = (int)(22050.0 / (1 << k) + 0.5), was = 0; double w = 0;
+        through(0, 1u << (PU_STUT + k), 10, 442);
+        for (i = AT; i < 442 * 256; i++) { int j = (i - AT) % len; if (i - AT < len || FAR(j)) { double d = fabs(y[i] - x[AT + j]); if (d > w) w = d; was++; } }
+        ok(w < 5e-4 && was > 1000, "stutter: the first slice over and over", w);
+        for (w = 0, i = 442 * 256 + 3000; i < N * 256; i++) w = fmax(w, fabs(y[i] - x[i]));
+        for (i = 0; i < 2 * FXD; i++) if (LINE[i]) w = 1;
+        ok(w == 0 && !fx_lent && !pu.on, "gone after it, and the line empty", w);
+    }
+    {
+        int len = 11025; double w = 0;
+        through(0, 1u << PU_REV, 10, 442);
+        for (i = AT; i < 442 * 256; i++) { int s = (i - AT) / len, j = (i - AT) % len; double d; if (!s) d = fabs(y[i] - x[i]); else if (FAR(j)) d = fabs(y[i] - x[AT + s * len - 1 - j]); else continue; if (d > w) w = d; }
+        ok(w < 5e-4, "reverse: each eighth backwards", w);
+    }
+    {
+        int up = 0, from = AT + 2000, to = AT + 42000;
+        through(400, 1u << PU_HALF, 10, 442);
+        for (i = from; i < to; i++) up += y[i] >= 0 && y[i - 1] < 0;
+        ok(fabs(up * 44100.0 / (to - from) - 200) < 3, "half speed: 400 Hz is 200", up * 44100.0 / (to - from)); ok(fabs(db(60, 150)) < 0.5, "as loud", db(60, 150));
+        through(400, 1u << PU_TAPE, 10, 442);
+        for (up = 0, i = AT + 1; i < AT + 11025; i++) up += y[i] >= 0 && y[i - 1] < 0;
+        ok(up > 80 && up < 92, "tape stop: a quarter of a second in, slower", up); ok(rms(y, 200, 440) < 1e-5, "stopped after two beats", rms(y, 200, 440)); ok(fabs(db(470, 512)) < 0.1, "and back", db(470, 512));
+    }
+    for (k = PU_LINE; k < PU_N; k++) { through(80, 1u << k, 100, 300); ok(step(2, 512) < 0.01, "in, round and out, no click: effect", k + step(2, 512)); }
+    {                                    /* one key after another: a shorter stutter is the start of the longer one, not a new slice */
+        double w = 0; int s = 2756, q = 200 * 256;
+        through(0, 0, 0, 0); memset(&pl, 0, sizeof pl); sq.on = 0;
+        for (n = 0; n < 400; n++) { int c; dsp_punch = n < 10 ? 0 : n < 200 ? 1u << PU_STUT : 1u << PU_STUT | 1u << (PU_STUT + 3); memcpy(A, x + n * 256, sizeof A); memcpy(B, A, sizeof A); for (c = 0; c < 256; c += CH) punch_run(A + c, B + c); memcpy(y + n * 256, A, sizeof A); }
+        { int p0 = ((q - AT) % 22050) % s; for (i = q + 2000; i < 400 * 256; i++) { int j = (p0 + i - q) % s; if (FAR(j)) w = fmax(w, fabs(y[i] - x[AT + j])); } }
+        ok(w < 5e-4, "1/4, then 1/32 of the same", w);
+        dsp_punch = 0; for (n = 0; n < 40; n++) for (i = 0; i < 256; i += CH) punch_run(A + i, B + i);
+    }
+    {                                    /* echoes: none while the line is lent, the old ones not back after, new ones from then on */
+        double during = 0, after = 0, later = 0;
+        dsp_init(); dsp_fx[FX_MIX] = 100; dsp_fx[FX_FEEDBACK] = 60; dsp_fx[FX_VERB] = 0;
+        for (n = 0; n < 900; n++) {
+            float m = 0;
+            if (n == 20) dsp_midi(0x90, 60, 110);
+            if (n == 60) dsp_midi(0xB0, 123, 0);
+            if (n == 500) dsp_midi(0x90, 60, 110);
+            if (n == 540) dsp_midi(0xB0, 123, 0);
+            dsp_punch = n >= 200 && n < 260 ? 1u << (PU_STUT + 3) : 0;
+            dsp_render(A, B, 256);
+            for (i = 0; i < 256; i++) m = fmaxf(m, fabsf(A[i]) + fabsf(B[i]));
+            if (n > 255 && n < 260) during = m;
+            if (n > 280 && n < 500) after = fmax(after, m);
+            if (n > 680) later = fmax(later, m);
+        }
+        (void)during; ok(after < 0.003, "the echoes stop", after); ok(later > 0.02, "and come again", later);
+        dsp_fx[FX_MIX] = 0;
+    }
     srand(3);                            /* all at once with engines, sequencer and drums, at wild tempos */
     for (n = 0; n < 6000; n++) {
         if (n % 700 == 0) { static const preset_t *const T[NENG] = {OR_PRESET, MO_PRESET, WO_PRESET, ZI_PRESET, CO_PRESET, AC_PRESET, OL_PRESET, GS_PRESET}; dsp_set(n / 700 % NENG, T[n / 700 % NENG][0].v, 1); dsp_play = n / 700 & 1; }
         if (n % 50 == 0) { dsp_midi(0x90, 40 + rand() % 40, 1 + rand() % 127); dsp_drum_key(rand() % NDRUM, 1 + rand() % 127); dsp_bpm(20 + rand() % 281); }
-        if (rand() % 6 == 0) dsp_punch = (uint32_t)rand() & ((1u << PU_N) - 1u);
+        if (n % 900 == 0) { dsp_fx[FX_MIX] = (float)(rand() % 2 * 80); dsp_fx[FX_VERB] = (float)(rand() % 2 * 60); }
+        if (rand() % (n / 1000 % 2 ? 6 : 60) == 0) dsp_punch = (uint32_t)rand() & ((1u << PU_N) - 1u);
         dsp_render(A, B, 256);
         for (i = 0; i < 256; i++) if (!isfinite(A[i]) || fabsf(A[i]) > 0.9f || fabsf(B[i]) > 0.9f) { bad++; if (bad < 5) printf("FAIL block %d: %f\n", n, A[i]); }
     }

@@ -95,3 +95,23 @@ release FX
 release SEQ
 wait 60
 expect punch 0
+# the ones in the delay's line: a key each, the last is the thirteenth
+press FX
+wait 30
+key 11 down
+wait 60
+expect punch 64
+key 21 down
+wait 60
+expect punch 4160
+shot punch2.png
+key 23 down
+wait 60
+expect punch 4160
+expect voices 0
+key 11 up
+key 21 up
+key 23 up
+release FX
+wait 60
+expect punch 0

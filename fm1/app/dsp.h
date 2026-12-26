@@ -87,7 +87,7 @@ void dsp_next_sound(int at, int pat, int e, const float *v);     /* the sound of
 int dsp_brought(void);                                   /* what plays: 1 or 2, such a sound (at + 1); 0, dsp_set's, or one is on its way */
 extern volatile int dsp_clock_out;
 int dsp_tick(void);                                      /* 10 kHz, MIDI clock out: what to send now, 1 stop, 2 start, 4 a clock, in this order */
-enum { PU_LOW, PU_HIGH, PU_CRUSH, PU_GATE8, PU_GATE16, PU_RING, PU_N };    /* the punch-ins (punch.h) */
+enum { PU_LOW, PU_HIGH, PU_CRUSH, PU_GATE8, PU_GATE16, PU_RING, PU_LINE, PU_STUT = PU_LINE, PU_REV = PU_STUT + 4, PU_TAPE, PU_HALF, PU_N };    /* the punch-ins (punch.h); from PU_LINE on they work in the delay's line */
 extern volatile uint32_t dsp_punch;      /* those whose keys are down, a bit each */
 extern volatile int dsp_fill;            /* a fill is held: WHEN's FILL */
 extern volatile int dsp_play, dsp_rec, dsp_cur, dsp_patn;       /* dsp_play 1 the button's, 2 MIDI's; dsp_cur the step to enter next */

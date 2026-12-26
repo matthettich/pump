@@ -753,7 +753,7 @@ static int white(int k)                  /* a key's number among the white ones,
     return w >= 0 ? w + 7 * (k / 12) : w - 5 * (k / 12);
 }
 static uint32_t pkeys;                   /* the keys that hold a punch-in: each lasts as long as its key, whatever FX does meanwhile */
-static const char *const PUNCH[PU_N] = {"LOW-PASS", "HIGH-PASS", "CRUSH", "GATE 1/8", "GATE 1/16", "RING"};
+static const char *const PUNCH[PU_N] = {"LOW-PASS", "HIGH-PASS", "CRUSH", "GATE 1/8", "GATE 1/16", "RING", "STUTTER 1/4", "STUTTER 1/8", "STUTTER 1/16", "STUTTER 1/32", "REVERSE", "TAPE STOP", "HALF SPEED"};
 static int blink(void) { return plat_ms() % 320u < 200u; }
 static uint32_t lock_pages(uint32_t on)  /* SEQ held: EDIT, FX and LFO flash where the step picked has locks of theirs */
 {

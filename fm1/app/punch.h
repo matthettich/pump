@@ -3,15 +3,15 @@
 #pragma once
 volatile uint32_t dsp_punch;             /* a bit each, PU_ */
 static struct {
-    float mix[PU_N], sweep[2], z[2][2][4];       /* sweep: LOW and HIGH, 0..1 over a bar; z: their two filters' states, a side each */
+    float mix[PU_LINE], sweep[2], z[2][2][4];       /* sweep: LOW and HIGH, 0..1 over a bar; z: their two filters' states, a side each */
     float gate, at, hold[2], hn, ph;     /* at: beats since the gate's key went down, while nothing plays */
     uint32_t was;
     int on;
 } pu = {.gate = 1.0f};
 /* what both sides do with this chunk; each core takes one */
 static struct {
-    float *o[2], m[PU_N], dm[PU_N], k[2][2][4], s, cs, e, hn, g, dg;
-    uint8_t on[PU_N];
+    float *o[2], m[PU_LINE], dm[PU_LINE], k[2][2][4], s, cs, e, hn, g, dg;
+    uint8_t on[PU_LINE];
 } pj;
 static void punch_half(int c)            /* c: 0 the left, 1 the right */
 {
@@ -51,6 +51,117 @@ static void punch_half(int c)            /* c: 0 the left, 1 the right */
     }
     if (pj.g < 1.0f || pj.dg != 0.0f) for (a = pj.g, i = 0; i < CH; i++) { a += pj.dg; o[i] *= a; }
 }
+/* STUTTER, REVERSE, TAPE STOP and HALF SPEED: what comes in from the key on goes into the delay's line, 0.35 s in stereo or 0.7 in
+ * mono, and is played from there. One at a time, the newest. Where the sound jumps (a loop's end, another key, the way back) the
+ * step is taken up and let go in some 3 ms, so it doesn't click and a loop keeps its first hit */
+static struct {
+    int what, n, w, p, t, dir, mono, wipe;       /* what: PU_, 0 none; n: a slice, in samples; w: how much of it is in; p, t: where it plays; wipe: how much of the line is empty again */
+    float at, last[2], e[2];
+} pl;
+#define LINE ((int16_t *)fxd)            /* as one piece */
+static inline int16_t line_16(float x) { return (int16_t)(fm_clampf(x, -3.99f, 3.99f) * 8192.0f); }
+static void line_in(int at, const float *a, const float *b, int n)
+{
+    int16_t *l = LINE + at, *r = l + FXD;
+    int i;
+    if (pl.mono) for (i = 0; i < n; i++) l[i] = line_16(0.5f * (a[i] + b[i]));
+    else for (i = 0; i < n; i++) { l[i] = line_16(a[i]); r[i] = line_16(b[i]); }
+}
+static void line_new(int what)           /* another one from here on, 0 the sound itself */
+{
+    static const float LEN[PU_N - PU_LINE] = {1.0f, 0.5f, 0.25f, 0.125f, 0.5f, 1.0f, 1.0f};      /* beats that go in: of TAPE's two, and HALF's */
+    int was = pl.what, n;
+    float f;
+    pl.what = what;
+    if (!what) return;
+    f = LEN[what - PU_LINE] * 60.0f / bpm * SR;
+    while (f > (float)(2 * FXD)) f *= 0.5f;
+    n = (int)(f + 0.5f);
+    if (was >= PU_STUT && was < PU_REV && what < PU_REV && pl.w >= n) {          /* from one stutter to another: the same sound, a shorter or longer part of it */
+        pl.p = (pl.w < pl.n ? pl.w : pl.p) % n;
+        pl.n = n;
+        return;
+    }
+    pl.n = n; pl.mono = n > FXD; pl.w = pl.p = pl.t = 0; pl.dir = 1; pl.at = 0.0f;
+}
+static void line_run(float *L, float *R, uint32_t now, uint32_t hit)
+{
+    const int16_t *l = LINE, *r;
+    int i, k, jump = 0, at = -1, to = pl.what;     /* jump: another one from this chunk on; at: where in it a slice ends */
+    now &= ~((1u << PU_LINE) - 1u); hit &= now;
+    if (hit || (to && !(now >> to & 1u))) for (to = 0, k = PU_LINE; k < PU_N; k++) if ((hit ? hit : now) >> k & 1u) to = k;
+    if (to != pl.what) { line_new(to); jump = 1; }
+    if (to) { fx_lent = 1; pl.wipe = 0; }
+    r = pl.mono ? l : l + FXD;
+    for (i = 0; to && i < CH; i += k) {  /* as far as the next thing that happens (a slice is never shorter than a chunk: at most one jump in each) */
+        float *a = L + i, *b = R + i;
+        const float U = 1.0f / 8192.0f;
+        int j;
+        k = CH - i;
+        if (to < PU_REV) {
+            if (pl.w < pl.n) {           /* the first time round: as it comes */
+                if (k > pl.n - pl.w) k = pl.n - pl.w;
+                line_in(pl.w, a, b, k);
+                if ((pl.w += k) == pl.n) pl.p = pl.n;
+            } else {
+                const int16_t *x, *y;
+                if (pl.p >= pl.n) { pl.p = 0; at = i; }
+                if (k > pl.n - pl.p) k = pl.n - pl.p;
+                x = l + pl.p; y = r + pl.p;
+                for (j = 0; j < k; j++) { a[j] = (float)x[j] * U; b[j] = (float)y[j] * U; }
+                pl.p += k;
+            }
+        } else if (to == PU_REV) {       /* each eighth backwards during the next, which goes in where that has been read: the other way about each time */
+            if (k > pl.n - pl.t) k = pl.n - pl.t;
+            if (pl.w < pl.n) { line_in(pl.w, a, b, k); pl.w += k; pl.p = pl.w - 1; }
+            else {
+                int16_t *x = LINE, *y = x + (pl.mono ? 0 : FXD);
+                if (!pl.t) at = i;
+                for (j = 0; j < k; j++) {
+                    float u = a[j], v = b[j];
+                    a[j] = (float)x[pl.p] * U; b[j] = (float)y[pl.p] * U;
+                    if (pl.mono) x[pl.p] = line_16(0.5f * (u + v)); else { x[pl.p] = line_16(u); y[pl.p] = line_16(v); }
+                    pl.p += pl.dir;
+                }
+                pl.p -= pl.dir;          /* (the last one in is the first one out) */
+            }
+            if ((pl.t += k) >= pl.n) { pl.t = 0; pl.dir = pl.p ? -1 : 1; } else if (pl.w >= pl.n) pl.p += pl.dir;
+        } else {
+            float q = 0.5f, p, g = 1.0f;
+            int in, top;
+            if (to == PU_HALF && pl.t >= 2 * pl.n) { pl.t = pl.w = 0; pl.at = 0.0f; at = i; }         /* two beats: the first of them, at half the speed */
+            if (k > 2 * pl.n - pl.t && pl.t < 2 * pl.n) k = 2 * pl.n - pl.t;
+            in = pl.n - pl.w < k ? pl.n - pl.w : k;
+            line_in(pl.w, a, b, in);
+            top = (pl.w += in) - 2; if (top < 0) top = 0;
+            if (to == PU_TAPE) { q = 1.0f - ((float)pl.t + 0.5f * (float)k) / (float)(2 * pl.n); g = pl.t < 2 * pl.n ? fm_minf(1.0f, 6.0f * q) : 0.0f; }
+            for (p = pl.at, j = 0; j < k; j++) {
+                int c = (int)p, h, d;
+                float f;
+                if (c > top) c = top;
+                f = p - (float)c; p += q; h = l[c]; d = r[c];
+                a[j] = ((float)h + (float)(l[c + 1] - h) * f) * U * g; b[j] = ((float)d + (float)(r[c + 1] - d) * f) * U * g;
+            }
+            if (pl.t < 2 * pl.n) { pl.t += k; pl.at = p; }
+        }
+    }
+    if (jump || at >= 0 || pl.e[0] != 0.0f || pl.e[1] != 0.0f) {
+        float e = pl.e[0], f = pl.e[1];
+        for (i = 0; i < CH; i++) {
+            if (i == at || (jump && !i)) {
+                e = (i ? L[i - 1] : pl.last[0]) - L[i]; f = (i ? R[i - 1] : pl.last[1]) - R[i];
+                if (!(fm_fabsf(e) + fm_fabsf(f) < 16.0f)) e = f = 0.0f;
+            }
+            L[i] += e; R[i] += f; e *= 0.9925f; f *= 0.9925f;
+        }
+        pl.e[0] = fm_fabsf(e) < 1e-6f ? 0.0f : e; pl.e[1] = fm_fabsf(f) < 1e-6f ? 0.0f : f;
+    }
+    pl.last[0] = L[CH - 1]; pl.last[1] = R[CH - 1];
+    if (!to) {                           /* given back, emptied over the next 11 ms */
+        for (i = 0; i < 2048 && pl.wipe < 2 * FXD; i++) LINE[pl.wipe++] = 0;
+        if (pl.wipe >= 2 * FXD && pl.e[0] == 0.0f && pl.e[1] == 0.0f) fx_lent = 0;
+    }
+}
 static void punch_run(float *L, float *R)        /* a chunk */
 {
     static const float K[2] = {1.75f, 0.55f};
@@ -60,7 +171,9 @@ static void punch_run(float *L, float *R)        /* a chunk */
     int i, k, any = 0;
     if (!now && !pu.on) return;
     pu.was = now;
-    for (i = 0; i < PU_N; i++) {
+    if (now >> PU_LINE) { if (!fx_lent) pl.last[0] = L[0], pl.last[1] = R[0]; }
+    if (now >> PU_LINE || fx_lent) { line_run(L, R, now, hit); any = 1; }
+    for (i = 0; i < PU_LINE; i++) {
         t = now >> i & 1u ? 1.0f : 0.0f;
         pj.m[i] = pu.mix[i];
         pu.mix[i] = t > pj.m[i] ? fm_minf(t, pj.m[i] + 0.25f) : fm_maxf(t, pj.m[i] - 0.25f);
@@ -94,9 +207,10 @@ static void punch_run(float *L, float *R)        /* a chunk */
     pj.g = pu.gate;
     pu.gate = to > pj.g ? fm_minf(to, pj.g + 0.34f) : fm_maxf(to, pj.g - 0.34f);
     pj.dg = (pu.gate - pj.g) * (1.0f / CH);
-    if (pu.gate < 1.0f) any = 1;
+    pu.on = any || pu.gate < 1.0f;
+    for (i = 0, k = pj.g < 1.0f || pj.dg != 0.0f; i < PU_LINE; i++) k |= pj.on[i];
+    if (!k) return;                      /* (only the line's) */
     pj.o[0] = L; pj.o[1] = R;
     half[0] = half[1] = 1u;
     both(punch_half);
-    pu.on = any;
 }
