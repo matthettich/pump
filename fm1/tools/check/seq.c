@@ -313,6 +313,7 @@ int main(void)
             f = bs.inc * SR; fail(fabs(f - 440 * pow(2, (36 - 69) / 12.0)) > 0.01, "a step without a note is PITCH's"); while (sq.k < 5) run(1); f = bs.inc * SR; fail(fabs(f - 440 * pow(2, (43 - 69) / 12.0)) > 0.01, "a step's own note");
             dsp_rec = 1; dsp_bass_key(50, 100); run(2); dsp_rec = 0; for (i = 0, j = 0; i < 16; i++) j += dsp_drum[0].note[i] == 50 && dsp_drum[0].s[DR_BASS][i] == DS_HIT; fail(j != 1, "a key is recorded with its note");
             run(20); fail(bs.hold < 100, "it holds"); dsp_kit.mute = 1 << DR_BASS; run(30); fail(bs.on, "muted, it lets go"); dsp_kit.mute = 0; dsp_bass_key(0, 100); run(20); fail(!bs.on, "and plays again"); dsp_play = 0; run(30); fail(bs.on, "stopped, it lets go");
+            dsp_bass_key(0, 100); run(20); dsp_kit.mute = 1 << DR_BASS; run(30); fail(bs.on, "muted while nothing plays, it lets go"); dsp_kit.mute = 0; run(1);
             dsp_bass_key(127, 100); run(1); fail(bs.inc * SR > 400, "a note out of its range"); dsp_midi(0xB0, 120, 0); run(4);
         }
         /* several in a step: all of them in a swung one too, none after a mute or after all sound off; the synth's as well */
@@ -349,14 +350,14 @@ int main(void)
         }
         {   /* SLIDE: tied at one pitch too, after a step's last hit, and past a step that never plays; a key held under it comes back in tune. RAMP on WOB and ACID */
             float v[MAXP]; int w; double a, b; for (i = 0; i < MAXP; i++) v[i] = i < OL_NP ? T[6][0].v[i] : 0; v[OL_VOICE_MODE] = 1; v[OL_OP2_ATTACK] = 100;       /* (long enough to be seen) */
-            for (w = 0; w < 4; w++) {
+            for (w = 0; w < 5; w++) {
                 int cut = 0; uint32_t ph; dsp_play = 0; dsp_midi(0xB0, 120, 0); clear(); dsp_set(6, v, 1); run(6); dsp_bpm(60); dsp_patn = 0; dsp_pat[0].steps = 4; dsp_pat[0].rate = 3;
                 dsp_pat[0].s[0].n[0] = 60; dsp_pat[0].s[0].len = 2; if (w == 1) dsp_pat[0].s[0].play = step_play(10, 0, 2);
-                i = w == 2 ? 2 : 1; if (w == 2) { dsp_pat[0].s[1].n[0] = 72; dsp_pat[0].s[1].len = 2; dsp_pat[0].s[1].slide = 1; dsp_pat[0].s[1].play = step_play(0, 0, 1); }
+                i = w == 2 || w == 4 ? 2 : 1; if (w == 2 || w == 4) { dsp_pat[0].s[1].n[0] = 72; dsp_pat[0].s[1].len = 2; dsp_pat[0].s[1].slide = 1; dsp_pat[0].s[1].play = w == 4 ? step_play(10, WH_FILL, 1) : step_play(0, 0, 1); }
                 dsp_pat[0].s[i].n[0] = 60; dsp_pat[0].s[i].len = 4; dsp_pat[0].s[i].slide = 1; if (w == 3) dsp_pat[0].s[i].play = step_play(10, WH_FILL, 1); dsp_fill = 0; dsp_play = 1; run(1);       /* w 3: a fill begun after the note before */
                 while (sq.k < i) { run(1); if (sq.t > 0.1f && w == 3) dsp_fill = 1; if (sq.t > (w == 1 ? 0.6f : 0.1f) && !vm.v[0].held) cut = 1; } ph = (uint32_t)lv[0].o[1].st; run(2);
                 dsp_fill = 0;
-                fail(cut || ph == A_ATT || lv[0].o[1].st == A_ATT, w == 0 ? "a slide at one pitch ties" : w == 1 ? "a slide after several hits ties" : w == 3 ? "a slide in a fill that began a moment ago ties" : "a slide past a silent step ties");
+                fail(cut || ph == A_ATT || lv[0].o[1].st == A_ATT, w == 0 ? "a slide at one pitch ties" : w == 1 ? "a slide after several hits ties" : w == 3 ? "a slide in a fill that began a moment ago ties" : w == 4 ? "a slide past a fill's step ties, when none is played" : "a slide past a silent step ties");
             }
             dsp_play = 0; dsp_midi(0xB0, 120, 0); run(6); dsp_midi(0x90, 60, 100); run(4); vm.from = 72; vm_on(84, 0.8f); run(1); vm_off(84); fail(vm.sl[0] != 0, "a held key comes back in tune"); dsp_midi(0x80, 60, 0); run(4);
             dsp_set(ENG_ACID, T[5][0].v, 1); run(6); dsp_midi(0xB0, 120, 0); run(3); vm.soft = 0.6f; vm_on(40, 0.8f); run(3); a = vm.down; vm_on(52, 0.8f); run(3); b = vm.down; vm_off(52); run(3);

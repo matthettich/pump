@@ -270,9 +270,6 @@ static void drums_more(float beat)                       /* several in a step */
 {
     int n;
     for (n = 0; n < NLANE; n++) if (dsp_kit.mute >> n & 1u) ds.left[n] = 0; else if (ds.left[n] > 0 && beat >= ds.next[n]) { ds.left[n]--; ds.next[n] += ds.gap[n]; drum_strike(n, ds.vel[n] * 0.8f, 0, ds.note, dl.have[n]); }
-    n = dsp_kit.mute >> DR_BASS & 1u;
-    if (n && !ds.muted) bass_stop();
-    ds.muted = n;
 }
 static volatile uint32_t dqw, dqr;
 static volatile uint16_t dq[16];          /* the lane, the bass's note << 3, how hard << 10; lane 7: a step as it is, its number << 3, and */
@@ -320,8 +317,11 @@ static void drum_in(int n, float vel, int note)
         dsp_seq_edits++;
     }
 }
-static void drum_keys(void)
+static void drum_keys(void)               /* each block, playing or not */
 {
+    int m = dsp_kit.mute >> DR_BASS & 1u;
+    if (m && !ds.muted) bass_stop();
+    ds.muted = m;
     while (dqr != dqw) {
         uint32_t q = dq[dqr % 16u], w = dqs[dqr % 16u]; dqr++;
         if ((q & 7u) == 7u) {

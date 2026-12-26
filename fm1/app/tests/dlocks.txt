@@ -186,3 +186,22 @@ key 9 up
 wait 60
 expect drums 1
 expect dlocks 0
+# another step picked under a held key: that one keeps what it has
+key 0 down
+wait 60
+key 0 up
+wait 60
+key 0 down
+wait 60
+press SEL
+turn K1 4
+wait 40
+release SEL
+wait 40
+turn K2 3
+wait 60
+key 0 up
+wait 60
+expect drums 2
+expect dlocks 0
+expect see1 0

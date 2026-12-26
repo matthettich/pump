@@ -40,7 +40,7 @@ int main(int c, char **v)
         printf("DRIVE %d: peak %.2f, %.1f dB, third harmonic %.1f dB\n", m, p, 10 * log10(e / (k - 8000)), 20 * log10(h3 / h1 + 1e-9)); fail(p > 0.9, "too loud"); }
     { double e = 0; drums_quiet(); drum_hit(DR_KICK, 1, 0); k = play(300); for (i = 0; i < k; i++) e = fmax(e, fabs(rec[i])); printf("the kick's peak %.2f\n", e); }
     if (c > 1) {     /* a line, with DEEP's kick */
-        static const uint8_t N[16] = {33, 0, 0, 33, 0, 0, 45, 0, 36, 0, 0, 36, 0, 40, 43, 0}; FILE *o = fopen("/tmp/out/bassline.raw", "wb"); int s; dsp_bass = B; drums_quiet();
+        static const uint8_t N[16] = {33, 0, 0, 33, 0, 0, 45, 0, 36, 0, 0, 36, 0, 40, 43, 0}; FILE *o = fopen("/tmp/out/bassline.raw", "wb"); int s; if (!o) { perror("/tmp/out"); return 1; } dsp_bass = B; drums_quiet();
         for (s = 0; s < 64; s++) { if (s % 4 == 0) drum_hit(DR_KICK, 1, 0); if (N[s % 16]) bass_hit(N[s % 16], 0.78f, 0); k = play(172); for (i = 0; i < k; i++) { short q = (short)(20000 * rec[i]); fwrite(&q, 2, 1, o); } } fclose(o);
     }
     printf("failures: %d\n", bad); return bad != 0;

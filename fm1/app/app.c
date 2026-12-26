@@ -185,7 +185,8 @@ static drum_pat_t *cur_drum(void) { return &dsp_drum[clamp(dsp_patn, 0, NPAT - 1
 static int dg_at(int k) { k += pg.sub * 4; return lane == DR_BASS ? k < 20 ? BASS_PAGE[k] : -1 : k < 28 ? DRUM_PAGE[k] : -1; }      /* what K1..K4 is on the drums' page */
 static float dgv[DG_NP];
 static uint8_t dgo[DG_NP];               /* 1: that is the step's own, a lock */
-static int bkey = -1;                    /* the step's key that is down */
+static int bkey = -1, bstep, bpat;       /* the step's key that is down, and which step that is */
+static int step_held(void) { return bkey >= 0 && dcur == bstep && dsp_patn == bpat; }
 static int dl_which(int i)               /* what a lock calls it, -1 if it can't be locked (HITS, CHANCE and NOTE are a step's own as it is) */
 {
     if (i < 0) return -1;
@@ -225,10 +226,10 @@ static void drum_read(void)
     dgv[DG_STEP] = (float)(dcur + 1); dgv[DG_HITS] = (float)DS_HITS(s); dgv[DG_CHANCE] = (float)(dl_when(d, lane, dcur) ? 8 + dl_when(d, lane, dcur) : (int)DS_CHANCE(s)); dgv[DG_SHIFT] = dgv[DG_DICE] = 0.0f;
     dgv[DG_KIT] = dsp_kit.kit[0]; dgv[DG_SOUND] = dsp_kit.kit[lane < NDRUM ? lane : 0]; dgv[DG_PUMP] = dsp_kit.pump; dgv[DG_VOLUME] = dsp_kit.level; dgv[DG_LENGTH] = d->len; dgv[DG_EUCLID] = (float)n; dgv[DG_MUTE] = (float)(dsp_kit.mute >> lane & 1);
     for (i = 0; i < DG_NP; i++) dgo[i] = 0;
-    if (ui.dlock || bkey >= 0) {         /* SEQ or the step's key held: the step's */
+    if (ui.dlock || step_held()) {         /* SEQ or the step's key held: the step's */
         if (lane == DR_BASS && d->note[dcur]) { dgv[DG_PITCH] = d->note[dcur]; dgo[DG_PITCH] = 1; }
         for (i = 0; i < DG_NP; i++) { int w = dl_which(i), at = w < 0 ? -1 : drum_lock_at(d, lane, w, dcur); if (at >= 0) { dgv[i] = (float)(int8_t)(d->lock[at] & 255u); dgo[i] = 1; } }
-    } else if (ui.live < 0 && plat_ms() - ui.live_t < 1500u) { i = -1 - ui.live - lane * 64; if (i >= 0 && i < DG_NP) { dgv[i] = ui.live_v; dgo[i] = 1; } }
+    } else if (ui.live < 0 && dsp_rec && dsp_play && plat_ms() - ui.live_t < 1500u) { i = -1 - ui.live - lane * 64; if (i >= 0 && i < DG_NP) { dgv[i] = ui.live_v; dgo[i] = 1; } }
 }
 static const pspec_t *knob_of(int k, float **v)     /* what K1..K4 turns: its spec and its value, or none */
 {
@@ -834,7 +835,7 @@ static void turn_drum(int i, int32_t e)
     uint8_t *s;
     int8_t *kn;
     const pspec_t *q;
-    int n, k, which = dl_which(i), own = ui.dlock || bkey >= 0;
+    int n, k, which = dl_which(i), own = ui.dlock || step_held();
     if (i < 0 || i >= DG_NP) return;
     q = &DG_SPEC[i];
     drum_read();
@@ -849,7 +850,7 @@ static void turn_drum(int i, int32_t e)
         ui.pdirty = 1;
         return;
     }
-    if (own && bkey >= 0) *s = bwas & 3u ? bwas : DS_HIT;    /* (a step's key held: it was to pick the step, not to change it) */
+    if (own && step_held()) *s = bwas & 3u ? bwas : DS_HIT;    /* (a step's key held: it was to pick the step, not to change it) */
     if (i == DG_OWN || (own && i == DG_PITCH)) { bass_own(dcur, n); lane_strike(100); return; }
     if (own && which >= 0) {
         if (!(*s & 3u)) *s = DS_HIT;
@@ -927,7 +928,7 @@ static int drum_key(int k, uint32_t vel) /* a key on the drums' page: white ones
     if (w >= 0) {
         n = (dcur & ~15) + w;
         if (n >= p->len) return 0;
-        dcur = n; bkey = k; bwas = p->s[lane][n];
+        dcur = bstep = n; bkey = k; bpat = dsp_patn; bwas = p->s[lane][n];
         p->s[lane][n] = p->s[lane][n] & 3u ? (uint8_t)((p->s[lane][n] & ~3u) | AFTER[p->s[lane][n] & 3u]) : DS_HIT;
         if (!(p->s[lane][n] & 3u)) { p->s[lane][n] = 0; dl_clear(p, lane, n, -1); if (lane == DR_BASS) p->note[n] = 0; }
         else lane_strike((p->s[lane][n] & 3u) == DS_SOFT ? 57 : (p->s[lane][n] & 3u) == DS_HIT ? 99 : 127);
