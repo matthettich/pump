@@ -758,26 +758,27 @@ static int white(int k)                  /* a key's number among the white ones,
 static uint32_t pkeys;                   /* the keys that hold a punch-in: each lasts as long as its key, whatever FX does meanwhile */
 static const char *const PUNCH[PU_N] = {"LOW-PASS", "HIGH-PASS", "CRUSH", "GATE 1/8", "GATE 1/16", "RING", "STUTTER 1/4", "STUTTER 1/8", "STUTTER 1/16", "STUTTER 1/32", "REVERSE", "TAPE STOP", "HALF SPEED"};
 static uint32_t pkept;                   /* those of them not recorded: HOME has just cleared theirs */
-static uint32_t punches(int pat, int step)       /* the punch-ins a step of a pattern has, or any of them (-1) */
+static uint32_t punch_of(int pat, int step, int id)      /* the punch-ins a step of a pattern has, or any of them (-1); or those that begin there */
 {
     const uint32_t *w = dsp_lock[pat];
     uint32_t m = 0;
     int i;
-    for (i = 0; i < NLOCK; i++) if (w[i] >> 22 == LOCK_PUNCH + 1 && (step < 0 || (w[i] >> 16 & 63u) == (uint32_t)step)) m |= w[i] & 65535u;
+    for (i = 0; i < NLOCK; i++) if (w[i] >> 22 == (uint32_t)(id + 1) && (step < 0 || (w[i] >> 16 & 63u) == (uint32_t)step)) m |= w[i] & 65535u;
     return m;
 }
+static uint32_t punches(int pat, int step) { return punch_of(pat, step, LOCK_PUNCH); }
 static uint32_t punched(int step) { return punches(clamp(dsp_patn, 0, NPAT - 1), step); }
-static void punch_put(int pat, int step, uint32_t m)     /* recorded: m more on that step */
+static void punch_put(int pat, int step, uint32_t m, int id)     /* recorded: m more on that step */
 {
-    uint32_t was = punches(pat, step);
-    if (m & ~was) lock_put(pat, LOCK_PUNCH, step, (float)(was | m));
+    uint32_t was = punch_of(pat, step, id);
+    if (m & ~was) lock_put(pat, id, step, (float)(was | m));
 }
 static int punch_clear(int step, uint32_t m)     /* these gone from a step, or from all of the pattern's (-1): how many steps had one */
 {
     uint32_t *w = dsp_lock[clamp(dsp_patn, 0, NPAT - 1)];
     int i, n = 0;
-    for (i = 0; i < NLOCK; i++) if (w[i] >> 22 == LOCK_PUNCH + 1 && (step < 0 || (w[i] >> 16 & 63u) == (uint32_t)step) && w[i] & m) {
-        n++;
+    for (i = 0; i < NLOCK; i++) if (w[i] >> 22 > LOCK_PUNCH && (step < 0 || (w[i] >> 16 & 63u) == (uint32_t)step) && w[i] & m) {
+        n += w[i] >> 22 == LOCK_PUNCH + 1;
         w[i] = w[i] & 65535u & ~m ? w[i] & ~m : 0u;
     }
     if (n) { dsp_lock_edits++; ui.pdirty = 1; }
@@ -793,10 +794,10 @@ static void punch_rec(uint32_t m)
     int near = dsp_rec && dsp_play ? dsp_view.near : -1;
     if (at >= 0 && near >= 0 && near != at && at >> 16 == near >> 16) {      /* (begun anew: what was left out isn't played over) */
         int pat = at >> 8 & 255, n = dsp_pat[pat].steps, same = pat == (near >> 8 & 255), to = same ? near & 255 : n, k = at & 255, i;
-        for (i = 0; i < n && k != to && was & m; i++) { punch_put(pat, k, was & m); if (++k >= n && same) k = 0; }
+        for (i = 0; i < n && k != to && was & m; i++) { punch_put(pat, k, was & m, LOCK_PUNCH); if (++k >= n && same) k = 0; }
     }
-    if (near >= 0 && m & ~was) punch_put(near >> 8 & 255, near & 255, m & ~was);
-    at = near; was = m;
+    if (near >= 0 && m & ~was) { punch_put(near >> 8 & 255, near & 255, m & ~was, LOCK_PUNCH); punch_put(near >> 8 & 255, near & 255, m & ~was, LOCK_PUNCH_AT); }
+    at = near; was = near >= 0 ? m : 0u;         /* (held as recording begins: pressed there) */
 }
 static int blink(void) { return plat_ms() % 320u < 200u; }
 static uint32_t lock_pages(uint32_t on)  /* SEQ held: EDIT, FX and LFO flash where the step picked has locks of theirs */
@@ -1849,34 +1850,100 @@ static void view_acid(float dt)          /* two cycles as they come out, the fil
     cv_rect(226, 104 - i, 8, i, shade(H_LOOP, 1.0f, 0.0f));
     if (!on && !seen) cv_text((VW - text_w(&FONT_XS, "PLAY A NOTE")) / 2, 84, &FONT_XS, "PLAY A NOTE", C_GRAY);
 }
-static void view_opl(float dt)           /* two cycles in fat pixels, as a card of its time would have drawn them, and the operators' levels: 1 into 2, or beside it */
+/* OPL: the algorithm, at work. Each operator is a box with its wave in it, as tall as the operator is loud and running as fast as
+ * its RATIO; what it sends on runs along the wires, a burst with every key. 1 goes into 2 (and round into itself by FB), or beside it */
+static float opl_shape(int w, float p)   /* a wave of the chip's, at p turns */
 {
-    static float cur[ZIP_WAVE], lev[2];
-    static uint32_t seen;
-    int i, k, j, on = dsp_view.voices != 0, add = set.v[OL_ALGORITHM] >= 0.5f;
-    float top = 0.1f;
-    int32_t py = 0;
+    float s;
+    p -= fm_floorf(p);
+    s = fm_sin_turns(p);
+    if (w == 1) return p < 0.5f ? s : 0.0f;
+    if (w == 2) return fm_fabsf(s);
+    if (w == 3) return p - 0.5f * fm_floorf(2.0f * p) < 0.25f ? fm_fabsf(s) : 0.0f;
+    if (w == 4 || w == 5) { if (p >= 0.5f) return 0.0f; s = fm_sin_turns(2.0f * p); return w == 5 ? fm_fabsf(s) : s; }
+    if (w == 6) return p < 0.5f ? 1.0f : -1.0f;
+    if (w == 7) return p < 0.5f ? fm_exp2f(-16.0f * p) : -fm_exp2f(-16.0f * (1.0f - p));
+    return s;
+}
+static struct { float run, hit; } wires;         /* run: how far the pieces on the wires have got, 0..1 of the way from one to the next; hit: a key just now */
+static void wire(int32_t x0, int32_t y0, int32_t x1, int32_t y1, int at, float lev, int hue)     /* straight across or down; at: pixels along it so far */
+{
+    int32_t dx = x1 > x0 ? 1 : x1 < x0 ? -1 : 0, dy = y1 > y0 ? 1 : y1 < y0 ? -1 : 0, n = (x1 - x0) * dx + (y1 - y0) * dy, i, d = (int32_t)(wires.run * 12.0f);
+    cv_rect(x0 < x1 ? x0 : x1, y0 < y1 ? y0 : y1, dx ? n + 1 : 2, dy ? n + 1 : 2, C_DIM);
+    for (i = 0; i < n && lev > 0.03f; i++) if ((at + i - d + 1200) % 12 == 0) {
+        int32_t r = wires.hit > 0.35f ? 3 : 2;
+        cv_rect(x0 + dx * i - r + 1, y0 + dy * i - r + 1, 2 * r, 2 * r, shade(hue, 0.4f + 0.6f * lev, 0.8f * wires.hit));
+    }
+}
+static void opl_box(int32_t x, int32_t y, int k, float lev, float ph, int hue)
+{
+    const float *q = set.v + (k ? OL_OP2_WAVE : OL_OP1_WAVE);
+    const char *ratio = q[OL_OP1_FIXED - OL_OP1_WAVE] >= 0.5f ? "FIXED" : OL_CH16[clamp((int)q[OL_OP1_RATIO - OL_OP1_WAVE], 0, 15)];
+    char t[2] = {(char)('1' + k), 0};
+    int32_t g = (int32_t)(3.0f * wires.hit * lev + 0.5f), i, py = 0;
+    uint16_t edge = shade(hue, 0.35f + 0.65f * lev, 0.7f * wires.hit * lev);
+    cv_rect(x - g, y - g, 58 + 2 * g, 58 + 2 * g, edge);         /* (it swells with a key) */
+    cv_rect(x + 2 - g, y + 2 - g, 54 + 2 * g, 54 + 2 * g, shade(hue, 0.10f + 0.12f * lev, 0.0f));
+    cv_text(x + 5, y + 2, &FONT_XS, t, C_WHITE);
+    cv_text(x + 54 - text_w(&FONT_XS, ratio), y + 2, &FONT_XS, ratio, C_GRAY);
+    cv_rect(x + 4, y + 36, 50, 1, C_DIM);
+    for (i = 0; i < 25; i++) {
+        int32_t v = y + 36 - (int32_t)((3.0f + 13.0f * lev) * opl_shape((int)q[0], (float)i * (1.0f / 16.0f) + ph) + 16.5f) + 16, lo = i && py < v ? py : v, hi = i && py > v ? py : v;
+        cv_rect(x + 4 + i * 2, lo, 2, hi - lo + 2, shade(hue, 0.5f + 0.5f * lev, 0.4f * lev));
+        py = v;
+    }
+}
+static void view_opl(float dt)
+{
+    static float cur[ZIP_WAVE], lev[2], ph[2], way = -1.0f;
+    static uint32_t seen, keys;
+    int i, k, on = dsp_view.voices != 0, add = set.v[OL_ALGORITHM] >= 0.5f, fb = (int)set.v[OL_FEEDBACK], hue;
+    float top = 0.1f, both;
+    int32_t py = 0, ax, ay, bx, by, x0;
     if (dsp_view.zgrab != seen) { seen = dsp_view.zgrab; for (i = 0; i < ZIP_WAVE; i++) cur[i] = dsp_view.zw[i]; }
     else if (!on) for (i = 0; i < ZIP_WAVE; i++) cur[i] *= fm_maxf(0.0f, 1.0f - 6.0f * dt);
     for (i = 0; i < ZIP_WAVE; i++) top = fm_maxf(top, fm_fabsf(cur[i]));
-    top = 10.0f / fm_maxf(0.3f, top);
-    for (i = 0; i < 58; i++) {           /* pixels of 4 */
-        float a = cur[2 * i] * top;
-        int32_t y = (int32_t)(a + (a < 0.0f ? -0.5f : 0.5f)), lo = i && py < y ? py + 1 : y, hi = i && py > y ? py - 1 : y;
+    if (keys != dsp_view.chit[0]) { keys = dsp_view.chit[0]; wires.hit = 1.0f; } else wires.hit = fm_maxf(0.0f, wires.hit - 4.0f * dt);
+    way = way < 0.0f ? (float)add : way + ((float)add - way) * fm_minf(1.0f, 9.0f * dt);         /* from one algorithm to the other the boxes slide */
+    if (fm_fabsf(way - (float)add) < 0.02f) way = (float)add;
+    for (k = 0; k < 2; k++) {
+        lev[k] += ((on ? dsp_view.clev[k] : 0.0f) - lev[k]) * fm_minf(1.0f, 20.0f * dt);
+        if (lev[k] < 0.01f) lev[k] = 0.0f;
+        ph[k] += dt * lev[k] * (0.5f + 0.25f * set.v[k ? OL_OP2_RATIO : OL_OP1_RATIO]); ph[k] -= fm_floorf(ph[k]);
+    }
+    both = fm_maxf(lev[0], lev[1]);
+    if (on) { wires.run += dt * (3.0f + 5.0f * wires.hit); wires.run -= fm_floorf(wires.run); }
+    hue = add ? ENG_OPL : H_LOOP;
+    ax = 16; ay = 48 - (int32_t)(42.0f * way + 0.5f);
+    bx = 98 - (int32_t)(82.0f * way + 0.5f); by = 48 + (int32_t)(32.0f * way + 0.5f);
+    x0 = add ? 116 : 178;                /* where the sound comes out */
+    if (way == (float)add) {
+        if (add) {
+            wire(76, 35, 96, 35, 0, lev[0], hue); wire(96, 35, 96, 72, 20, lev[0], hue);
+            wire(76, 109, 96, 109, 0, lev[1], ENG_OPL); wire(96, 109, 96, 72, 20, lev[1], ENG_OPL);
+            wire(96, 72, x0 - 2, 72, 57, both, ENG_OPL);
+        } else { wire(76, 77, 96, 77, 0, lev[0], hue); wire(158, 77, x0 - 2, 77, 82, lev[1], ENG_OPL); }
+    }
+    if (fb > 0) {                        /* round from its right side into its left */
+        float f = lev[0] * (0.3f + 0.1f * (float)fb);
+        int32_t y = add ? ay + 12 : ay - 14, r = add ? 0 : 6;
+        if (!add) { wire(ax + 58 + r, ay + 29, ax + 58 + r, y, 6, f, hue); wire(ax + 58 + r, y, ax - 9, y, 49, f, hue); wire(ax - 9, y, ax - 9, ay + 29, 122, f, hue); wire(ax - 9, ay + 29, ax - 1, ay + 29, 165, f, hue); }
+        else { wire(ax - 1, ay + 46, ax - 9, ay + 46, 0, f, hue); wire(ax - 9, ay + 46, ax - 9, y, 8, f, hue); wire(ax - 9, y, ax - 1, y, 42, f, hue); }
+    }
+    opl_box(ax, ay, 0, lev[0], ph[0], hue);
+    opl_box(bx, by, 1, lev[1], ph[1], ENG_OPL);
+    top = (add ? 11.0f : 10.0f) / fm_maxf(0.3f, top);
+    k = (236 - x0) / 3;                  /* what comes out, in fat pixels as a card of its time would have drawn it */
+    for (i = 0; i < k; i++) {
+        float a = cur[i * (ZIP_WAVE - 1) / (k - 1)] * top;
+        int32_t y = (int32_t)(a + (a < 0.0f ? -0.5f : 0.5f)), lo = i && py < y ? py + 1 : y, hi = i && py > y ? py - 1 : y, j, mid = add ? 72 : 77;
         if (lo > hi) lo = hi = y;
-        cv_rect(4 + i * 4, 49, 3, 1, C_LINE);
-        for (j = lo; j <= hi; j++) cv_rect(4 + i * 4, 48 - j * 4, 3, 3, shade(ENG_OPL, on ? j == y ? 1.0f : 0.55f : 0.45f, j == y && on ? 0.35f : 0.0f));
+        cv_rect(x0 + i * 3, mid, 2, 1, C_LINE);
+        for (j = lo; j <= hi; j++) cv_rect(x0 + i * 3, mid - 1 - j * 3, 2, 2, shade(ENG_OPL, on ? j == y ? 1.0f : 0.6f : 0.45f, j == y && on ? 0.45f : 0.0f));
         py = y;
     }
-    for (k = 0; k < 2; k++) {
-        char t[2] = {(char)('1' + k), 0};
-        lev[k] += ((on ? dsp_view.clev[k] : 0.0f) - lev[k]) * fm_minf(1.0f, 20.0f * dt);
-        cv_text(4, 99 + k * 18, &FONT_XS, t, C_GRAY);
-        for (i = 0; i < 24; i++) cv_rect(18 + i * 8, 102 + k * 18, 6, 9, lev[k] * 24.0f > (float)i ? shade(k || add ? ENG_OPL : H_LOOP, 0.45f + 0.023f * (float)i, 0.0f) : C_LINE);
-    }
-    if (add) { cv_rect(222, 106, 8, 1, C_GRAY); cv_rect(222, 124, 8, 1, C_GRAY); cv_rect(230, 106, 1, 19, C_GRAY); }
-    else { cv_rect(214, 106, 12, 1, C_GRAY); cv_rect(226, 106, 1, 18, C_GRAY); cv_rect(214, 124, 13, 1, C_GRAY); cv_rect(215, 123, 1, 3, C_GRAY); cv_rect(216, 122, 1, 5, C_GRAY); }
-    if (!on && !seen) cv_text((VW - text_w(&FONT_XS, "PLAY A NOTE")) / 2, 72, &FONT_XS, "PLAY A NOTE", C_GRAY);
+    for (i = 0; i < OPL_VOICES; i++) cv_rect(181 + i * 7, 4, 5, 5, i < dsp_view.voices ? shade(ENG_OPL, 1.0f, 0.3f + 0.6f * wires.hit) : C_LINE);       /* the notes sounding */
+    if (!on && !seen) cv_text(236 - text_w(&FONT_XS, "PLAY A NOTE"), 128, &FONT_XS, "PLAY A NOTE", C_GRAY);
 }
 static void view_gloss(float dt)         /* a ribbon of the wave: pink over blue over white, thrown up by the pitch envelope and let fall */
 {
@@ -1944,6 +2011,7 @@ static void view_seq(uint32_t now)
     const pat_t *p = cur_pat();
     int playing = dsp_view.step >= 0 && dsp_play, at = clamp(dsp_cur, 0, p->steps - 1), here = playing ? clamp(dsp_view.step, 0, p->steps - 1) : -1;
     int moved = ui.lock || (ui.turned[0] && now - ui.turned[0] < 2500u) || (ui.step_t && (int32_t)(now - ui.step_t) < 2500), bar = (playing && !moved ? here : at) / 16, i, k, lo = 127, hi = 0, bars = (p->steps + 15) / 16;
+    uint32_t w;
     char t[24] = "";
     cat(t, "PATTERN ");
     num(t, dsp_patn + 1);
@@ -1960,6 +2028,11 @@ static void view_seq(uint32_t now)
         if (n >= p->steps) break;
         cv_rect(x, 20, 13, 102, n == here ? shade(H_SEQ + (i >> 2), 0.36f, 0.0f) : shade(H_SEQ + (i >> 2), (i & 3) == 0 ? 0.17f : 0.08f, 0.0f));      /* a colour a beat */
         if (locked_step(n)) cv_rect(x + 4, 116, 5, 4, C_WHITE);          /* it has locks */
+        if ((w = punched(n)) != 0u) {    /* and punch-ins: a band under it, a piece each, with a gap where one begins */
+            int m = 0, q = 0, g = punch_of(clamp(dsp_patn, 0, NPAT - 1), n, LOCK_PUNCH_AT) ? 2 : 0;
+            for (k = 0; k < PU_N; k++) m += w >> k & 1u;
+            for (k = 0; k < PU_N; k++) if (w >> k & 1u) { int32_t a = g + q * (14 - g) / m, z = g + ++q * (14 - g) / m; cv_rect(x + a, 124, z - a, 4, shade(H_SEQ + k % 4, 1.0f, 0.1f)); }
+        }
         if (n == at) { cv_rect(x, 20, 13, 1, C_WHITE); cv_rect(x, 121, 13, 1, C_WHITE); cv_rect(x, 20, 1, 102, C_WHITE); cv_rect(x + 12, 20, 1, 102, C_WHITE); }
     }
     for (i = 0; i < 16; i++) {
@@ -2368,6 +2441,7 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "pdirty")) *got = ui.pdirty;
     else if (!strcmp(what, "note")) *got = cur_step()->n[0];
     else if (!strcmp(what, "punched")) { int i, n = 0; for (i = 0; i < NLOCK; i++) n += dsp_lock[dsp_patn][i] >> 22 == LOCK_PUNCH + 1; *got = n; }
+    else if (!strcmp(what, "begins")) *got = (int)punch_of(dsp_patn, -1, LOCK_PUNCH_AT);
     else if (!strcmp(what, "punches")) *got = (int)punched(-1);
     else if (!strcmp(what, "sounding")) *got = (int)dsp_view.punch;
     else if (!strcmp(what, "punch")) *got = (int)dsp_punch;

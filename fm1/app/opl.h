@@ -73,6 +73,7 @@ static void opl_cmd(int kind, int vi, int note, float vel)
     if (kind == V_KILL) { if (was) ol.rest += v->last; v->active = 0; v->last = v->rest = 0.0f; return; }
     v->active = 1; v->note = note; v->target = (float)note;
     newest = vi;
+    dsp_view.chit[0]++;
     if (vel >= 0.0f) v->vel = vel;
     if (!(P[OL_GLIDE] > 0.0f && was)) v->pitch = (float)note;
     v->penv = 1.0f;

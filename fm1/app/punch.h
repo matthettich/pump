@@ -6,7 +6,7 @@ static struct {
     float mix[PU_LINE], sweep[2], z[2][2][4];       /* sweep: LOW and HIGH, 0..1 over a bar; z: their two filters' states, a side each */
     float gate, at, hold[2], hn, ph;     /* at: beats since the gate's key went down, while nothing plays */
     uint32_t was, live;
-    int on;
+    int on, back[2];                     /* back: a sweep that begins anew while it is heard runs back first, in 3 ms */
 } pu = {.gate = 1.0f};
 /* what both sides do with this chunk; each core takes one */
 static struct {
@@ -99,6 +99,7 @@ static void line_run(float *L, float *R, uint32_t now, uint32_t hit)
     now &= ~((1u << PU_LINE) - 1u); hit &= now;
     for (k = PU_LINE; k < PU_N; k++) if (hit >> k & 1u) pl.when[k - PU_LINE] = ++pl.count;
     for (to = 0, k = PU_LINE; k < PU_N; k++) if (now >> k & 1u && (!to || pl.when[k - PU_LINE] > pl.when[to - PU_LINE])) to = k;
+    if (to && to == pl.what && hit >> to & 1u) pl.what = 0;      /* (the same one anew: what comes in from here on) */
     if (to != pl.what) jump = line_new(to);
     if (to) { fx_lent = 1; pl.wipe = 0; }
     r = pl.mono ? l : l + FXD;
@@ -175,10 +176,10 @@ static void punch_run(float *L, float *R)        /* a chunk */
 {
     static const float K[2] = {1.75f, 0.55f};
     const float inc = 311.13f / SR;      /* RING's */
-    uint32_t now = dsp_punch | pstep.now, live = dsp_punch, hit = (now & ~pu.was) | (live & ~pu.live);        /* (a key on what a step has as it is: pressed, too) */
+    uint32_t now = dsp_punch | pstep.now, live = dsp_punch, hit = (now & ~pu.was) | (live & ~pu.live) | (pstep.anew & now & ~live);        /* (a key on what a step has as it is: pressed, too; and one that is down goes on through what is recorded) */
     float beat = bpm * (1.0f / 60.0f) * ((float)CH / SR), to = 1.0f, t;
     int i, k, any = 0;
-    dsp_view.punch = now;
+    dsp_view.punch = now; pstep.anew = 0;
     if (!now && !pu.on) return;
     pu.was = now; pu.live = live;
     if (now >> PU_LINE) { if (!fx_lent) pl.last[0] = L[0], pl.last[1] = R[0]; }
@@ -202,11 +203,12 @@ static void punch_run(float *L, float *R)        /* a chunk */
     }
     for (i = 0; i < 2; i++) {            /* from 14 kHz down to 180 Hz, and from 30 Hz up to 4 kHz */
         float w, g;
-        if (hit >> i & 1u) { pu.sweep[i] = 0.0f; if (pj.m[i] <= 0.0f) for (k = 0; k < 4; k++) pu.z[i][0][k] = pu.z[i][1][k] = 0.0f; }
+        if (hit >> i & 1u) { pu.back[i] = pj.m[i] > 0.0f; if (!pu.back[i]) { pu.sweep[i] = 0.0f; for (k = 0; k < 4; k++) pu.z[i][0][k] = pu.z[i][1][k] = 0.0f; } }
         if (!pj.on[i]) continue;
+        if (pu.back[i]) { pu.sweep[i] = fm_maxf(0.0f, pu.sweep[i] - 0.25f); if (pu.sweep[i] <= 0.0f) pu.back[i] = 0; }
         w = (i ? 30.0f * fm_exp2f(7.06f * pu.sweep[1]) : 14000.0f * fm_exp2f(-6.28f * pu.sweep[0])) * (FM_PI / SR); g = fm_sinf(w) / fm_cosf(w);
         for (k = 0; k < 2; k++) { float *c = pj.k[i][k]; c[0] = 1.0f / (1.0f + g * (g + K[k])); c[1] = g * c[0]; c[2] = g * c[1]; c[3] = K[k]; }
-        if (now >> i & 1u) pu.sweep[i] = fm_minf(1.0f, pu.sweep[i] + 0.25f * beat);
+        if (now >> i & 1u && !pu.back[i]) pu.sweep[i] = fm_minf(1.0f, pu.sweep[i] + 0.25f * beat);
     }
     /* the gate: open for the first half of each eighth or sixteenth, by the sequencer's beat if it plays */
     if (hit & (1u << PU_GATE8 | 1u << PU_GATE16)) pu.at = 0.0f;
