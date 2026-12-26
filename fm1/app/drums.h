@@ -164,9 +164,9 @@ static void drums_half(int hh)            /* a pass each for the sine, the noise
         if (dv[n].a < 1e-4f && dv[n].b * dv[n].body < 1e-4f && dv[n].left <= 0) { dv[n].on = 0; dv[n].held = dv[n].s1 = dv[n].s2 = 0.0f; }
     }
 }
-static void drums_quiet(void) { int n; for (n = 0; n < NLANE; n++) { dv[n].on = 0; dv[n].left = 0; dv[n].s1 = dv[n].s2 = dv[n].held = 0.0f; } duck_to = duck_now = 0.0f; }
-/* ---- their steps: as long as the synth's and beginning with them, but their pattern has a length of its own and goes round by itself */
 static struct { int k, left[NLANE], skip; float next[NLANE], gap[NLANE], vel[NLANE]; } ds = {.k = -1};           /* skip: lanes just recorded ahead of their step */
+static void drums_quiet(void) { int n; for (n = 0; n < NLANE; n++) { ds.left[n] = 0; dv[n].on = 0; dv[n].left = 0; dv[n].s1 = dv[n].s2 = dv[n].held = 0.0f; } duck_to = duck_now = 0.0f; }
+/* ---- their steps: as long as the synth's and beginning with them, but their pattern has a length of its own and goes round by itself */
 static void drum_strike(int n, float vel, int accent)
 {
     drum_hit(n, vel, accent);
@@ -176,7 +176,8 @@ static void drums_begin(void) { int n; ds.k = -1; ds.skip = 0; for (n = 0; n < N
 static void drums_step(int pat, float beat)              /* beat: sq.beats now */
 {
     const drum_pat_t *p = &dsp_drum[pat];
-    float gap = 1.0f / STEPS_A_BEAT[clampi(dsp_pat[pat].rate, 0, 5)];
+    const pat_t *q = &dsp_pat[pat];      /* several hits share the time to the next step, which SWING moves */
+    float gap = ((sq.k + 1 < q->steps ? seq_start(q, sq.k + 1) : (float)q->steps) - seq_start(q, sq.k)) / STEPS_A_BEAT[clampi(q->rate, 0, 5)];
     int n;
     ds.k = (ds.k + 1) % clampi(p->len, 1, NSTEP);
     for (n = 0; n < NLANE; n++) {
@@ -192,7 +193,8 @@ static void drums_step(int pat, float beat)              /* beat: sq.beats now *
 static void drums_more(float beat)                       /* several in a step */
 {
     int n;
-    for (n = 0; n < NLANE; n++) if (ds.left[n] > 0 && beat >= ds.next[n]) { ds.left[n]--; ds.next[n] += ds.gap[n]; drum_strike(n, ds.vel[n] * 0.8f, 0); }
+    for (n = 0; n < NLANE; n++) if (dsp_kit.mute >> n & 1u) ds.left[n] = 0;
+    else if (ds.left[n] > 0 && beat >= ds.next[n]) { ds.left[n]--; ds.next[n] += ds.gap[n]; drum_strike(n, ds.vel[n] * 0.8f, 0); }
 }
 static volatile uint32_t dqw, dqr;
 static volatile uint8_t dq[16];

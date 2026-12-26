@@ -154,7 +154,8 @@ static void seq_tick(void)               /* a chunk */
             locks_step(sq.pat, sq.k);    /* (before its notes; a step may have locks and no notes) */
             if (s->n[0] && s->len) {
             sq.reps = (s->play & 15) - 1;
-            sq.rdt = 1.0f / (float)(sq.reps + 1); sq.rk = sq.k; sq.rt = seq_start(p, sq.k) + sq.rdt;
+            sq.rdt = ((sq.k + 1 < p->steps ? seq_start(p, sq.k + 1) : (float)p->steps) - seq_start(p, sq.k)) / (float)(sq.reps + 1);          /* (SWING makes every other step shorter) */
+            sq.rk = sq.k; sq.rt = seq_start(p, sq.k) + sq.rdt;
             seq_hit(p, sq.k, seq_start(p, sq.k), sq.reps ? 0.8f * sq.rdt : 64.0f);
             }
         }

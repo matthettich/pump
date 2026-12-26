@@ -1977,8 +1977,8 @@ static void sound_take(int at)           /* a pattern begins and brings its soun
 static void midi_run(uint32_t st, uint32_t d1, uint32_t d2)
 {
     int i;
+    if (st == 0xF1u) { drum_in(drum_of((int)d1), (float)d2 / 127.0f); return; }         /* (channel 10's, from midi_in) */
     switch (st & 0xF0u) {
-    case 0xA0: drum_in(drum_of((int)d1), (float)d2 / 127.0f); break;         /* (channel 10's, from midi_in) */
     case 0x90: if (d2) { note_in((int)d1, (float)d2 / 127.0f); break; }   /* fall through: velocity 0 is off */
     /* fallthrough */
     case 0x80: note_out((int)d1); break;

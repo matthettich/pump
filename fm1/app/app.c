@@ -318,7 +318,7 @@ static void midi_in(void)
         uint32_t st = (pkt >> 8) & 0xFFu;
         if (st == 0xF8u || (st >= 0xFAu && st <= 0xFCu)) dsp_clock((int)st);
         if ((st & 0xEFu) == 0x89u && ch != 10) {             /* channel 10: the drums, unless the synth is set to it */
-            if (st == 0x99u && pkt >> 24 & 0x7Fu) dsp_midi(0xA0u, (pkt >> 16) & 0x7Fu, (pkt >> 24) & 0x7Fu);
+            if (st == 0x99u && pkt >> 24 & 0x7Fu) dsp_midi(0xF1u, (pkt >> 16) & 0x7Fu, (pkt >> 24) & 0x7Fu);
             continue;
         }
         if (st == 0xF8u) {                   /* MIDI clock: the tempo over each 24 (a quarter note) */
@@ -466,6 +466,7 @@ static struct {
     uint32_t save_t, home_t;             /* SAVE and HOME went down then */
     int home_p;                          /* and HOME on this preset */
     uint8_t sel;                         /* SEL is down: 1, and 2 when K1 was turned meanwhile */
+    uint32_t step_t;                     /* and then */
     uint32_t rec_t, edits, bars_t;       /* rec_t: REC went down then */
     int32_t step;
     uint8_t pdirty;                      /* the patterns are not saved */
@@ -1272,6 +1273,7 @@ static void input(void)
             char t[12] = "";
             ui.sel = 2;
             if (pg.view == V_DRUM) { turn_drum(DG_STEP, e); num(t, dcur + 1); cat(t, " OF "); num(t, cur_drum()->len); app_say("STEP", t); ui.bar = 1; continue; }
+            ui.step_t = plat_ms() | 1u;
             dsp_cur = clamp(clamp(dsp_cur, 0, cur_pat()->steps - 1) + e, 0, cur_pat()->steps - 1);
             num(t, dsp_cur + 1); cat(t, " OF "); num(t, cur_pat()->steps);
             app_say("STEP", t);
@@ -1537,7 +1539,7 @@ static void view_seq(uint32_t now)
      * the knobs are at, a light on the one playing. Underneath, the pattern's bars */
     const pat_t *p = cur_pat();
     int playing = dsp_view.step >= 0 && dsp_play, at = clamp(dsp_cur, 0, p->steps - 1), here = playing ? clamp(dsp_view.step, 0, p->steps - 1) : -1;
-    int moved = ui.lock || (ui.turned[0] && now - ui.turned[0] < 2500u), bar = (playing && !moved ? here : at) / 16, i, k, lo = 127, hi = 0, bars = (p->steps + 15) / 16;
+    int moved = ui.lock || (ui.turned[0] && now - ui.turned[0] < 2500u) || (ui.step_t && (int32_t)(now - ui.step_t) < 2500), bar = (playing && !moved ? here : at) / 16, i, k, lo = 127, hi = 0, bars = (p->steps + 15) / 16;
     char t[24] = "";
     cat(t, "PATTERN ");
     num(t, dsp_patn + 1);

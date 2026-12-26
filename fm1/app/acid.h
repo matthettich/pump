@@ -109,7 +109,7 @@ static void acid_control(void)
         else if (ac.vst == 3) { ac.veg *= 0.970216f; if (ac.veg < 1e-5f) { ac.veg = 0.0f; ac.vst = 0; } }     /* 6 ms */
         ac.amp = ac.veg * (1.0f + (ac.acc ? P[AC_ACCENT] * 0.009f * (0.4f + 0.6f * ac.cap) : 0.0f));
     } else {
-        ac.vst = ac.a.st != A_IDLE;
+        ac.vst = ac.a.st == A_IDLE ? 0 : ac.gate ? 1 : 3;                    /* (so that MODEL turned to ACID after the key is up doesn't strike it again) */
         oct += P[AC_ENV_MOD] * 0.06f * ac.f.v * (ac.acc ? 1.0f + 0.008f * P[AC_ACCENT] : 1.0f);
         ac.ampacc = ac.acc ? 1.0f + 0.007f * P[AC_ACCENT] : 1.0f;
     }

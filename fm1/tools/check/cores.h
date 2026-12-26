@@ -14,7 +14,9 @@ int plat_cpu2_run(void (*fn)(uint32_t), uint32_t arg)
 {
     static int up;
     static pthread_t t;
-    if (!up) { up = 1; sem_init(&c2_go, 0, 0); sem_init(&c2_done, 0, 0); pthread_create(&t, 0, c2_loop, 0); }
+    if (up < 0) return 0;
+    if (!up) up = sem_init(&c2_go, 0, 0) || sem_init(&c2_done, 0, 0) || pthread_create(&t, 0, c2_loop, 0) ? -1 : 1;
+    if (up < 0) return 0;                /* (no thread: the caller does the job itself) */
     c2_fn = fn; c2_arg = arg; sem_post(&c2_go);
     return 1;
 }

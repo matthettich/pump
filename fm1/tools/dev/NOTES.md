@@ -6,7 +6,7 @@ For whoever picks this up. The scripts here are those used so far; their paths (
 - **Load:** fm1-emu with `FM1_STRICT=1 --mhz 245` is a real FM-1 within a few percent (r18's SPEED table, both). `emu_one.sh "name|preset turns|keys|notes|ms"`. SEL doesn't change the page while a knob is still turning, so leave 300 ms after a long turn.
 - **Checks:** `all_checks.sh` (seq, play, fuzz with sanitizers; `run.sh`; the presets page end to end), and `shed.c`. With `-DTHREADS -fsanitize=thread`, seq.c finds only ORBIT's harmless early reads (`orbit_half`).
 - **A release:** RELEASE in `app/user.h`, the same in hex in `tests/presets.txt`, "pump rNN" in `e2e.js`; README's table and notes; `release.sh N`. A released file never changes.
-- **Room left (r20):** image 537 of 572 KB; RAM 94.0 of 98.3 KB; the pool some 300 bytes; `PLAT_SPARE` full.
+- **Room left (r21):** image 537 of 572 KB; RAM 94.0 of 98.3 KB; the pool some 300 bytes; `PLAT_SPARE` full.
 - **Numbers that are saved and may not move:** engines, settings, presets' places, a lock's number (`LOCK_ENG`, `LOCK_FX`). New engine: locks from 368 up; extra effects have 356 to 367.
 
 ## Next

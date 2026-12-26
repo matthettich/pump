@@ -29,6 +29,7 @@ Install files, newest last. Back up the unit first.
 | `firmware/pump-fm1-5-engines-r18.fwsc` | both of the FM-1's cores: the heavy sounds take a little over half the time | fm1-emu, at the speed measured on a real FM-1 |
 | `firmware/pump-fm1-r19.fwsc` | and ACID, a ring modulator and a flanger | the same |
 | `firmware/pump-fm1-r20.fwsc` | and drums beside the synth | the same |
+| `firmware/pump-fm1-r21.fwsc` | the same, with a review's fixes | the same |
 
 r2: the limiter sees a peak coming and turns down for it (it cut the tops off when loud notes lined up); COIL fades a ringing spring before another note takes it, and is 3 dB lower and lighter; LATE and a count take the place of CPU on the screen if a block was ever not ready in time.
 
@@ -65,6 +66,8 @@ r18: each engine's voices are shared between the FM-1's two cores (`both` in `ds
 r19: ACID (pump ACID's voice, all five models; the tone within half a dB of the plugin's in most octaves, 6 dB lower to sit with the others; `tools/check/acmp.cpp`). FX has a fourth page, MOTION: RING and its FREQ (from 0.5 Hz, so a tremolo too), FLANGE and its RATE. What earlier versions saved loads, locks included (`LOCK_ENG`, `LOCK_FX`: a lock's number never moves).
 
 r20: the drums (below, `drums.h`): four lanes, four kits, their own steps in every pattern. SEQ goes from the notes to the drums and then back to the sound. MIDI channel 10 plays them, so with MIDI CH at ALL the synth no longer hears that channel. They are an object of their own in the flash: older versions leave it alone.
+
+r21: a step of several HITS plays all of them with SWING on, the synth's and the drums' (every other step lost some); a drum muted within such a step stops at once, and so does all of it at all sound off. Aftertouch from a keyboard no longer strikes drums (r20). ACID doesn't sound again when MODEL is turned to ACID just after a note; the flanger starts clean; SEL and K1 show the step picked while another bar plays.
 
 `firmware/SHA256SUMS` has their checksums. Add a file for each release; don't replace one.
 
@@ -105,6 +108,10 @@ Eight patterns of up to 64 steps, up to 4 notes a step.
 - **Copy and paste:** hold SEQ; OCT- copies the pattern, OCT+ puts it in the one chosen now. Its locks and its sound go along.
 - MUTATE is the chance that a step borrows another's notes or jumps an octave, that once; the pattern stays. DICE to the right makes a new pattern of the notes already in it, to the left brings the old one back.
 - **Parameter locks**, a step's own settings: hold SEQ, tap one of the 16 white keys to pick a step (the first black keys pick the bar), and turn K1 to K4. Steps with locks flash, and so do EDIT, FX and LFO where the step picked has locks of theirs. SEL, EDIT, LFO and FX change what they turn, still holding SEQ. A locked value is white and underlined, a step with locks has a white mark. HOME, still holding SEQ, clears the step's.
+- With REC on while it plays, turning a knob records locks as it goes; the sound itself stays as it was.
+- Locks last until the next step that plays or has locks. They are for everything that sounds, as the engine is one sound. A step can have locks and no notes. DELAY locked on one step throws just that step into the echo.
+- 116 locks a pattern, of any engine's settings (another engine's wait), the effects' and the LFO's. Not: VOICES, the voice modes, LEGATO, and the LFO's MOVES.
+- Another PATTERN starts when the one playing ends. MIDI start, continue and stop work, and it stays in step with the MIDI clock.
 
 ### Drums
 
@@ -116,10 +123,6 @@ KICK, SNARE, HAT and PERC, synthesised, beside whatever the synth plays and dry 
 - They step with the pattern's RATE and SWING but have a LENGTH of their own and go round by themselves: 12 steps of drums under 16 of notes shift against each other. A change of pattern starts them again.
 - Copy and paste, songs and SAVE bring them along. The kit and its knobs are one for all patterns. MIDI: channel 10, by General MIDI's notes.
 - With a new beat on DEEP, longest block at 245 MHz: SHIMMER CLUSTER 90 % (4 notes), BELL SPRING 94 (4), BOWED STRING 83 (6), SOFT ZIPPER PAD 81 (6); with the delay and reverb too, SHIMMER CLUSTER 98 (3), SOFT ZIPPER PAD 93 (6).
-- With REC on while it plays, turning a knob records locks as it goes; the sound itself stays as it was.
-- Locks last until the next step that plays or has locks. They are for everything that sounds, as the engine is one sound. A step can have locks and no notes. DELAY locked on one step throws just that step into the echo.
-- 116 locks a pattern, of any engine's settings (another engine's wait), the effects' and the LFO's. Not: VOICES, the voice modes, LEGATO, and the LFO's MOVES.
-- Another PATTERN starts when the one playing ends. MIDI start, continue and stop work, and it stays in step with the MIDI clock.
 
 ## Source
 
