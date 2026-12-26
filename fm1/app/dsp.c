@@ -2044,7 +2044,7 @@ static void midi_run(uint32_t st, uint32_t d1, uint32_t d2)
                 vm.v[i].held = vm.v[i].sus = 0;
                 if (d1 == 120u) vm.v[i].active = 0;
             }
-            if (d1 == 120u) fx_clear();
+            if (d1 == 120u) { fx_clear(); pl.what = 0; }         /* (a punch-in held in the delay's line begins anew: what it had is gone) */
             if (d1 == 120u) for (i = 0; i < NV[eng]; i++) voice_cmd(V_KILL, i, 0, 0.0f);        /* (also those a new VOICES let go of) */
             vm.sn = 0;
             ar.n = ar.sn = 0;

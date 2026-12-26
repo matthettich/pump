@@ -126,6 +126,25 @@ int main(void)
         (void)during; ok(after < 0.003, "the echoes stop", after); ok(later > 0.02, "and come again", later);
         dsp_fx[FX_MIX] = 0;
     }
+    {                                    /* all sound off under a held stutter: silence, and then what plays next, not the emptied line */
+        double off = 0, on;
+        dsp_init(); dsp_fx[FX_VERB] = 0; dsp_punch = 0; dsp_bpm(120);
+        for (n = 0; n < 400; n++) {
+            if (n == 20) dsp_midi(0x90, 60, 110);
+            if (n == 40) dsp_punch = 1u << (PU_STUT + 3);
+            if (n == 200) dsp_midi(0xB0, 120, 0);
+            dsp_render(A, B, 256);
+            for (i = 0; i < 256; i++) { if (n > 208 && n < 218) off = fmax(off, fabs(A[i])); }
+        }
+        dsp_punch = 0;
+        ok(off < 1e-3, "all sound off, a stutter held: silent", off);
+        for (dsp_midi(0xB0, 120, 0), n = 0; n < 60; n++) dsp_render(A, B, 256);
+        dsp_midi(0x90, 60, 110); for (n = 0; n < 20; n++) dsp_render(A, B, 256);
+        dsp_punch = 1u << (PU_STUT + 3); for (n = 0; n < 60; n++) dsp_render(A, B, 256);
+        dsp_midi(0xB0, 120, 0); dsp_midi(0x90, 60, 110); for (on = 0, n = 0; n < 60; n++) { dsp_render(A, B, 256); if (n > 30) for (i = 0; i < 256; i++) on = fmax(on, fabs(A[i])); }
+        ok(on > 0.01, "and a note after it is heard and stuttered", on);
+        dsp_punch = 0; dsp_midi(0xB0, 120, 0); for (n = 0; n < 60; n++) dsp_render(A, B, 256);
+    }
     srand(3);                            /* all at once with engines, sequencer and drums, at wild tempos */
     for (n = 0; n < 6000; n++) {
         if (n % 700 == 0) { static const preset_t *const T[NENG] = {OR_PRESET, MO_PRESET, WO_PRESET, ZI_PRESET, CO_PRESET, AC_PRESET, OL_PRESET, GS_PRESET}; dsp_set(n / 700 % NENG, T[n / 700 % NENG][0].v, 1); dsp_play = n / 700 & 1; }
@@ -133,7 +152,7 @@ int main(void)
         if (n % 900 == 0) { dsp_fx[FX_MIX] = (float)(rand() % 2 * 80); dsp_fx[FX_VERB] = (float)(rand() % 2 * 60); }
         if (rand() % (n / 1000 % 2 ? 6 : 60) == 0) dsp_punch = (uint32_t)rand() & ((1u << PU_N) - 1u);
         dsp_render(A, B, 256);
-        for (i = 0; i < 256; i++) if (!isfinite(A[i]) || fabsf(A[i]) > 0.9f || fabsf(B[i]) > 0.9f) { bad++; if (bad < 5) printf("FAIL block %d: %f\n", n, A[i]); }
+        for (i = 0; i < 256; i++) if (!isfinite(A[i]) || !isfinite(B[i]) || fabsf(A[i]) > 0.9f || fabsf(B[i]) > 0.9f) { bad++; if (bad < 5) printf("FAIL block %d: %f %f\n", n, A[i], B[i]); }
     }
     printf("failures: %d\n", bad);
     return bad != 0;
