@@ -126,7 +126,7 @@ int main(void)
         clear(); dsp_play = 1; dsp_rec = 1; run(2); while (sq.t < 14.1f) run(1); dsp_midi(0x90, 65, 100); run(1); dsp_patn = 1; while (sq.pat != 1 || sq.t < 2.1f) run(1); dsp_midi(0x80, 65, 0); run(2);
         printf("held over the pattern's end: length %.2f\n", dsp_pat[0].s[14].len * 0.25); fail(abs(dsp_pat[0].s[14].len - 16) > 1, "a length over the pattern's end"); dsp_play = dsp_rec = 0; dsp_patn = 0; run(3);
         /* COIL: VOICES turned as a chord waits its turn */
-        { float v[MAXP]; for (i = 0; i < MAXP; i++) v[i] = T[4][0].v[i]; dsp_set(4, v, 1); run(3); for (i = 0; i < 4; i++) dsp_midi(0x90, 40 + 5 * i, 100); run(1); v[CO_VOICES] = 3; dsp_set(4, v, 0); run(4); for (i = 0, d = 0; i < COIL_VOICES; i++) d += cvv[i].active && cvv[i].held; fail(d, "VOICES lets a waiting note go"); }
+        { float v[MAXP]; for (i = 0; i < MAXP; i++) v[i] = i < CO_NP ? T[4][0].v[i] : 0; dsp_set(4, v, 1); run(3); for (i = 0; i < 4; i++) dsp_midi(0x90, 40 + 5 * i, 100); run(1); v[CO_VOICES] = 3; dsp_set(4, v, 0); run(4); for (i = 0, d = 0; i < COIL_VOICES; i++) d += cvv[i].active && cvv[i].held; fail(d, "VOICES lets a waiting note go"); }
         /* held over to a pattern at another rate: still in the steps of its own; moved meanwhile: left alone */
         for (d = 0; d < 2; d++) {
             clear(); dsp_set(0, T[0][0].v, 1); run(3); dsp_pat[1].rate = 1; dsp_play = 1; dsp_rec = 1; run(2); while (sq.t < 14.1f) run(1); dsp_midi(0x90, 65, 100); run(1); dsp_patn = 1; while (sq.pat != 1 || sq.t < 1.05f) run(1);

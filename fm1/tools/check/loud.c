@@ -56,11 +56,11 @@ int main(int c, char **v)
     for (e = 0; e < NENG; e++) {
         double all[64], lo = 0;
         for (p = 0; p < N[e]; p++) {
-            preset_t q = T[e][p];
+            static float qv[MAXP]; preset_t q = {T[e][p].name, qv}; memcpy(qv, T[e][p].v, sizeof(float) * (size_t)NPS[e]);
             int low = e == ENG_WOB || e == ENG_ACID || strstr(q.name, "BASS") || strstr(q.name, "SUB") ? 12 : 0, n[4];
             double one = 0, ch = 0, p1 = -99, p4 = -99, m, need, vol = T[e][p].v[VOL[e]];
             float pk;
-            q.v[VOL[e]] = -30.0f;
+            qv[VOL[e]] = -30.0f;
             for (k = 0; k < 5; k++) { n[0] = AT[k] - low; one += (lufs(e, &q, n, 1, &pk) + 30.0) / 5; p1 = fmax(p1, 20 * log10(pk + 1e-9) + 30.0); }
             for (k = 0; k < 5; k += 2) { for (i = 0; i < 4; i++) n[i] = AT[k] - low + CHORD[i]; ch += (lufs(e, &q, n, 4, &pk) + 30.0) / 3; p4 = fmax(p4, 20 * log10(pk + 1e-9) + 30.0); }
             m = 0.5 * (one + ch);

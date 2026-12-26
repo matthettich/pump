@@ -18,7 +18,7 @@ int main(int c,char**v){
  int only=c>1?atoi(v[1]):-1,quiet=c>2;const int id[4]={3,15,12,19},np[4]={OR_NPRESET,MO_NPRESET,WO_NPRESET,ZI_NPRESET},nparam[4]={OR_NP,MO_NP,WO_NP,ZI_NP};const preset_t*pr[4]={OR_PRESET,MO_PRESET,WO_PRESET,ZI_PRESET};const char*en[4]={"ORBIT","MODAL","WOB","ZIP"};
  dsp_init();int chord[4]={48,55,60,63};
  for(int e=0;e<4;e++){ if(only>=0&&e!=only)continue;double worst=0,sum=0;
-  for(int p=0;p<np[e];p++){float val[MAXP];for(int i=0;i<MAXP;i++)val[i]=pr[e][p].v[i];
+  for(int p=0;p<np[e];p++){float val[MAXP];for(int i=0;i<MAXP;i++)val[i]=i<nparam[e]?pr[e][p].v[i]:0;
    V A,B;int nn=e==2?1:3;
    for(int i=0;i<nparam[e];i++)psyn_stage()[i]=val[i];int h=psyn_new(id[e],44100);
    dsp_panic();float L[256],R[256];for(int k=0;k<4;k++)dsp_render(L,R,256);dsp_set(e,val,1);for(int k=0;k<3;k++)dsp_render(L,R,256);

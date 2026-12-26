@@ -519,7 +519,7 @@ static void load_preset(int e, int p)    /* p: one of the engine's, or USER0 + a
     set.eng = (uint8_t)e;
     set.preset = (uint8_t)p;
     for (i = 0; i < MAXP; i++)
-        set.v[i] = PRE[e][p].v[i];
+        set.v[i] = i < NPS[e] ? PRE[e][p].v[i] : 0.0f;
     dsp_set(e, set.v, 1);
 }
 void app_init(void)
@@ -1223,7 +1223,7 @@ static int sound_of(int n, float *v)     /* the settings pattern n brings, 1; 0:
     const pat_t *p = &dsp_pat[clamp(n, 0, NPAT - 1)];
     int e = p->snd_eng - 1, i;
     if (e < 0 || (e == set.eng && p->snd_pre == set.preset)) return 0;
-    if (p->snd_pre < USER0) { for (i = 0; i < MAXP; i++) v[i] = p->snd_pre < NPRE[e] ? PRE[e][p->snd_pre].v[i] : PRE[e][0].v[i]; return 1; }
+    if (p->snd_pre < USER0) { for (i = 0; i < MAXP; i++) v[i] = i >= NPS[e] ? 0.0f : p->snd_pre < NPRE[e] ? PRE[e][p->snd_pre].v[i] : PRE[e][0].v[i]; return 1; }
     i = p->snd_pre - USER0;
     if (i >= NUSER || user_eng[i] != e + 1 || p->spare != pat_check(p->snd_pre)) return 0;       /* (deleted since, or another's place now) */
     {

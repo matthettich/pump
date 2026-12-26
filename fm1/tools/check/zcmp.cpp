@@ -16,7 +16,7 @@ static void bands(const V&x,double*b){const int N=8192;for(int i=0;i<24;i++)b[i]
   for(int i=2;i<N/2;i++){double f=i*44100.0/N;int k=(int)(2.6*log2(f/30));if(k>=0&&k<24)b[k]+=std::norm(a[i]);}}}
 
 int main(int c,char**v){int NN=48;dsp_init();double S1=0,S2=0;
- for(int p=0;p<ZI_NPRESET;p++){float val[MAXP];for(int i=0;i<MAXP;i++)val[i]=ZI_PRESET[p].v[i];
+ for(int p=0;p<ZI_NPRESET;p++){float val[MAXP];for(int i=0;i<MAXP;i++)val[i]=i<ZI_NP?ZI_PRESET[p].v[i]:0;
   val[ZI_ATTACK]=1;val[ZI_RELEASE]=5;
   for(int i=0;i<ZI_NP;i++)psyn_stage()[i]=val[i];int h=psyn_new(19,44100);float L[256],R[256];dsp_panic();dsp_set(3,val,1);for(int k=0;k<4;k++)dsp_render(L,R,256);
   double b[3][24]={{0}},e[3]={0};

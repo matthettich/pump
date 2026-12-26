@@ -210,6 +210,7 @@ static void vm_off(int note)
         }
 }
 static int sliding;                      /* the voices whose slide moved in this chunk, a bit each */
+static const int NPS[NENG] = {OR_NP, MO_NP, WO_NP, ZI_NP, CO_NP, AC_NP, OL_NP};
 static float P[MAXP];                    /* the settings playing, as the plugin's parameters */
 static int eng, newest;
 /* each engine's VOLUME has a trim of its own (vol_to = ...), so that at 0 dB its middling preset is as loud as another's: tools/check/loud.c */
@@ -1974,7 +1975,7 @@ void dsp_set(int e, const float *v, int fresh)
     int i;
     want_seq++;
     BARRIER();
-    for (i = 0; i < MAXP; i++) want[i] = v[i];
+    for (i = 0; i < MAXP; i++) want[i] = i < NPS[e] ? v[i] : 0.0f;
     want_eng = e;
     want_fresh |= fresh;
     BARRIER();
@@ -2093,7 +2094,7 @@ void dsp_init(void)
     w.rng.s = 0xB0B5u;
     zc.rng.s = 0x9E3779B9u;
     for (i = 1; i < 256; i++) zpow[i] = fm_exp2f((float)(i - 255) * 0.110730936f);     /* a third of a dB a step */
-    for (i = 0; i < MAXP; i++) P[i] = OR_PRESET[0].v[i];
+    for (i = 0; i < MAXP; i++) P[i] = i < OR_NP ? OR_PRESET[0].v[i] : 0.0f;
     eng = ENG_ORBIT;
     apply(1);
 }
