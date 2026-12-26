@@ -754,6 +754,45 @@ static int white(int k)                  /* a key's number among the white ones,
 }
 static uint32_t pkeys;                   /* the keys that hold a punch-in: each lasts as long as its key, whatever FX does meanwhile */
 static const char *const PUNCH[PU_N] = {"LOW-PASS", "HIGH-PASS", "CRUSH", "GATE 1/8", "GATE 1/16", "RING", "STUTTER 1/4", "STUTTER 1/8", "STUTTER 1/16", "STUTTER 1/32", "REVERSE", "TAPE STOP", "HALF SPEED"};
+static uint32_t pkept;                   /* those of them not recorded: HOME has just cleared theirs */
+static uint32_t punched(int step)        /* the punch-ins a step of the pattern has, or any of them (-1) */
+{
+    const uint32_t *w = dsp_lock[clamp(dsp_patn, 0, NPAT - 1)];
+    uint32_t m = 0;
+    int i;
+    for (i = 0; i < NLOCK; i++) if (w[i] >> 22 == LOCK_PUNCH + 1 && (step < 0 || (w[i] >> 16 & 63u) == (uint32_t)step)) m |= w[i] & 65535u;
+    return m;
+}
+static void punch_put(int step, uint32_t m)      /* recorded: m more on that step */
+{
+    uint32_t was = punched(step);
+    if (m & ~was) lock_set(LOCK_PUNCH, step, (float)(was | m));
+}
+static int punch_clear(int step, uint32_t m)     /* these gone from a step, or from all of the pattern's (-1): how many steps had one */
+{
+    uint32_t *w = dsp_lock[clamp(dsp_patn, 0, NPAT - 1)];
+    int i, n = 0;
+    for (i = 0; i < NLOCK; i++) if (w[i] >> 22 == LOCK_PUNCH + 1 && (step < 0 || (w[i] >> 16 & 63u) == (uint32_t)step) && w[i] & m) {
+        n++;
+        w[i] = w[i] & 65535u & ~m ? w[i] & ~m : 0u;
+    }
+    if (n) { dsp_lock_edits++; ui.pdirty = 1; }
+    return n;
+}
+/* REC on while it plays: the keys down go on the steps they are held over, from the nearest beginning of a step to the nearest;
+ * so at the key's own on the step nearest, and on each after it once its middle has gone by with the key still down */
+static void punch_rec(uint32_t m)
+{
+    static uint32_t was;
+    static int at = -1, pat;
+    int near = dsp_view.near, n = cur_pat()->steps, on = dsp_rec && dsp_play && near >= 0 && dsp_view.pat == dsp_patn, i;
+    if (at >= 0 && dsp_rec && dsp_play && dsp_patn == pat && at < n && (!on || at != near) && was & m) {
+        if (!on) punch_put(at, was & m);         /* (the song has gone on) */
+        else for (i = 0; i < n && at != near; i++) { punch_put(at, was & m); at = (at + 1) % n; }
+    }
+    if (on && m & ~was) punch_put(near, m & ~was);
+    at = on ? near : -1; pat = dsp_patn; was = m;
+}
 static int blink(void) { return plat_ms() % 320u < 200u; }
 static uint32_t lock_pages(uint32_t on)  /* SEQ held: EDIT, FX and LFO flash where the step picked has locks of theirs */
 {
@@ -762,7 +801,7 @@ static uint32_t lock_pages(uint32_t on)  /* SEQ held: EDIT, FX and LFO flash whe
     uint32_t m = 0;
     for (i = 0; i < NLOCK; i++) if (w[i] && (int)((w[i] >> 16) & 63u) == st) {
         int j, e = lock_what((int)(w[i] >> 22) - 1, &j);
-        m |= e == LK_LFO ? 1u << B_LFO : e == LK_FX ? 1u << B_FX : e == set.eng ? 1u << B_EDIT : 0u;
+        m |= e == LK_LFO ? 1u << B_LFO : e == LK_FX || e == LK_PUNCH ? 1u << B_FX : e == set.eng ? 1u << B_EDIT : 0u;
     }
     return blink() ? on | m : on & ~m;
 }
@@ -1444,6 +1483,17 @@ static void input(void)
         uint32_t m = 0;
         for (k = 0; k < NKEYS; k++) if (pkeys >> k & 1u) m |= 1u << white((int)k);
         dsp_punch = m;
+        pkept &= m;
+        if (hit >> B_HOME & 1u && ui.fx_t) {         /* FX held: the punch-ins recorded in the pattern gone, or only those whose keys are down (DICE to the left brings them back) */
+            int one = -1;
+            for (k = 0; k < PU_N; k++) if (m >> k & 1u) one = one == -1 ? (int)k : -2;
+            ui.punch = 1; ui.bar = 1;
+            if (punched(-1) & (m ? m : ~0u)) { keep(); punch_clear(-1, m ? m : ~0u); app_say(one >= 0 ? PUNCH[one] : "PUNCH-INS", "CLEARED"); }
+            else app_say(one >= 0 ? PUNCH[one] : "PUNCH-INS", "NONE THERE");
+            pkept = m;
+            hit &= ~(1u << B_HOME);
+        }
+        punch_rec(m & ~pkept);
     }
     if ((ui.lock || ui.dlock) && (hit >> B_OCTDN & 1u || hit >> B_OCTUP & 1u)) { if (hit >> B_OCTDN & 1u) copy_pattern(); else paste_pattern(); }     /* SEQ held */
     else if (bass_keys() && (hit >> B_OCTDN & 1u || hit >> B_OCTUP & 1u)) {
@@ -1526,7 +1576,9 @@ static void input(void)
         app_say(n ? "LOCKS CLEARED" : "NO LOCKS", ""); ui.bar = 1;
     }
     else if (hit >> B_HOME & 1u && ui.lock) {             /* the step without its locks */
-        app_say(lock_clear(clamp(dsp_cur, 0, cur_pat()->steps - 1)) ? "LOCKS CLEARED" : "NO LOCKS", "");
+        int st = clamp(dsp_cur, 0, cur_pat()->steps - 1);
+        if (btn >> B_FX & 1u) app_say("PUNCH-INS", punch_clear(st, ~0u) ? "CLEARED" : "NONE THERE"); else       /* (FX held too: only its punch-ins) */
+        app_say(lock_clear(st) ? "LOCKS CLEARED" : "NO LOCKS", "");
         ui.bar = 1;
     } else if (hit >> B_HOME & 1u && pg.view != V_SOUND) {  /* from another page: back to the sound's own first */
         pg.view = V_SOUND;
@@ -1574,7 +1626,7 @@ static void input(void)
     ui.btn = btn;
     plat_glow(1);
     if (ui.edits != dsp_seq_edits) { ui.edits = dsp_seq_edits; ui.pdirty = 1; if (undo_of == dsp_patn) undo_of = -1; if (dundo_of == dsp_patn) dundo_of = -1; if (pg.view == V_SEQ || pg.view == V_DRUM) ui.bar = 1; }
-    k = btn | (dirty || ui.pdirty ? 1u << B_SAVE : 0u) | (pg.view == V_FX || dsp_view.fx ? 1u << B_FX : 0u) | (pg.view == V_GLO ? 1u << B_GLO : 0u)
+    k = btn | (dirty || ui.pdirty ? 1u << B_SAVE : 0u) | (pg.view == V_FX || dsp_view.fx || dsp_view.punch ? 1u << B_FX : 0u) | (pg.view == V_GLO ? 1u << B_GLO : 0u)
               | (pg.view == V_SEQ || (pg.view == V_DRUM && blink()) ? 1u << B_SEQ : 0u) | (dsp_play && (dsp_view.step & 3) <= 1 ? 1u << B_PLAY : 0u) | (dsp_rec ? 1u << B_REC : 0u) | (pg.view == V_SOUND && set.page == 3 ? 1u << B_ENV : 0u)
               | (pg.view == V_EDIT || (pg.view == V_DRUM && pg.sub >= 4) ? 1u << B_EDIT : 0u) | (set.arp[AR_ON] >= 0.5f || pg.view == V_ARP ? 1u << B_ARP : 0u)
               | (pg.view == V_LFO || (set.lfo[LF_TO] >= 0.5f && set.lfo[LF_DEPTH] != 0.0f && dsp_view.lfo > 0.0f) ? 1u << B_LFO : 0u);
@@ -2050,12 +2102,14 @@ static void view_punch(void)             /* the punch-ins, by the names of their
 {
     int i;
     char t[2] = " ";
+    uint32_t rec = punched(-1);          /* (a red dot: the pattern has it on some step) */
     for (i = 0; i < PU_N; i++) {
         int32_t x = 8 + i / 7 * 118, y = 6 + i % 7 * 19;
-        int on = dsp_punch >> i & 1u;
+        int on = dsp_view.punch >> i & 1u;
         t[0] = "FGABCDE"[i % 7];
         cv_text(x, y, &FONT_XS, t, C_GRAY);
         cv_text(x + 16, y, &FONT_XS, PUNCH[i], on ? C_WHITE : shade(H_SEQ + i % 4, 1.0f, 0.1f));
+        if (rec >> i & 1u) cv_rect(x + 10, y + 6, 4, 4, RGB(255, 60, 60));
         if (on) cv_rect(x + 16, y + 16, text_w(&FONT_XS, PUNCH[i]), 2, C_WHITE);
     }
 }
@@ -2306,6 +2360,9 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "pat")) *got = dsp_patn;
     else if (!strcmp(what, "pdirty")) *got = ui.pdirty;
     else if (!strcmp(what, "note")) *got = cur_step()->n[0];
+    else if (!strcmp(what, "punched")) { int i, n = 0; for (i = 0; i < NLOCK; i++) n += dsp_lock[dsp_patn][i] >> 22 == LOCK_PUNCH + 1; *got = n; }
+    else if (!strcmp(what, "punches")) *got = (int)punched(-1);
+    else if (!strcmp(what, "sounding")) *got = (int)dsp_view.punch;
     else if (!strcmp(what, "punch")) *got = (int)dsp_punch;
     else if (!strcmp(what, "fill")) *got = dsp_fill;
     else if (!strcmp(what, "slide")) *got = cur_step()->slide;

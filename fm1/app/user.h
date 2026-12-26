@@ -19,7 +19,7 @@
  * Sounds: a kit a drum, PUMP, VOLUME, mutes, 16 knobs a drum (DK_), the bass's (bass_set_t), and to read only, TEMPO
  * why: 0 done, 1 no room, 2 not understood, 3 the flash didn't take it, 4 nothing there, 5 another is there */
 #pragma once
-#define RELEASE 37
+#define RELEASE 38
 #define NUOBJ 2
 #define NUSER (UPER * NUOBJ)
 #define USER0 128

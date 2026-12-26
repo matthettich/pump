@@ -2212,5 +2212,6 @@ void dsp_render(float *l, float *r, int n)
         punch_run(l + c, r + c);
         peak = fm_maxf(peak, limit(l + c, r + c));
     }
+    seq_near();
     dsp_view.level = fm_maxf(peak, dsp_view.level * 0.9f);
 }

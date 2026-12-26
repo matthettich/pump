@@ -107,6 +107,31 @@ int main(void)
         ok(k == 3, "the right side again, from what it was", k);
         dsp_punch = 0; for (n = 0; n < 40; n++) for (i = 0; i < 256; i += CH) punch_run(A + i, B + i);
     }
+    {                                    /* recorded: on its steps and no others, as if by hand there; deleted, gone at once; a step that doesn't play has none */
+        int wrong = 0, seen = 0, later = 0, ends = 0; pat_t *p = &dsp_pat[0];
+        dsp_init(); dsp_punch = 0; dsp_bpm(120); dsp_patn = 0; dsp_song.on = 0;
+        for (p->rate = 0; STEPS_A_BEAT[p->rate] != 4.0f; p->rate++) { }
+        for (i = 0; i < 16; i++) p->s[i].play = step_play(10, 0, 1);
+        dsp_lock[0][0] = lock_word(LOCK_PUNCH, 2, 1u << PU_CRUSH); dsp_lock[0][5] = lock_word(LOCK_PUNCH, 3, 1u << PU_CRUSH | 1u << PU_HALF); dsp_lock[0][7] = lock_word(LOCK_PUNCH, 9, 1u << PU_RING);
+        dsp_lock[0][9] = lock_word(LOCK_FX(FX_DRIVE), 1, 50); dsp_lock_edits++;
+        p->s[9].play = step_play(10, 2, 1);      /* 1:2, the first time of two */
+        dsp_play = 1;
+        for (n = 0; n < 1300; n++) {
+            uint32_t want; int k;
+            dsp_render(A, B, 256); k = sq.k;
+            want = k == 2 ? 1u << PU_CRUSH : k == 3 ? 1u << PU_CRUSH | 1u << PU_HALF : 0;
+            if (k == 9 && seq_when(2, sq.pass)) want = 1u << PU_RING;
+            if (n < 1000 && dsp_view.punch != want) wrong++;
+            if (want) seen |= k == 9 ? 2 : 1;
+            if (k == 4 && lk.step != 1) ends++;
+            if (n >= 1000 && k == 2 && !later) { dsp_lock[0][0] = dsp_lock[0][5] = 0; dsp_lock_edits++; dsp_render(A, B, 256); later = dsp_view.punch ? -1 : 1; }
+        }
+        ok(wrong == 0 && seen == 3, "recorded: on their steps alone, and by WHEN", wrong); ok(!ends, "a knob's lock before them goes on", ends); ok(later == 1, "deleted: gone at once", later);
+        dsp_play = 0; dsp_render(A, B, 256); dsp_render(A, B, 256); ok(!dsp_view.punch, "stopped: none", dsp_view.punch);
+        for (i = 0; i < NLOCK; i++) dsp_lock[0][i] = 0;
+        p->s[9].play = step_play(10, 0, 1); dsp_lock_edits++; for (n = 0; n < 60; n++) dsp_render(A, B, 256);
+        { uint32_t w = lock_word(LOCK_PUNCH, 5, (float)((1u << PU_N) - 1)); int j; ok(lock_value(w) == (float)((1u << PU_N) - 1) && lock_what((int)(w >> 22) - 1, &j) == LK_PUNCH && (w >> 16 & 63) == 5, "all of them in one word", w & 65535); }
+    }
     {                                    /* echoes: none while the line is lent, the old ones not back after, new ones from then on */
         double during = 0, after = 0, later = 0;
         dsp_init(); dsp_fx[FX_MIX] = 100; dsp_fx[FX_FEEDBACK] = 60; dsp_fx[FX_VERB] = 0;

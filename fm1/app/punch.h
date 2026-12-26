@@ -175,9 +175,10 @@ static void punch_run(float *L, float *R)        /* a chunk */
 {
     static const float K[2] = {1.75f, 0.55f};
     const float inc = 311.13f / SR;      /* RING's */
-    uint32_t now = dsp_punch, hit = now & ~pu.was;
+    uint32_t now = dsp_punch | pstep.now, hit = now & ~pu.was;
     float beat = bpm * (1.0f / 60.0f) * ((float)CH / SR), to = 1.0f, t;
     int i, k, any = 0;
+    dsp_view.punch = now;
     if (!now && !pu.on) return;
     pu.was = now;
     if (now >> PU_LINE) { if (!fx_lent) pl.last[0] = L[0], pl.last[1] = R[0]; }

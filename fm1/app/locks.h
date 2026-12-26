@@ -19,11 +19,14 @@ static float setv[MAXP];                 /* as set */
 static float fxp[FX_NP] = FX_DEFAULTS, lfop[LF_NP] = {2.0f, 30.0f, 0.0f, 0.0f};     /* the effects' and the LFO's, playing */
 static struct { int step, pat, wet; uint32_t edits; } lk = {-1, 0, 0, 0};       /* wet: a lock of the pattern opens the delay or the reverb */
 
+static const pspec_t PUNCH_SPEC = {"PUNCH-IN", 0.0f, (float)((1 << PU_N) - 1), 0.0f, 0, 1, 0, 0};
+
 const pspec_t *lock_spec(int id)
 {
     int i, e = lock_what(id, &i);
     if (e == LK_LFO) return i == LF_TO ? 0 : &LF_SPEC[i];
     if (e == LK_FX) return &FX_SPEC[i];
+    if (e == LK_PUNCH) return &PUNCH_SPEC;
     return e >= 0 && i < NPS[e] ? &SPECS[e][i] : 0;
 }
 uint32_t lock_word(int id, int step, float v)
@@ -42,8 +45,15 @@ float lock_value(uint32_t w)
 static int locks_on(int pat, int step)
 {
     int i, n = 0;
-    for (i = 0; i < NLOCK; i++) { uint32_t w = dsp_lock[pat][i]; n += w >> 22 && (int)(w >> 16 & 63u) == step; }
+    for (i = 0; i < NLOCK; i++) { uint32_t w = dsp_lock[pat][i]; n += w >> 22 && w >> 22 != LOCK_PUNCH + 1 && (int)(w >> 16 & 63u) == step; }       /* (punch-ins alone don't end the locks before them) */
     return n;
+}
+static __attribute__((noinline)) void punch_step(void)             /* what the step playing has of them */
+{
+    uint32_t m = 0;
+    int i;
+    if (sq.on && sq.k >= 0 && pstep.goes) for (i = 0; i < NLOCK; i++) { uint32_t w = dsp_lock[sq.pat][i]; if (w >> 22 == LOCK_PUNCH + 1 && (int)(w >> 16 & 63u) == sq.k) m |= w & ((1u << PU_N) - 1u); }
+    pstep.now = m;
 }
 static void lfo_over(void);
 static void fx_limit(int fresh);
@@ -55,6 +65,7 @@ static void locks_run(int always)
     for (i = 0; i < MAXP; i++) b[i] = setv[i];
     for (i = 0; i < FX_NP; i++) fxp[i] = dsp_fx[i];
     for (i = 0; i < LF_NP; i++) lfop[i] = dsp_lfo[i];
+    if (lk.edits != dsp_lock_edits) punch_step();        /* (recorded or deleted under way) */
     lk.edits = dsp_lock_edits;
     if (lk.step >= 0)
         for (i = 0; i < NLOCK; i++) {

@@ -1,0 +1,113 @@
+# punch-ins recorded: REC on while it plays. A step is 125 ms, so 16 are 2 s
+wait 900
+tap PLAY
+wait 200
+# without REC: nothing
+press FX
+wait 30
+key 0 down
+wait 300
+expect punched 0
+key 0 up
+wait 60
+tap REC
+wait 60
+expect rec 1
+# four steps' worth: three to five steps have it
+key 4 down
+wait 500
+key 4 up
+wait 60
+expect punches 4
+shot prec1.png
+expect dirty 0
+expect pdirty 1
+# a tap is one step more, another effect
+key 6 down
+wait 20
+key 6 up
+wait 60
+expect punches 12
+release FX
+tap REC
+wait 60
+expect rec 0
+expect view 0
+# it plays them by itself, some time in the next round, and FX's light with them
+wait 3000
+expect punches 12
+expect punch 0
+# only one kind deleted: its key held, then HOME; and that press isn't recorded, nor is the sound's page left or its preset reloaded
+tap REC
+wait 60
+press FX
+wait 30
+key 6 down
+wait 20
+tap HOME
+wait 600
+expect punches 4
+key 6 up
+release FX
+wait 60
+expect view 0
+expect punches 4
+tap REC
+wait 60
+# all of them: FX held, HOME
+press FX
+wait 60
+tap HOME
+wait 60
+expect punches 0
+expect punched 0
+expect locks 0
+release FX
+wait 60
+expect view 0
+# DICE to the left brings them back
+tap SEQ
+wait 60
+tap SEL
+tap SEL
+tap SEL
+tap SEL
+wait 60
+expect sub 4
+turn K4 -1
+wait 60
+expect punches 4
+# stopped: nothing sounds, and REC held empties the pattern of them too
+tap PLAY
+wait 60
+expect sounding 0
+press REC
+wait 1200
+release REC
+wait 60
+expect punched 0
+# one step's: a step with a lock of a knob and one of these
+tap SEQ
+tap SEQ
+wait 60
+expect view 0
+press SEQ
+wait 400
+key 0 down
+wait 60
+key 0 up
+expect cur 0
+turn K1 10
+wait 60
+expect locks 1
+press FX
+wait 60
+tap HOME
+wait 60
+expect locks 1
+release FX
+tap HOME
+wait 60
+expect locks 0
+release SEQ
+wait 60
