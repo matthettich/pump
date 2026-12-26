@@ -139,7 +139,7 @@ KICK, SNARE, HAT and PERC, synthesised, beside whatever the synth plays and dry 
 - The first four black keys choose a drum and play it, the next four mute it. With REC on and PLAY running they are recorded over the pattern; with it stopped each fills a step and moves on. REC held empties the drums alone.
 - SEL: the drum's TUNE, DECAY, TONE, LEVEL; STEP, HITS, CHANCE, SHIFT; KIT (DEEP; SHARP, clicks but for its kick; SPLINTER; STATIC), PUMP (how far the kick pushes the synth down), VOLUME, LENGTH; DICE (right: a new beat, left: undone), EUCLID, MUTE.
 - They step with the pattern's RATE and SWING but have a LENGTH of their own and go round by themselves: 12 steps of drums under 16 of notes shift against each other. A change of pattern starts them again.
-- Copy and paste, songs and SAVE bring them along. The kit and its knobs are one for all patterns. MIDI: channel 10, by General MIDI's notes.
+- Copy and paste, songs and SAVE bring them along. The kit and its knobs are one for all patterns. MIDI: channel 10, by General MIDI's notes, whatever MIDI CH says (unless it is 10 itself); with REC on and PLAY running those are recorded too.
 - With a new beat on DEEP, longest block at 245 MHz: SHIMMER CLUSTER 90 % (4 notes), BELL SPRING 94 (4), BOWED STRING 83 (6), SOFT ZIPPER PAD 81 (6); with the delay and reverb too, SHIMMER CLUSTER 98 (3), SOFT ZIPPER PAD 93 (6).
 
 ## Source
