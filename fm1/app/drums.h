@@ -53,7 +53,7 @@ static float duck_to, duck_now;          /* PUMP: how far the synth is pushed do
 static float dr_fade(float s) { return fm_exp2f(-9.96578428f / (fm_maxf(s, 0.002f) * SR)); }        /* a sample's share of s to -60 dB */
 static void drum_hit(int n, float vel, int accent)
 {
-    const drum_t *d = &KIT[dsp_kit.kit & 3][n];
+    const drum_t *d = &KIT[drum_kit(dsp_kit.kit, n)][n];
     float len, bend, odd, f, kn[DK_NP];
     int burst = d->burst, i;
     for (i = 0; i < DK_NP; i++) kn[i] = 0.01f * (float)dsp_kit.knob[n][i];

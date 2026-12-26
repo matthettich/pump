@@ -70,15 +70,20 @@ turn K1 -1
 wait 60
 expect drums 2
 # length: longer goes on as before
-tap SEL
-wait 40
-tap SEL
-wait 40
-tap SEL
-wait 40
 turn K4 16
 wait 60
 expect drums 4
+# a kit for one drum: the snare's becomes STATIC, the others keep SPLINTER
+tap SEL
+wait 40
+tap SEL
+wait 40
+tap SEL
+wait 40
+turn K4 1
+wait 60
+expect kit 6
+shot drums3.png
 tap OCT+
 wait 60
 expect dcur 20
@@ -113,7 +118,7 @@ expect pdirty 0
 reboot
 wait 900
 expect drums 5
-expect kit 2
+expect kit 6
 # copy and paste bring them along, and SEQ again is back to the sound
 expect view 7
 tap SEQ

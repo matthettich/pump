@@ -61,11 +61,11 @@ static const pspec_t SQ_SPEC[SQ_NP] = {{"STEP", 1.0f, NSTEP, 1.0f, 0, 1, 0, 0}, 
     {"POS", 1.0f, NSONG, 1.0f, 0, 1, 0, 0}, {"PATTERN", 0.0f, NPAT, 1.0f, 0, 1, 0, 0}, {"TIMES", 1.0f, 16.0f, 1.0f, 0, 1, 0, 0}, {"PLAY", 0.0f, 1.0f, 1.0f, 0, 1, 0, SQ_PLAY},
     {"SOUND", 0.0f, 1.0f, 1.0f, 0, 1, 0, 0}, {"ACID", -1.0f, 1.0f, 1.0f, 0, 1, 0, 0}, {"EUCLID", 0.0f, NSTEP, 1.0f, 0, 1, 0, 0}, {"ROOT", 24.0f, 60.0f, 1.0f, 0, 1, 0, 0}};
 /* the drums' */
-enum { DG_TUNE, DG_DECAY, DG_TONE, DG_LEVEL, DG_STEP, DG_HITS, DG_CHANCE, DG_SHIFT, DG_KIT, DG_PUMP, DG_VOLUME, DG_LENGTH, DG_DICE, DG_EUCLID, DG_MUTE, DG_NP };
+enum { DG_TUNE, DG_DECAY, DG_TONE, DG_LEVEL, DG_STEP, DG_HITS, DG_CHANCE, DG_SHIFT, DG_KIT, DG_PUMP, DG_VOLUME, DG_SOUND, DG_DICE, DG_EUCLID, DG_MUTE, DG_LENGTH, DG_NP };
 static const pspec_t DG_SPEC[DG_NP] = {{"TUNE", -100.0f, 100.0f, 1.0f, 0, 1, 1, 0}, {"DECAY", -100.0f, 100.0f, 1.0f, 0, 1, 1, 0}, {"TONE", -100.0f, 100.0f, 1.0f, 0, 1, 1, 0}, {"LEVEL", -100.0f, 100.0f, 1.0f, 0, 1, 1, 0},
     {"STEP", 1.0f, NSTEP, 1.0f, 0, 1, 0, 0}, {"HITS", 1.0f, 8.0f, 1.0f, 0, 1, 0, 0}, {"CHANCE", 1.0f, 8.0f, 1.0f, 0, 1, 0, 0}, {"SHIFT", -1.0f, 1.0f, 1.0f, 0, 1, 0, 0},
-    {"KIT", 0.0f, NKIT - 1, 1.0f, 0, 1, 0, KIT_NAME}, {"PUMP", 0.0f, 100.0f, 1.0f, 0, 1, 1, 0}, {"VOLUME", 0.0f, 100.0f, 1.0f, 0, 1, 1, 0}, {"LENGTH", 1.0f, NSTEP, 1.0f, 0, 1, 0, 0},
-    {"DICE", -1.0f, 1.0f, 1.0f, 0, 1, 0, 0}, {"EUCLID", 0.0f, NSTEP, 1.0f, 0, 1, 0, 0}, {"MUTE", 0.0f, 1.0f, 1.0f, 0, 1, 0, OFF_ON}};
+    {"KIT", 0.0f, NKIT - 1, 1.0f, 0, 1, 0, KIT_NAME}, {"PUMP", 0.0f, 100.0f, 1.0f, 0, 1, 1, 0}, {"VOLUME", 0.0f, 100.0f, 1.0f, 0, 1, 1, 0}, {"SOUND", 0.0f, NKIT - 1, 1.0f, 0, 1, 0, KIT_NAME},
+    {"DICE", -1.0f, 1.0f, 1.0f, 0, 1, 0, 0}, {"EUCLID", 0.0f, NSTEP, 1.0f, 0, 1, 0, 0}, {"MUTE", 0.0f, 1.0f, 1.0f, 0, 1, 0, OFF_ON}, {"LENGTH", 1.0f, NSTEP, 1.0f, 0, 1, 0, 0}};
 static const char *const LANE_NAME[NLANE] = {"KICK", "SNARE", "HAT", "PERC"};
 static const pspec_t SPEED_SPEC = {"SPEED", 0.0f, 1.0f, 1.0f, 0, 1, 0, OFF_ON};       /* (as wide as the page has room for) */
 static const pspec_t CLOCK_SPEC = {"CLK OUT", 0.0f, 1.0f, 1.0f, 0, 1, 0, OFF_ON};
@@ -159,7 +159,7 @@ static void drum_read(void)
     for (i = 0; i < 4; i++) dgv[i] = dsp_kit.knob[lane][i];
     for (i = 0; i < d->len; i++) n += (d->s[lane][i] & 3) != 0;
     dgv[DG_STEP] = (float)(dcur + 1); dgv[DG_HITS] = (float)DS_HITS(s); dgv[DG_CHANCE] = (float)DS_CHANCE(s); dgv[DG_SHIFT] = dgv[DG_DICE] = 0.0f;
-    dgv[DG_KIT] = dsp_kit.kit; dgv[DG_PUMP] = dsp_kit.pump; dgv[DG_VOLUME] = dsp_kit.level; dgv[DG_LENGTH] = d->len; dgv[DG_EUCLID] = (float)n; dgv[DG_MUTE] = (float)(dsp_kit.mute >> lane & 1);
+    dgv[DG_KIT] = dgv[DG_SOUND] = (float)drum_kit(dsp_kit.kit, lane); dgv[DG_PUMP] = dsp_kit.pump; dgv[DG_VOLUME] = dsp_kit.level; dgv[DG_LENGTH] = d->len; dgv[DG_EUCLID] = (float)n; dgv[DG_MUTE] = (float)(dsp_kit.mute >> lane & 1);
 }
 static const pspec_t *knob_of(int k, float **v)     /* what K1..K4 turns: its spec and its value, or none */
 {
@@ -233,7 +233,7 @@ static void drums_load(void)
 {
     int i, k, n = plat_store_load(OBJ_DRUM, &pats, sizeof(drums_t)), ok = n == (int)sizeof(drums_t) && pats.d.magic == DRUM_MAGIC;
     if (ok) dsp_kit = pats.d.k;
-    if (!ok || dsp_kit.kit >= NKIT || dsp_kit.pump > 100 || dsp_kit.level > 100) {
+    if (!ok || dsp_kit.pump > 100 || dsp_kit.level > 100) {
         dsp_kit.kit = 0; dsp_kit.pump = 40; dsp_kit.level = 75; dsp_kit.mute = 0;
         for (i = 0; i < NLANE; i++) for (k = 0; k < DK_NP; k++) dsp_kit.knob[i][k] = 0;
     }
@@ -708,7 +708,9 @@ static void turn_drum(int i, int32_t e)
             if (e > 0) { for (k = p->len - 1; k > 0; k--) b[k] = b[k - 1]; b[0] = t; }
             else { for (k = 0; k < p->len - 1; k++) b[k] = b[k + 1]; b[p->len - 1] = t; }
         }
-    } else if (i == DG_KIT) { dsp_kit.kit = (uint8_t)n; app_say("KIT", KIT_NAME[n]); if (!dsp_play) dsp_drum_key(lane, 100); }
+    } else if (i == DG_KIT || i == DG_SOUND) {       /* all four drums, or the chosen one */
+        dsp_kit.kit = i == DG_KIT ? (uint8_t)n : drum_kit_set(dsp_kit.kit, lane, n);
+        app_say(i == DG_KIT ? "KIT" : LANE_NAME[lane], KIT_NAME[n]); if (!dsp_play) dsp_drum_key(lane, 100); }
     else if (i == DG_PUMP) dsp_kit.pump = (uint8_t)n;
     else if (i == DG_VOLUME) dsp_kit.level = (uint8_t)n;
     else if (i == DG_LENGTH) {           /* longer: an empty step past the first bar is as the one a bar before */
@@ -744,7 +746,7 @@ static int drum_key(int k, uint32_t vel) /* a key on the drums' page: white ones
         if (dsp_rec && !dsp_play) {      /* stopped: a step at a time */
             p->s[n][dcur] = vel > 108u ? DS_ACCENT : vel < 64u ? DS_SOFT : DS_HIT;
             dcur = (dcur + 1) % p->len; ui.pdirty = 1;
-        } else app_say(LANE_NAME[n], KIT_NAME[dsp_kit.kit]);
+        } else app_say(LANE_NAME[n], KIT_NAME[drum_kit(dsp_kit.kit, n)]);
         return 1;
     }
     if (n < 2 * NLANE) {
@@ -1307,9 +1309,10 @@ static void input(void)
 void app_input_only(void) { input(); }
 
 /* ---- drawing: colours add on the black, so the paths glow where they cross */
-static const uint8_t HUE[NENG + 1 + COIL_VOICES][3] = {{0xBE, 0x8C, 0xFF}, {0xFF, 0xC1, 0x5E}, {0xA3, 0x6B, 0xFF}, {0xF2, 0xFF, 0x3D}, {0x4D, 0xE8, 0xD0}, {0x7C, 0xFF, 0x5A}, {0x4A, 0x9C, 0xFF},
-    {0xFF, 0x3D, 0xA8}, {0x4D, 0xE8, 0xD0}, {0xFF, 0x8A, 0x4A}, {0x9B, 0x8C, 0xFF}, {0xE8, 0xF0, 0x5A}};
-enum { H_LOOP = NENG, H_SPRING };        /* past the engines' own: ZIP's loop, COIL's four springs */
+static const uint8_t HUE[NENG + 1 + COIL_VOICES + 4][3] = {{0xBE, 0x8C, 0xFF}, {0xFF, 0xC1, 0x5E}, {0xA3, 0x6B, 0xFF}, {0xF2, 0xFF, 0x3D}, {0x4D, 0xE8, 0xD0}, {0x7C, 0xFF, 0x5A}, {0x4A, 0x9C, 0xFF},
+    {0xFF, 0x3D, 0xA8}, {0x4D, 0xE8, 0xD0}, {0xFF, 0x8A, 0x4A}, {0x9B, 0x8C, 0xFF}, {0xE8, 0xF0, 0x5A},
+    {0x2C, 0xD2, 0xC0}, {0xFF, 0x5C, 0xA6}, {0xA8, 0x7A, 0xFF}, {0xE2, 0xAC, 0x2E}};
+enum { H_LOOP = NENG, H_SPRING, H_SEQ = H_SPRING + COIL_VOICES };         /* past the engines' own: ZIP's loop, COIL's four springs, the sequencer's teal, pink, purple and mustard */
 static uint16_t shade(int e, float a, float white)
 {
     float r = (float)HUE[e][0], g = (float)HUE[e][1], b = (float)HUE[e][2];
@@ -1598,7 +1601,7 @@ static void view_seq(uint32_t now)
         int32_t x = 8 + i * 14;
         int n = bar * 16 + i;
         if (n >= p->steps) break;
-        cv_rect(x, 20, 13, 102, n == here ? shade(set.eng, 0.28f, 0.0f) : (i & 3) == 0 ? RGB(26, 26, 30) : RGB(15, 15, 18));
+        cv_rect(x, 20, 13, 102, n == here ? shade(H_SEQ + (i >> 2), 0.36f, 0.0f) : shade(H_SEQ + (i >> 2), (i & 3) == 0 ? 0.17f : 0.08f, 0.0f));      /* a colour a beat */
         if (locked_step(n)) cv_rect(x + 4, 116, 5, 4, C_WHITE);          /* it has locks */
         if (n == at) { cv_rect(x, 20, 13, 1, C_WHITE); cv_rect(x, 121, 13, 1, C_WHITE); cv_rect(x, 20, 1, 102, C_WHITE); cv_rect(x + 12, 20, 1, 102, C_WHITE); }
     }
@@ -1611,14 +1614,15 @@ static void view_seq(uint32_t now)
         if (step_when(s->play)) { cv_rect(x + 3, 22, 2, 2, C_WHITE); cv_rect(x + 8, 22, 2, 2, C_WHITE); }     /* (only some times round) */
         for (k = 0; k < 4 && s->n[k]; k++) {
             int32_t y = 109 - (int32_t)(s->n[k] - lo) * 84 / (hi - lo), w = s->len ? 2 + (int32_t)(s->len < 4 ? s->len * 10 / 4 : (s->len * 14 + 2) / 4 - 2) : 4;
-            uint16_t c = shade(set.eng, s->len ? (0.35f + 0.65f * (float)s->vel / 127.0f) * (0.4f + 0.06f * (float)step_chance(s->play)) : 0.18f, n == here ? 0.7f : 0.0f);
+            int pc = s->n[k] % 12;       /* a note's colour: neighbours differ, every octave the same */
+            uint16_t c = shade(H_SEQ + (pc & 3), s->len ? (0.35f + 0.65f * (float)s->vel / 127.0f) * (0.4f + 0.06f * (float)step_chance(s->play)) : 0.18f, n == here ? 0.7f : 0.18f * (float)(pc >> 2));
             if (x + 1 + w > 232) w = 231 - x;
             for (h = 0; h < hits && hits > 1; h++) cv_rect(x + 1 + h * 11 / hits, y, 1, 5, c);
             if (hits == 1) cv_rect(x + 1, y, w, 5, c);
             if (s->slide) { cv_rect(x - 2, y + 4, 2, 1, C_WHITE); cv_rect(x, y + 3, 2, 1, C_WHITE); cv_rect(x + 2, y + 2, 2, 1, C_WHITE); }
         }
     }
-    for (i = 0; i < bars && bars > 1; i++) cv_rect(120 - bars * 8 + i * 16, 130, 13, 5, i == bar ? shade(set.eng, 1.0f, 0.1f) : i == here / 16 && here >= 0 ? C_GRAY : C_DIM);
+    for (i = 0; i < bars && bars > 1; i++) cv_rect(120 - bars * 8 + i * 16, 130, 13, 5, i == bar ? shade(H_SEQ + (i & 3), 1.0f, 0.1f) : i == here / 16 && here >= 0 ? C_GRAY : C_DIM);
 }
 static void view_drums(void)             /* the four drums' bar: a block a hit, as high as it is hard, cut in as many as it strikes, dim by its chance */
 {
@@ -1630,29 +1634,29 @@ static void view_drums(void)             /* the four drums' bar: a block a hit, 
     num(t, dsp_patn + 1);
     cv_text(4, 1, &FONT_XS, t, C_GRAY);
     t[0] = 0;
-    cat(t, dsp_rec ? dsp_play ? "REC" : "STEP REC" : KIT_NAME[dsp_kit.kit]);
+    cat(t, dsp_rec ? dsp_play ? "REC" : "STEP REC" : KIT_NAME[drum_kit(dsp_kit.kit, lane)]);
     cv_text(236 - text_w(&FONT_XS, t), 1, &FONT_XS, t, dsp_rec ? RGB(255, 60, 60) : C_WHITE);
     for (n = 0; n < NLANE; n++) {
         int32_t y = 19 + n * 28;
         int off = dsp_kit.mute >> n & 1;
         if (was[n] != dsp_view.dhit[n]) { was[n] = dsp_view.dhit[n]; lit[n] = 1.0f; } else lit[n] *= 0.8f;
-        cv_rect(0, y, 4, 25, n == lane ? C_WHITE : shade(H_SPRING + n, 0.25f + 0.75f * lit[n], 0.0f));
+        cv_rect(0, y, 4, 25, n == lane ? C_WHITE : shade(H_SEQ + n, 0.25f + 0.75f * lit[n], 0.0f));
         for (i = 0; i < 16; i++) {
             int k = bar * 16 + i, hard, hits;
             int32_t x = 8 + i * 14 + (i >> 2);
             uint32_t s;
             if (k >= p->len) break;
             s = p->s[n][k]; hard = (int)(s & 3u); hits = (int)DS_HITS(s);
-            cv_rect(x, y, 13, 25, k == here ? RGB(52, 52, 60) : (i & 3) == 0 ? RGB(26, 26, 30) : RGB(15, 15, 18));
+            cv_rect(x, y, 13, 25, shade(H_SEQ + n, k == here ? 0.34f : (i & 3) == 0 ? 0.17f : 0.08f, 0.0f));
             if (hard) {
                 int32_t w = (12 - hits) / hits, hh = 7 * hard + 2;
-                uint16_t c = off ? RGB(60, 60, 66) : shade(H_SPRING + n, (0.35f + 0.65f * (float)DS_CHANCE(s) / 8.0f) * (n == lane ? 1.0f : 0.7f), k == here ? 0.6f : 0.0f);
+                uint16_t c = off ? RGB(60, 60, 66) : shade(H_SEQ + n, (0.35f + 0.65f * (float)DS_CHANCE(s) / 8.0f) * (n == lane ? 1.0f : 0.7f), k == here ? 0.6f : 0.0f);
                 for (h = 0; h < hits; h++) cv_rect(x + 1 + h * 12 / hits, y + 24 - hh, w > 1 ? w : 1, hh, c);
             }
             if (n == lane && k == dcur) { cv_rect(x, y, 13, 1, C_WHITE); cv_rect(x, y + 24, 13, 1, C_WHITE); cv_rect(x, y, 1, 25, C_WHITE); cv_rect(x + 12, y, 1, 25, C_WHITE); }
         }
     }
-    for (i = 0; i < bars && bars > 1; i++) cv_rect(120 - bars * 8 + i * 16, 134, 13, 5, i == bar ? C_WHITE : here >= 0 && i == here / 16 ? C_GRAY : C_DIM);
+    for (i = 0; i < bars && bars > 1; i++) cv_rect(120 - bars * 8 + i * 16, 134, 13, 5, i == bar ? shade(H_SEQ + (i & 3), 1.0f, 0.1f) : here >= 0 && i == here / 16 ? C_GRAY : C_DIM);
 }
 static void view_song(void)              /* the song's entries, eight a row: the pattern, and how often under it; the one the knobs are at framed, the one playing lit */
 {
@@ -1663,7 +1667,7 @@ static void view_song(void)              /* the song's entries, eight a row: the
         int32_t x = 8 + (i & 7) * 28, y = 20 + (i >> 3) * 30;
         char t[8] = "", m[8] = "x";
         int on = i < dsp_song.n, here = dsp_view.song == i && dsp_play;
-        cv_rect(x, y, 26, 28, here ? shade(set.eng, 0.45f, 0.0f) : RGB(20, 20, 24));
+        cv_rect(x, y, 26, 28, on ? shade(H_SEQ + (dsp_song.e[i].pat & 3), here ? 0.6f : 0.26f, 0.0f) : RGB(20, 20, 24));        /* a pattern has its colour */
         if (on) { num(t, dsp_song.e[i].pat + 1); num(m, dsp_song.e[i].times); } else cat(t, "+");
         cv_text(x + 3, y + 1, &FONT_XS, t, on ? C_WHITE : C_GRAY);
         if (on && dsp_song.e[i].times > 1) cv_text(x + 24 - text_w(&FONT_XS, m), y + 13, &FONT_XS, m, C_GRAY);
@@ -1796,6 +1800,7 @@ static void knob_text(int k, char *t)    /* what K1..K4 stands at */
     else if (pg.view == V_SEQ) seq_text(pg.sub * 4 + k, *v, t);
     else if (pg.view == V_DRUM && pg.sub * 4 + k == DG_SHIFT) cat(t, "< >");
     else if (pg.view == V_DRUM && pg.sub * 4 + k == DG_DICE) cat(t, "< UNDO");
+    else if (pg.view == V_DRUM && pg.sub * 4 + k == DG_KIT && dsp_kit.kit >= NKIT) cat(t, "MIXED");
     else if (pg.view == V_DRUM && pg.sub * 4 + k == DG_CHANCE) { num(t, ((int)*v * 25 + 1) / 2); cat(t, "%"); }
     else if (set.eng == ENG_WOB && knob(k) == WO_WOB_RATE && set.v[WO_WOB_SYNC] >= 0.5f && !own) cat(t, WO_SPEC[WO_WOB_DIV].ch[(int)set.v[WO_WOB_DIV]]);
     else value_text(s, *v, t);
@@ -1846,6 +1851,7 @@ static void draw_bars(uint32_t now)
         int32_t cx = 4 + k * 59, w;
         if (!s) continue;
         n = spec_norm(s, *v);
+        if (pg.view == V_SEQ || pg.view == V_DRUM) hue = shade(H_SEQ + k, 1.0f, 0.1f);
         if (pg.view == V_LFO && k == LF_TO) n = 0.0f;
         knob_text(k, t);
         fit(t);

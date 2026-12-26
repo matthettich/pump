@@ -46,6 +46,15 @@ enum { DS_NONE, DS_SOFT, DS_HIT, DS_ACCENT };
 extern const char *const KIT_NAME[NKIT];
 typedef struct { uint8_t len, spare[3], s[NLANE][NSTEP]; } drum_pat_t;
 typedef struct { uint8_t kit, pump, level, mute; int8_t knob[NLANE][DK_NP]; } drum_set_t;
+/* kit: the kick's in the low two bits, then for each other lane how its own differs from that (XOR), so 0 .. 3 is one kit for all, as it was saved before r26 */
+static inline int drum_kit(uint8_t kit, int n) { return (kit ^ (n ? kit >> 2 * n : 0)) & 3; }
+static inline uint8_t drum_kit_set(uint8_t kit, int n, int to)
+{
+    int i, k[NLANE], b;
+    for (i = 0; i < NLANE; i++) k[i] = i == n ? to : drum_kit(kit, i);
+    for (b = k[0], i = 1; i < NLANE; i++) b |= (k[i] ^ k[0]) << 2 * i;
+    return (uint8_t)b;
+}
 extern drum_pat_t dsp_drum[NPAT];
 extern drum_set_t dsp_kit;
 void dsp_drum_key(int lane, int vel);    /* main loop */

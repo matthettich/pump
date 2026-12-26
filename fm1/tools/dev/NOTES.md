@@ -13,11 +13,12 @@ For whoever picks this up. The scripts here are those used so far; their paths (
 
 ## Next
 
-1. **GLOSS** (pump GLOSS, hyperpop), engine 7, as r25. Chosen over VECTOR, whose wave bank is too big. What was worked out:
+0. **Drums first (r27, asked for on 25 Dec 2026):** locks for the drums (their four knobs a step; hold SEQ on the drums' page, as the synth's), fills and WHEN for them (their step byte is full: 3 spare bytes a pattern, and `drums_t` must fit `PLAT_STORE_MAX`; old saves must still load), and beats and kits to and from Thunder Plus through the presets page. Then GLOSS, one release later than it says below.
+1. **GLOSS** (pump GLOSS, hyperpop), engine 7, as r27. Chosen over VECTOR, whose wave bank is too big. What was worked out:
    - Settings and presets: all 32 of `GlossParams.hpp`'s, by the same names (Thunder Plus has it as `pgloss`); locks from 424 on, `LOCK_IDS` 480. How OPL was wired in (commit "FM-1 r22") is the pattern: `dsp.h`, `play.h`, `dsp.c`, `app.c`, `gen_presets.cpp`, `presets/index.html`, `site/index.html`, `help/index.html`, the tables in `tools/check/*.c`, `own_glide`.
    - **Flash first:** 555 of 572 KB. `preset_t` keeps MAXP (56) floats for every engine: tables as wide as each engine's settings save some 11 KB (`dsp_set` copies MAXP: copy `NPS[e]` and zero the rest).
    - Voices at twice the rate, as the plugin, down through ACID's half-band (`AHB`); 6 voices over both cores. SUPER: PolyBLEP saws (`ac_saw`) for the plugin's tables.
    - PLUCK's strings and DIGI's tables in the pool that ZIP and COIL use (`zcmem`, `chf`, `csec`: one engine plays at a time). PLUCK at the plain rate from some 30 Hz up. DIGI: 16 waves of 512 samples at 5 band limits, made with `zip_fft` some 8 a block after the engine is chosen (all of them take some 11 ms, too long for one block).
    - K1 to K4 on MAIN: the machine's four, under its own names (`kMachineControls`): the names on the screen depend on MACHINE.
    - Then `loud.c`, a comparison with the plugin as `ocmp.cpp`, `shed.c`, `emu_drums.sh`.
-2. Perhaps: clearing a single lock; drum locks; more notes for COIL and MODAL with the effects on (`fx_limit`), now that there is room; drums to and from Thunder Plus; fills and WHEN for the drums (their step byte is full).
+2. Perhaps: clearing a single lock; more notes for COIL and MODAL with the effects on (`fx_limit`), now that there is room; M-VAVE's SMK-37 (the same chip, another panel: 16 RGB pads, 8 encoders, 4 faders; needs its board code, and one to test on).

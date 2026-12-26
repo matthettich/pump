@@ -264,10 +264,16 @@ int main(void)
         dsp_drum_key(DR_SNARE, 127); run(3); for (i = 0, j = 0; i < 12; i++) j += dsp_drum[0].s[1][i] != 0; fail(j, "not recorded unless REC is on");
         dsp_rec = 1; dsp_drum_key(DR_SNARE, 127); j = (int)dsp_view.dhit[1]; run(40); dsp_rec = 0; for (i = 0, m = 0; i < 12; i++) m += (dsp_drum[0].s[1][i] & 3) == DS_ACCENT; fail(m != 1 || (int)dsp_view.dhit[1] - j != 1, "recorded once, struck once");
         dsp_play = 0; run(900); q = run(50); fail(q > 1e-4, "silent after"); (void)h0;
+        {   /* a kit for each drum: setting one leaves the others, and one kit for all is saved as it always was */
+            int was[NLANE], c; uint8_t b = 0;
+            for (k = 0; k < NKIT; k++) for (i = 0; i < NLANE; i++) fail(drum_kit((uint8_t)k, i) != k, "one kit for all");
+            for (k = 0; k < 1000; k++) { for (i = 0; i < NLANE; i++) was[i] = drum_kit(b, i); m = rand() % NLANE; c = rand() % NKIT; b = drum_kit_set(b, m, c); for (i = 0; i < NLANE; i++) if (drum_kit(b, i) != (i == m ? c : was[i])) { fail(1, "a kit for one drum"); break; } }
+            for (i = 0; i < NLANE; i++) b = drum_kit_set(b, i, 3); fail(b != 3, "all the same again");
+        }
         for (k = 0; k < 900; k++) {          /* anything, in every engine */
             if (k % 60 == 0) dsp_set(k / 60 % NENG, T[k / 60 % NENG][k % 11].v, 1);
             if (k % 30 == 0) { dsp_play = rand() % 4 != 0; dsp_patn = rand() % NPAT; for (i = 0; i < NLANE; i++) for (j = 0; j < NSTEP; j++) dsp_drum[dsp_patn].s[i][j] = (uint8_t)(rand() % 2 ? rand() : 0); dsp_drum[dsp_patn].len = (uint8_t)(1 + rand() % 64); }
-            dsp_kit.kit = (uint8_t)(rand() % NKIT); dsp_kit.pump = (uint8_t)(rand() % 101); dsp_kit.level = 100; for (i = 0; i < NLANE; i++) for (j = 0; j < DK_NP; j++) dsp_kit.knob[i][j] = (int8_t)(rand() % 201 - 100);
+            dsp_kit.kit = (uint8_t)rand(); dsp_kit.pump = (uint8_t)(rand() % 101); dsp_kit.level = 100; for (i = 0; i < NLANE; i++) for (j = 0; j < DK_NP; j++) dsp_kit.knob[i][j] = (int8_t)(rand() % 201 - 100);
             dsp_drum_key(rand() % 4, 1 + rand() % 127); dsp_midi(0x90, 30 + rand() % 60, 100); q = run(1 + rand() % 8); if (q > 0.8911) { printf("drums over the ceiling %.3f\n", q); off++; }
         }
         {   /* several hits in a step: all of them where SWING makes it short; none after a mute or an all sound off; and pressure on a key is no drum */
