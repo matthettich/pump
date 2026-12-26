@@ -87,6 +87,8 @@ void dsp_next_sound(int at, int pat, int e, const float *v);     /* the sound of
 int dsp_brought(void);                                   /* what plays: 1 or 2, such a sound (at + 1); 0, dsp_set's, or one is on its way */
 extern volatile int dsp_clock_out;
 int dsp_tick(void);                                      /* 10 kHz, MIDI clock out: what to send now, 1 stop, 2 start, 4 a clock, in this order */
+enum { PU_LOW, PU_HIGH, PU_CRUSH, PU_GATE8, PU_GATE16, PU_RING, PU_LINE, PU_STUT = PU_LINE, PU_REV = PU_STUT + 4, PU_TAPE, PU_HALF, PU_N };    /* the punch-ins (punch.h); from PU_LINE on they work in the delay's line */
+extern volatile uint32_t dsp_punch;      /* those whose keys are down, a bit each */
 extern volatile int dsp_fill;            /* a fill is held: WHEN's FILL */
 extern volatile int dsp_play, dsp_rec, dsp_cur, dsp_patn;       /* dsp_play 1 the button's, 2 MIDI's; dsp_cur the step to enter next */
 extern volatile uint32_t dsp_seq_moves[NPAT];            /* goes up when steps are moved or replaced (SHIFT, DICE, emptied) */
@@ -99,8 +101,10 @@ void dsp_clock(int st);                                  /* render context: MIDI
 #define LOCK_FX(i) ((i) < 12 ? 280 + (i) : 340 + (i))
 #define LOCK_LFO(i) (292 + (i))
 #define LOCK_ENG(e, i) (((e) < 5 ? (e) * MAXP : (e) == ENG_ACID ? 296 : (e) == ENG_OPL ? 368 : 424) + (i))
-#define LOCK_IDS (424 + MAXP)
-enum { LK_FX = -2, LK_LFO = -3, LK_NONE = -1 };
+#define LOCK_PUNCH (424 + MAXP)           /* a step's punch-ins, a bit each (PU_): one lock a step for all of them, and for that step alone */
+#define LOCK_IDS (LOCK_PUNCH + 1)
+_Static_assert(LOCK_PUNCH == 480, "a lock's number is saved");
+enum { LK_FX = -2, LK_LFO = -3, LK_PUNCH = -4, LK_NONE = -1 };
 static inline int lock_what(int id, int *i)      /* whose it is: an engine, LK_FX, LK_LFO; and *i which of theirs */
 {
     *i = 0;
@@ -109,6 +113,7 @@ static inline int lock_what(int id, int *i)      /* whose it is: an engine, LK_F
     if (id < 292) { *i = id - 280; return LK_FX; }
     if (id < 296) { *i = id - 292; return LK_LFO; }
     if (id < 296 + MAXP) { *i = id - 296; return ENG_ACID; }
+    if (id == LOCK_PUNCH) return LK_PUNCH;
     if (id >= 424) { *i = id - 424; return ENG_GLOSS; }
     if (id >= 368) { *i = id - 368; return ENG_OPL; }
     *i = id - 340; return id < 340 + FX_NP ? LK_FX : LK_NONE;
@@ -144,6 +149,8 @@ typedef struct {
     volatile uint32_t sounds;            /* goes up when a pattern has brought its sound */
     volatile int song;                   /* where in the song, -1 not in it */
     volatile int step, pat, fx;               /* the sequencer's step, -1 stopped; an effect is on */
+    volatile int near;                   /* the step whose beginning is nearest, with its pattern << 8 and how often PLAY has begun << 16 (in one word, so of one moment); -1 stopped */
+    volatile uint32_t punch;             /* the punch-ins sounding: keys and steps */
     volatile int dstep;                  /* the drums' step */
     volatile uint32_t dhit[NLANE];       /* and each one's strikes so far */
     volatile uint32_t arps;              /* the arpeggiator's steps so far */

@@ -6,6 +6,7 @@
 #define FXR 6600                         /* the reverb's: FX_LINE's sum and one each */
 #define FXW 512                          /* WARBLE's */
 static int16_t fxd[2][FXD] POOL, fxr[FXR] POOL;
+static uint8_t fx_lent;                  /* the delay's line is a punch-in's (punch.h): no echoes until it is given back, empty */
 volatile float dsp_fx[FX_NP] = FX_DEFAULTS;
 static const float FX_BEATS[9] = {0.125f, 1.0f / 6.0f, 0.25f, 1.0f / 3.0f, 0.5f, 0.75f, 2.0f / 3.0f, 1.0f, 1.5f};
 static const int FX_LINE[8] = {1801, 1523, 1327, 1031, 379, 277, 142, 107};      /* four lines, four allpasses */
@@ -98,7 +99,7 @@ static HOT void fx_wet(float *L, float *R)   /* a chunk through the delay and th
         di = (int32_t)fx.wd - di; if (di < 0) di += FXD;
         for (c = 0; c < 2; c++) {
             float y = (float)fxd[c][di], z = (float)fxd[c][di ? di - 1 : FXD - 1];
-            y = (y + (z - y) * q) * (1.0f / 16384.0f);
+            y = fx_lent ? 0.0f : (y + (z - y) * q) * (1.0f / 16384.0f);
             fx.lp[c] += (y - fx.lp[c]) * cl;
             fx.hp[c] += (fx.lp[c] - fx.hp[c]) * ch;
             d[c] = fx.lp[c] - fx.hp[c];
@@ -108,8 +109,7 @@ static HOT void fx_wet(float *L, float *R)   /* a chunk through the delay and th
         m = 0.5f * (x[0][i] + x[1][i]);
         a = (x[0][i] + (m - x[0][i]) * pp) * fx.mix + fb * (d[0] + (d[1] - d[0]) * pp);
         b = x[1][i] * (1.0f - pp) * fx.mix + fb * (d[1] + (d[0] - d[1]) * pp);
-        fxd[0][fx.wd] = (int16_t)(fx_soft(a) * 16384.0f);
-        fxd[1][fx.wd] = (int16_t)(fx_soft(b) * 16384.0f);
+        if (!fx_lent) { fxd[0][fx.wd] = (int16_t)(fx_soft(a) * 16384.0f); fxd[1][fx.wd] = (int16_t)(fx_soft(b) * 16384.0f); }
         if (++fx.wd >= FXD) fx.wd = 0;
         w[0][i] = d[0]; w[1][i] = d[1];
         /* the reverb: four allpasses into four crossed lines */
@@ -236,7 +236,7 @@ static void fx_run(float *L, float *R)   /* a chunk */
         PLAT_FAR(fx_wet)(L, R);
         if (fx.still > SR / CH) {        /* a second of nothing: off until it is wanted, and empty (a smaller SIZE leaves some of it unread) */
             fx.wet = 0;
-            for (i = 0; i < FXD; i++) fxd[0][i] = fxd[1][i] = 0;
+            if (!fx_lent) for (i = 0; i < FXD; i++) fxd[0][i] = fxd[1][i] = 0;
             for (i = 0; i < FXR; i++) fxr[i] = 0;
         }
     }

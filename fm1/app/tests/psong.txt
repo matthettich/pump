@@ -1,0 +1,71 @@
+# punch-ins recorded over a song: patterns 1 and 2, one key held through both; 2 s each
+wait 900
+tap SEQ
+tap SEL
+tap SEL
+tap SEL
+tap SEL
+tap SEL
+wait 60
+expect sub 5
+turn K2 1
+turn K1 1
+turn K2 1
+turn K2 1
+wait 60
+expect song 2
+turn K4 1
+wait 60
+tap REC
+tap PLAY
+wait 100
+press FX
+wait 20
+key 0 down
+wait 4300
+key 0 up
+release FX
+wait 100
+# every step of both has it, the last ones too
+tap PLAY
+tap REC
+wait 200
+expect punched 16
+turn SELECT -2
+wait 60
+expect sub 3
+expect pat 1
+turn K1 -1
+wait 60
+expect pat 0
+expect punched 16
+# the two cleared; and a MIDI start under a held key: only what was played, about four steps and four more from the top
+press FX
+wait 30
+tap HOME
+release FX
+wait 60
+expect punched 0
+turn SELECT 2
+wait 60
+turn K4 -1
+wait 60
+tap REC
+tap PLAY
+wait 1100
+press FX
+wait 20
+key 0 down
+wait 300
+midi FA 00 00
+wait 300
+key 0 up
+wait 60
+release FX
+tap PLAY
+wait 200
+tap REC
+wait 60
+expect punched 4
+expect punches 1
+shot psong.png

@@ -33,6 +33,8 @@ static struct {
 
 static void drums_begin(void);
 static void drums_step(int pat, float beat);
+static struct { uint32_t now; int goes; } pstep;         /* the punch-ins of the step playing (locks.h); goes: it is one that plays this time (WHEN, CHANCE) */
+static void punch_step(void);
 static void drums_more(float beat);
 static void bass_stop(void);
 static void locks_step(int pat, int step);
@@ -155,10 +157,11 @@ int dsp_next_pat(void)
     if (sq.sr + 1 >= dsp_song.e[i].times) i = i + 1 < dsp_song.n ? i + 1 : 0;
     return song_pat(i);
 }
+static uint32_t seq_begun;
 static void seq_begin(int at)            /* from the top: the pattern chosen, or the song from an entry on */
 {
     sq.k = -1; sq.t = sq.beats = 0.0f; sq.sp = sq.sr = 0; sq.pass = sq.nwas = 0;
-    drums_begin();
+    drums_begin(); seq_begun++;
     if (song_on()) sq.sp = clampi(at, 0, dsp_song.n - 1);
     sq.pat = song_on() ? song_pat(sq.sp) : clampi(dsp_patn, 0, NPAT - 1);
 }
@@ -184,6 +187,7 @@ static void seq_tick(void)               /* a chunk */
         ck.stops++;
         bass_stop();
         locks_step(0, -1);
+        pstep.now = 0; pstep.goes = 0;
     }
     dsp_view.step = sq.on ? sq.k : -1;
     dsp_view.pat = sq.pat;
@@ -205,8 +209,10 @@ static void seq_tick(void)               /* a chunk */
         const step_t *s = &p->s[++sq.k];
         sq.reps = 0;
         drums_step(sq.pat, sq.beats);
+        pstep.goes = sq.skip == sq.k || seq_goes(s);
+        punch_step();
         if (sq.skip == sq.k) sq.skip = -1;
-        else if (seq_goes(s) && ((s->n[0] && s->len) || locks_on(sq.pat, sq.k))) {
+        else if (pstep.goes && ((s->n[0] && s->len) || locks_on(sq.pat, sq.k))) {
             locks_step(sq.pat, sq.k);    /* (before its notes; a step may have locks and no notes) */
             if (s->n[0] && s->len) {
             sq.reps = step_hits(s->play) - 1; sq.loud = seq_ramp(p, 0, sq.reps + 1);
@@ -225,6 +231,14 @@ static void seq_tick(void)               /* a chunk */
     inc = fm_maxf(inc, 0.0f);
     sq.beats += inc;
     sq.t += inc * STEPS_A_BEAT[clampi(p->rate, 0, 5)];
+}
+static __attribute__((noinline)) void seq_near(void)     /* once a block: a millisecond or two don't matter to it, and each chunk's time does */
+{
+    const pat_t *p = &dsp_pat[sq.pat];
+    int k = sq.k;
+    if (!sq.on || k < 0) { dsp_view.near = -1; return; }
+    if (sq.t - seq_start(p, k) > 0.5f * seq_len(p, k)) k = k + 1 < p->steps ? k + 1 : dsp_next_pat() == sq.pat ? 0 : k;
+    dsp_view.near = k | sq.pat << 8 | (int)(seq_begun & 127u) << 16;
 }
 static void seq_start_over(void)         /* MIDI's start, in its place among the notes: those before it belong to the take before, those after to the new */
 {

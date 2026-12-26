@@ -1,0 +1,117 @@
+# FX: a tap is its page, held the white keys are punch-ins, each for as long as its key is down
+wait 900
+tap FX
+wait 60
+expect view 4
+tap FX
+wait 60
+expect view 0
+press FX
+wait 30
+key 0 down
+wait 40
+expect punch 1
+expect voices 0
+key 6 down
+wait 40
+expect punch 9
+key 1 down
+wait 40
+expect punch 9
+expect voices 0
+shot punch1.png
+key 1 up
+key 0 up
+wait 40
+expect punch 8
+# FX let go: the effect stays with its key, and the other keys play again
+release FX
+wait 60
+expect view 0
+expect punch 8
+key 7 down
+wait 60
+expect punch 8
+expect voices 1
+key 7 up
+key 6 up
+wait 60
+expect punch 0
+# held for its own sake: no page
+press FX
+wait 500
+release FX
+wait 60
+expect view 0
+# over the drums' page: no drum is struck and no step is changed
+tap SEQ
+wait 60
+tap SEQ
+wait 60
+expect view 7
+press FX
+wait 400
+key 4 down
+wait 60
+expect punch 4
+expect dhits 0
+expect drums 0
+key 4 up
+release FX
+wait 60
+expect view 7
+expect punch 0
+# SEQ held: FX is the step's own effects, as before
+tap SEQ
+wait 60
+expect view 0
+press SEQ
+wait 400
+expect lock 1
+press FX
+wait 60
+expect view 4
+key 2 down
+wait 60
+expect punch 0
+expect cur 1
+key 2 up
+release FX
+release SEQ
+wait 60
+expect lock 0
+# and FX first, then SEQ: the same
+tap HOME
+wait 60
+expect view 0
+press FX
+wait 60
+press SEQ
+wait 400
+expect lock 1
+expect view 4
+expect punch 0
+release FX
+release SEQ
+wait 60
+expect punch 0
+# the ones in the delay's line: a key each, the last is the thirteenth
+press FX
+wait 30
+key 11 down
+wait 60
+expect punch 64
+key 21 down
+wait 60
+expect punch 4160
+shot punch2.png
+key 23 down
+wait 60
+expect punch 4160
+expect voices 0
+key 11 up
+key 21 up
+key 23 up
+release FX
+wait 60
+expect punch 0

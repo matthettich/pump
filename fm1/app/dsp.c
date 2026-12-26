@@ -1965,6 +1965,7 @@ static const int NV[NENG] = {ORBIT_VOICES, MODAL_VOICES, 1, ZIP_VOICES, COIL_VOI
 #include "drums.h"
 #include "play.h"
 #include "fx.h"
+#include "punch.h"
 
 /* the main loop's side: one set of settings waiting (seq odd while it is written), and the keys */
 static float want[MAXP];
@@ -2043,7 +2044,7 @@ static void midi_run(uint32_t st, uint32_t d1, uint32_t d2)
                 vm.v[i].held = vm.v[i].sus = 0;
                 if (d1 == 120u) vm.v[i].active = 0;
             }
-            if (d1 == 120u) fx_clear();
+            if (d1 == 120u) { fx_clear(); pl.what = 0; }         /* (a punch-in held in the delay's line begins anew: what it had is gone) */
             if (d1 == 120u) for (i = 0; i < NV[eng]; i++) voice_cmd(V_KILL, i, 0, 0.0f);        /* (also those a new VOICES let go of) */
             vm.sn = 0;
             ar.n = ar.sn = 0;
@@ -2208,7 +2209,9 @@ void dsp_render(float *l, float *r, int n)
         }
         fx_run(l + c, r + c);                            /* (chunk by chunk: a step's locks may change them within the block) */
         drums_run(l + c, r + c);                         /* (dry, and over a change of preset) */
+        punch_run(l + c, r + c);
         peak = fm_maxf(peak, limit(l + c, r + c));
     }
+    seq_near();
     dsp_view.level = fm_maxf(peak, dsp_view.level * 0.9f);
 }
