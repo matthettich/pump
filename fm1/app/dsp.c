@@ -196,6 +196,7 @@ static void vm_off(int note)
 }
 static float P[MAXP];                    /* the settings playing, as the plugin's parameters */
 static int eng, newest;
+/* each engine's VOLUME has a trim of its own (vol_to = ...), so that at 0 dB its middling preset is as loud as another's: tools/check/loud.c */
 static float vol_now, vol_to;
 
 /* ----------------------------------------------------------------- ORBIT --- */
@@ -339,7 +340,7 @@ static void orbit_apply(int fresh)
     orbit_dir(0.02f * P[OR_AXIS], oc.wl);
     orbit_dir(0.02f * P[OR_AXIS] + 0.015f * P[OR_WIDTH], oc.wr);
     oc.dcR = 0.99886085f;                                /* 8 Hz */
-    vol_to = fm_db2lin(P[OR_VOLUME] - 4.0f);
+    vol_to = fm_db2lin(P[OR_VOLUME] - 3.0f);
     if (fresh) {
         for (i = 0; i < ORBIT_VOICES; i++) {
             ov[i].active = 0; ov[i].amp.st = ov[i].mod.st = A_IDLE; ov[i].amp.v = ov[i].mod.v = 0.0f;
@@ -553,7 +554,7 @@ static void modal_apply(int fresh)
         float pan = P[MO_SPREAD] * 0.01f * (float)(m + 1) / 3.0f;      /* the near and the far side's gains at a third, two and all */
         m_pl[m] = fm_sqrtf(0.5f * (1.0f + pan)); m_pr[m] = fm_sqrtf(0.5f * (1.0f - pan));
     }
-    vol_to = fm_db2lin(P[MO_VOLUME] + 3.0f);
+    vol_to = fm_db2lin(P[MO_VOLUME] + 4.5f);
     for (i = 0; i < MODAL_VOICES; i++) {
         mv[i].stale = 2;
         if (fresh) { mv[i].active = mv[i].gate = 0; mv[i].rng.s = 0xA11u + 131u * (uint32_t)i; }
@@ -763,7 +764,7 @@ static void wob_apply(int fresh)
     w.dk = d > 0.001f ? 1.0f + d * d * 12.0f : 0.0f;
     w.dn = w.dk > 0.0f ? 0.5f / fm_tanhf(w.dk * 0.5f) : 1.0f;
     env_set(&w.e, P[WO_ATTACK] * 0.001f, P[WO_DECAY] * 0.001f, P[WO_SUSTAIN] * 0.01f, P[WO_RELEASE] * 0.001f);
-    vol_to = fm_db2lin(P[WO_VOLUME] - 8.5f);
+    vol_to = fm_db2lin(P[WO_VOLUME] - 4.0f);
     if (fresh) {
         vm_setup(1, P[WO_LEGATO] >= 0.5f ? M_LEGATO : M_MONO);
         w.sounding = 0; w.env.st = A_IDLE; w.env.v = 0.0f; w.lf = 0.0f; w.inc = 0.0f;
@@ -1599,7 +1600,7 @@ static void coil_apply(int fresh)
     g = fm_tanf(FM_PI * 0.5f * fc / SR);
     cc.pk1 = 1.0f / 0.8f; cc.pa1 = 1.0f / (1.0f + g * (g + cc.pk1)); cc.pa2 = g * cc.pa1; cc.pa3 = g * cc.pa2;
     cc.pg = 0.0125f * P[CO_DRIP] * cc.pk1;
-    vol_to = fm_db2lin(P[CO_VOLUME] - 5.0f);             /* (the plugin's -2, and 3 dB of room: a spring's attack is tall) */
+    vol_to = fm_db2lin(P[CO_VOLUME] - 8.5f);
     if (fresh) {
         for (i = 0; i < COIL_VOICES; i++) cvv[i].active = cvv[i].pend = cvv[i].fade = cvv[i].wait = 0;
         vm_setup(fm_minf(P[CO_VOICES], (float)COIL_VOICES), M_POLY);

@@ -29,6 +29,7 @@ Install files, newest last. Back up the unit first.
 | `firmware/pump-fm1-5-engines-r18.fwsc` | both of the FM-1's cores: the heavy sounds take a little over half the time | fm1-emu, at the speed measured on a real FM-1 |
 | `firmware/pump-fm1-r19.fwsc` | and ACID, a ring modulator and a flanger | the same |
 | `firmware/pump-fm1-r20.fwsc` | and drums beside the synth | the same |
+| `firmware/pump-fm1-r21.fwsc` | the same, all sounds about equally loud | the same |
 
 r2: the limiter sees a peak coming and turns down for it (it cut the tops off when loud notes lined up); COIL fades a ringing spring before another note takes it, and is 3 dB lower and lighter; LATE and a count take the place of CPU on the screen if a block was ever not ready in time.
 
@@ -65,6 +66,8 @@ r18: each engine's voices are shared between the FM-1's two cores (`both` in `ds
 r19: ACID (pump ACID's voice, all five models; the tone within half a dB of the plugin's in most octaves, 6 dB lower to sit with the others; `tools/check/acmp.cpp`). FX has a fourth page, MOTION: RING and its FREQ (from 0.5 Hz, so a tremolo too), FLANGE and its RATE. What earlier versions saved loads, locks included (`LOCK_ENG`, `LOCK_FX`: a lock's number never moves).
 
 r20: the drums (below, `drums.h`): four lanes, four kits, their own steps in every pattern. SEQ goes from the notes to the drums and then back to the sound. MIDI channel 10 plays them, so with MIDI CH at ALL the synth no longer hears that channel. They are an object of their own in the flash: older versions leave it alone.
+
+r21: every preset plays about as loud as every other. They were up to 25 dB apart (WOB's BAND SWEEP and ACID's RUBBER LOW against COIL's MUSIC BOX); now 98 of the 102 are within 1.5 dB, by ear-weighted level over notes and chords (`tools/check/loud.c`). The others are WOB's BAND SWEEP, as loud as its VOLUME goes, and three with sharp attacks. Each engine has a trim and each preset its VOLUME (`tools/loudness.inc`), so a preset's VOLUME is not the plugin's; nothing else of its sound has changed. Presets of your own keep the VOLUME they were saved with and get only the engine's trim: ORBIT +1 dB, MODAL +1.5, WOB +4.5, COIL -3.5, ACID +3.5. A sound kept with SAVE before r21 has its old VOLUME too: HOME brings the preset back with the new one.
 
 `firmware/SHA256SUMS` has their checksums. Add a file for each release; don't replace one.
 
@@ -137,6 +140,7 @@ KICK, SNARE, HAT and PERC, synthesised, beside whatever the synth plays and dry 
 - `presets/`: the page that moves presets to and from Thunder Plus.
 - `tools/check/cores.h`: the second core for the checks, as a thread with `-DTHREADS` (for the race detector).
 - `tools/check/shed.c`: a note taken away for want of time, in every engine, without a click.
+- `tools/check/loud.c`: how loud each preset plays; `loud check` fails if one is over 2 dB from where it should be. After a change to presets: `loud fit > tools/loudness.inc`, then `gen_presets`.
 - `tools/check/seq.c`: the sequencer's timing, wild patterns and locks in all engines, the MIDI clock, recording, and the effects at their limits, for sanitizers.
 - `tools/check/emu_load.sh`: the CPU load in [fm1-emu](https://github.com/joakimeriksson/fm1-emu) with `FM1_STRICT=1` at 245 MHz, which is as fast as a real one.
 

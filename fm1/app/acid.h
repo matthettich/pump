@@ -61,7 +61,7 @@ static void acid_apply(int fresh)
     ac.lpitch = P[AC_LFO_PITCH] * P[AC_LFO_PITCH] * 0.0012f;
     ac.drv = 1.0f + 24.0f * d * d;
     ac.dc0 = 0.148885034f; ac.dout = 1.2f / fm_sqrtf(ac.drv);
-    vol_to = fm_db2lin(P[AC_VOLUME] - 6.0f);
+    vol_to = fm_db2lin(P[AC_VOLUME] - 2.5f);
     if (fresh) {
         acid_quiet();
         ac.pitch = ac.target = 36.0f;

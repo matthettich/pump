@@ -17,6 +17,10 @@ static void done(FILE*f){if(!f||ferror(f)||fclose(f)){fprintf(stderr,"a generate
 static FILE*made(const char*n){FILE*f=fopen(n,"w");if(!f){fprintf(stderr,"cannot write %s (run from fm1/)\n",n);exit(1);}return f;}
 static std::string up(std::string s){for(char&c:s)c=(char)toupper((unsigned char)c);return s;}
 static void fl(FILE*f,double v){char b[40];snprintf(b,sizeof b,"%.9g",v);if(!strpbrk(b,".e"))strcat(b,".0");fprintf(f,"%sf",b);}
+/* the VOLUME each preset has on the FM-1, so that all play about as loud (tools/check/loud.c fit > tools/loudness.inc) */
+static const struct{const char*eng,*name;double vol;}LOUD[]={
+#include "loudness.inc"
+{0,0,0}};
 static void one(FILE*f,const char*E,const std::vector<ParamSpec>&ps,const std::vector<Preset>&pr){
   fprintf(f,"enum {");for(auto&p:ps)fprintf(f," %s_%s,",E,up(p.symbol).c_str());fprintf(f," %s_NP };\n",E);
   for(size_t i=0;i<ps.size();i++)if(ps[i].choices){fprintf(f,"static const char *const %s_CH%zu[] = {",E,i);for(int k=0;k<ps[i].numChoices();k++)fprintf(f,"\"%s\",",up(ps[i].choices[k]).c_str());fprintf(f,"};\n");}
@@ -27,6 +31,8 @@ static void one(FILE*f,const char*E,const std::vector<ParamSpec>&ps,const std::v
     if(p.choices)fprintf(f,"%s_CH%zu",E,i);else fprintf(f,"0");fprintf(f,"},\n");}
   fprintf(f,"};\nstatic const preset_t %s_PRESET[] = {\n",E);
   for(auto&q:pr){std::vector<float>v;for(auto&p:ps)v.push_back(p.def);for(auto&x:q.values)for(size_t i=0;i<ps.size();i++)if(!strcmp(ps[i].symbol,x.symbol))v[i]=ps[i].clamp(x.value);
+    int found=0;for(auto*l=LOUD;l->eng;l++)if(!strncmp(l->eng,E,2)&&up(q.name)==l->name)for(size_t i=0;i<ps.size();i++)if(!strcmp(ps[i].symbol,"volume")){v[i]=ps[i].clamp((float)l->vol);found=1;}
+    if(!found)fprintf(stderr,"%s %s has no loudness yet: run tools/check/loud.c fit\n",E,up(q.name).c_str());
     fprintf(f,"    {\"%s\", {",up(q.name).c_str());for(float x:v){fl(f,x);fprintf(f,", ");}fprintf(f,"}},\n");}
   fprintf(f,"};\n#define %s_NPRESET %zu\n\n",E,pr.size());}
 int main(){FILE*f=made("app/presets.h");
