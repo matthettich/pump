@@ -5,7 +5,7 @@
 pat_t dsp_pat[NPAT] PLAT_SPARE;
 song_t dsp_song;
 volatile int dsp_song_at, dsp_clock_out;
-volatile int dsp_play, dsp_rec, dsp_cur, dsp_patn;
+volatile int dsp_play, dsp_rec, dsp_cur, dsp_patn, dsp_fill;
 volatile uint32_t dsp_seq_edits, dsp_seq_moves[NPAT];
 static const float STEPS_A_BEAT[6] = {1.0f, 2.0f, 3.0f, 4.0f, 6.0f, 8.0f};
 
@@ -14,6 +14,9 @@ static struct {
     float t, beats, rt, rdt;             /* t in steps since the pattern began; rt, rdt: when its next hit comes and how far apart */
     struct { uint8_t note; float off; } s[16];           /* what sounds, and until when */
     int sp, sr;                          /* the song: which entry, and how often it has been played through */
+    int pass;                            /* how often this pattern has gone round without another between */
+    uint8_t was[4]; int nwas;            /* the notes last played: SLIDE begins there */
+    float loud;                          /* RAMP's part of this hit */
     int again;                           /* MIDI's start found the queue full */
     int fa;                              /* it is waiting in the queue (or for it) */
     int cont;                            /* MIDI's continue: on from where it stopped */
@@ -61,7 +64,7 @@ static void seq_quiet(void)
 {
     while (sq.sn > 0) let_go(sq.s[--sq.sn].note);
 }
-static void seq_note(int note, float vel, float off)
+static void seq_note(int note, float vel, float off, int from)      /* from: it glides from there, 0 not */
 {
     int i;
     if (note < 0 || note > 127) return;
@@ -69,6 +72,7 @@ static void seq_note(int note, float vel, float off)
     if (i == 16) return;
     if (i == sq.sn) sq.sn++;
     sq.s[i].note = (uint8_t)note; sq.s[i].off = off;
+    vm.from = from;
     vm_on(note, vel);
 }
 static void seq_offs(void)
@@ -87,8 +91,36 @@ static void seq_hit(const pat_t *p, int k, float at, float most)
         for (i = 0; i < 8; i++) { int j = (int)(rng_uni(&sq.rng) * (float)p->steps); if (j < p->steps && p->s[j].n[0]) { from = j; break; } }
         if (rng_uni(&sq.rng) < 0.35f) up = rng_bi(&sq.rng) > 0.0f ? 12 : -12;
     }
-    for (i = 0; i < 4; i++)
-        if (p->s[from].n[i]) seq_note(p->s[from].n[i] + p->transpose + up, (float)s->vel / 127.0f, at + len);
+    if (most > 32.0f) {                  /* the next note slides: this one lasts until then */
+        for (i = 1; i <= p->steps && !(p->s[(k + i) % p->steps].n[0] && p->s[(k + i) % p->steps].len); i++) { }
+        if (i <= p->steps && p->s[(k + i) % p->steps].slide) {
+            float to = k + i < p->steps ? seq_start(p, k + i) : (float)p->steps + seq_start(p, k + i - p->steps);
+            len = to - at + 0.1f;
+        }
+    }
+    {
+        uint8_t was[4]; int nwas = sq.nwas;
+        for (i = 0; i < 4; i++) was[i] = sq.was[i];
+        sq.nwas = 0;
+        for (i = 0; i < 4; i++)
+            if (p->s[from].n[i]) {
+                int n = clampi(p->s[from].n[i] + p->transpose + up, 1, 127);
+                seq_note(p->s[from].n[i] + p->transpose + up, (float)s->vel * (1.0f / 127.0f) * sq.loud, at + len, s->slide && nwas ? was[sq.nwas < nwas ? sq.nwas : nwas - 1] : 0);
+                sq.was[sq.nwas++] = (uint8_t)n;
+            }
+    }
+}
+static float seq_ramp(const pat_t *p, int h, int n)      /* RAMP: how loud the h-th of n hits is */
+{
+    return n < 2 || !p->ramp ? 1.0f : 0.3f + 0.7f * (float)(p->ramp == 1 ? h : n - 1 - h) / (float)(n - 1);
+}
+static int seq_goes(const step_t *s)     /* CHANCE, or WHEN */
+{
+    static const uint8_t W[12][2] = {{0, 1}, {0, 2}, {1, 2}, {0, 3}, {1, 3}, {2, 3}, {0, 4}, {1, 4}, {2, 4}, {3, 4}, {0, 8}, {7, 8}};
+    int w = step_when(s->play);
+    if (!w) return rng_uni(&sq.rng) * 10.0f < (float)step_chance(s->play);
+    if (w < 12) return sq.pass % W[w][1] == W[w][0];
+    return w == WH_FIRST ? sq.pass == 0 : w == WH_LATER ? sq.pass > 0 : w == WH_FILL ? dsp_fill != 0 : dsp_fill == 0;
 }
 static int song_on(void) { return dsp_song.on && dsp_song.n >= 1 && dsp_song.n <= NSONG; }
 static int song_pat(int i) { return clampi(dsp_song.e[i].pat, 0, NPAT - 1); }
@@ -104,7 +136,7 @@ int dsp_next_pat(void)
 }
 static void seq_begin(int at)            /* from the top: the pattern chosen, or the song from an entry on */
 {
-    sq.k = -1; sq.t = sq.beats = 0.0f; sq.sp = sq.sr = 0;
+    sq.k = -1; sq.t = sq.beats = 0.0f; sq.sp = sq.sr = 0; sq.pass = sq.nwas = 0;
     drums_begin();
     if (song_on()) sq.sp = clampi(at, 0, dsp_song.n - 1);
     sq.pat = song_on() ? song_pat(sq.sp) : clampi(dsp_patn, 0, NPAT - 1);
@@ -142,6 +174,7 @@ static void seq_tick(void)               /* a chunk */
         sq.t -= (float)n; sq.rt -= (float)n; sq.k = -1;
         for (i = 0; i < sq.sn; i++) sq.s[i].off -= (float)n;
         seq_onward();
+        sq.pass = sq.pat == was ? sq.pass + 1 : 0;
         if (sq.pat != was) { p = &dsp_pat[sq.pat]; if (p->steps < 1 || p->steps > NSTEP) p->steps = 16; sq.skip = -1; drums_begin(); }
     }
     drums_more(sq.beats);
@@ -151,16 +184,16 @@ static void seq_tick(void)               /* a chunk */
         sq.reps = 0;
         drums_step(sq.pat, sq.beats);
         if (sq.skip == sq.k) sq.skip = -1;
-        else if (rng_uni(&sq.rng) * 10.0f < (float)(s->play >> 4) && ((s->n[0] && s->len) || locks_on(sq.pat, sq.k))) {
+        else if (seq_goes(s) && ((s->n[0] && s->len) || locks_on(sq.pat, sq.k))) {
             locks_step(sq.pat, sq.k);    /* (before its notes; a step may have locks and no notes) */
             if (s->n[0] && s->len) {
-            sq.reps = (s->play & 15) - 1;
+            sq.reps = step_hits(s->play) - 1; sq.loud = seq_ramp(p, 0, sq.reps + 1);
             sq.rdt = seq_len(p, sq.k) / (float)(sq.reps + 1); sq.rk = sq.k; sq.rt = seq_start(p, sq.k) + sq.rdt;
             seq_hit(p, sq.k, seq_start(p, sq.k), sq.reps ? 0.8f * sq.rdt : 64.0f);
             }
         }
     }
-    if (sq.reps > 0 && sq.t >= sq.rt) { seq_hit(p, sq.rk, sq.rt, 0.8f * sq.rdt); sq.rt += sq.rdt; sq.reps--; }
+    if (sq.reps > 0 && sq.t >= sq.rt) { int n = step_hits(p->s[sq.rk].play); sq.loud = seq_ramp(p, clampi(n - sq.reps, 0, n - 1), n); seq_hit(p, sq.rk, sq.rt, 0.8f * sq.rdt); sq.rt += sq.rdt; sq.reps--; }
     if (vm.mode != M_POLY) seq_offs();
     inc = bpm * (1.0f / 60.0f) * ((float)CH / SR);
     if (sq.ext) {                        /* in step with the MIDI clock, not only as fast */
@@ -248,7 +281,7 @@ static void rec_put(step_t *s, int note, float vel)
     if (i == 4) i = 3;
     s->n[i] = (uint8_t)note;
     s->vel = (uint8_t)clampi((int)(vel * 127.0f + 0.5f), 1, 127);
-    if (!s->play) s->play = 10 << 4 | 1;
+    if (!s->play) s->play = step_play(10, 0, 1);
     dsp_seq_edits++;
 }
 static void rec_on(int note, float vel)

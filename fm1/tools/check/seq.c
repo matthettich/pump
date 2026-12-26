@@ -306,6 +306,34 @@ int main(void)
             v[OL_OP2_SUSTAIN] = 100; dsp_set(6, v, 0); run(20); hi = run(20); fail(hi < 4 * lo, "OPL's sustain up under a held note");
             v[OL_OP2_SUSTAIN] = 0; dsp_set(6, v, 0); run(60); fail(run(20) > 1e-3 || dsp_view.voices, "and down to nothing"); dsp_midi(0x80, 60, 0); run(4);
         }
+        {   /* SLIDE: from the note before to its own, in every engine; a voice of its own in the poly ones, tied where there is one voice */
+            int e;
+            for (e = 0; e < NENG; e++) {
+                float most = 0, last = 9; int starts = 0;
+                dsp_play = 0; dsp_midi(0xB0, 120, 0); clear(); dsp_set(e, T[e][0].v, 1); run(6); dsp_bpm(60); dsp_patn = 0; dsp_pat[0].steps = 4; dsp_pat[0].rate = 3;
+                dsp_pat[0].s[0].n[0] = 48; dsp_pat[0].s[0].len = 2; dsp_pat[0].s[1].n[0] = 60; dsp_pat[0].s[1].len = 8; dsp_pat[0].s[1].slide = 1;
+                dsp_play = 1; run(1); while (sq.k < 1) { run(1); if (sq.k < 1 && sq.t > 0.7f) starts |= !(vm.v[0].held); }
+                for (i = 0; i < 60; i++) { for (j = 0, last = 0; j < 8; j++) { last = fmaxf(last, fabsf(vm.sl[j])); } most = fmaxf(most, last); run(1); }
+                fail(starts, "the note before a slide lasts until it"); fail(last != 0, "a slide arrives");
+                fail(vm.mode == M_POLY || !own_glide() ? most < 8 : most != 0, "a slide starts at the note before");
+            }
+            dsp_play = 0; run(8);
+        }
+        {   /* WHEN, by the times round; FILL; RAMP */
+            static const char *const HOW = "xxxxxxxx" "x.x.x.x." ".x.x.x.x" "x..x..x." ".x..x..x" "..x..x.." "x...x..." ".x...x.." "..x...x." "...x...x" "x......." ".......x" "x......." ".xxxxxxx" "........" "xxxxxxxx";
+            int w, h; dsp_midi(0xB0, 120, 0); dsp_set(0, T[0][0].v, 1); run(6);
+            for (h = 1; h <= 8; h++) for (w = 0; w < 16; w++) for (i = 0; i <= 10; i++) { int q = step_play(i, w, h); fail(step_hits(q) != h || step_when(q) != w || step_chance(q) != (w ? 10 : i), "a step's CHANCE, WHEN and HITS"); }
+            for (w = 0; w < 16; w++) {
+                char got[9] = ""; clear(); dsp_bpm(240); dsp_patn = 0; dsp_pat[0].steps = 4; dsp_pat[0].rate = 3; dsp_pat[0].s[1].n[0] = 60; dsp_pat[0].s[1].len = 1; dsp_pat[0].s[1].play = step_play(10, w, 1);
+                dsp_play = 1; run(1);
+                for (i = 0; i < 8; i++) { int on = 0; while (sq.k != 1) run(1); on = sq.sn > 0; got[i] = on ? 'x' : '.'; while (sq.k == 1) run(1); }
+                dsp_play = 0; run(4); if (strncmp(got, HOW + 8 * w, 8)) { printf("WHEN %d: %s\n", w, got); fail(1, "WHEN"); }
+            }
+            dsp_fill = 1; clear(); dsp_pat[0].steps = 4; dsp_pat[0].s[1].n[0] = 60; dsp_pat[0].s[1].len = 1; dsp_pat[0].s[1].play = step_play(10, WH_FILL, 1); dsp_play = 1; run(1); while (sq.k != 1) run(1); fail(sq.sn != 1, "a fill"); dsp_fill = 0; dsp_play = 0; run(4);
+            for (w = 1; w < 3; w++) { float v[4]; int n = 0; clear(); dsp_bpm(60); dsp_pat[0].ramp = (uint8_t)w; dsp_pat[0].s[0].n[0] = 60; dsp_pat[0].s[0].len = 4; dsp_pat[0].s[0].play = step_play(10, 0, 4); dsp_play = 1;
+                for (i = 0; i < 40 && n < 4; i++) { uint32_t was = vm.count; run(1); if (vm.count != was) v[n++] = ov[newest].vel; } dsp_play = 0; run(4);
+                fail(n != 4 || (w == 1 ? v[0] > 0.4f || v[3] < 0.7f || v[1] <= v[0] || v[2] <= v[1] : v[0] < 0.7f || v[3] > 0.4f), "RAMP"); }
+        }
         /* channel 10 plays them, aftertouch doesn't */
         j = (int)dsp_view.dhit[0]; dsp_midi(0xA0, 36, 100); run(2); fail((int)dsp_view.dhit[0] != j, "aftertouch is no drum"); dsp_midi(0xF1, 36, 100); run(2); fail((int)dsp_view.dhit[0] != j + 1, "channel 10's kick");
         /* ACID: MODEL turned to ACID after the key is up doesn't strike it again; the flanger keeps nothing once off */

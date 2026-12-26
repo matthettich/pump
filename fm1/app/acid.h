@@ -91,7 +91,7 @@ static void acid_control(void)
     ac.lph += P[AC_LFO_RATE] * (ACTL / SR);
     if (ac.lph >= 1.0f) { ac.lph -= fm_floorf(ac.lph); ac.lheld = rng_bi(&ac.rng); }
     lfo = sh == 1 ? (ac.lph < 0.5f ? 1.0f : -1.0f) : sh == 2 ? 1.0f - 2.0f * ac.lph : sh == 3 ? ac.lheld : 1.0f - 4.0f * fm_fabsf(ac.lph - 0.5f);
-    semis = ac.pitch + P[AC_TUNE] + vm.bend * P[AC_BEND_RANGE] + vm.lfo + lfo * (ac.lpitch + vm.wheel * 0.5f);
+    semis = ac.pitch + P[AC_TUNE] + vm.bend * P[AC_BEND_RANGE] + vm.lfo + vm.sl[0] + lfo * (ac.lpitch + vm.wheel * 0.5f);
     ac.inc = fm_minf(0.4f, hz(clampf(semis, -24.0f, 135.0f)) * (1.0f / ASR));
     f = fm_exp2f(P[AC_DETUNE] * (1.0f / 1200.0f));
     ac.inc2 = ac.inc * f; ac.inc3 = ac.inc / f;

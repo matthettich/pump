@@ -110,7 +110,7 @@ static void opl_half(int hh)
         uint32_t base;
         if (!(half[hh] >> vi & 1u)) continue;
         v->pitch += (v->target - v->pitch) * ol.gk;
-        f = hz(clampf(v->pitch + P[OL_TRANSPOSE] + vm.bend * P[OL_BEND] + vm.lfo + ol.vib + P[OL_PITCH_ENV] * v->penv, -24.0f, 150.0f));
+        f = hz(clampf(v->pitch + P[OL_TRANSPOSE] + vm.bend * P[OL_BEND] + vm.lfo + vm.sl[vi] + ol.vib + P[OL_PITCH_ENV] * v->penv, -24.0f, 150.0f));
         v->penv *= ol.pk;
         v->o[0].inc = opl_inc(P + OL_OP1_WAVE, f, 0); v->o[1].inc = opl_inc(P + OL_OP2_WAVE, f, 1);
         base = (uint32_t)(ZIP_WAVE * f * (0.5f / SR) * 65536.0f);        /* the screen's: two cycles across it */

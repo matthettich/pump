@@ -29,8 +29,13 @@ extern volatile float dsp_tune;                          /* cents */
 /* the sequencer: patterns of bytes, edited by the main loop and the recording, played by the render */
 #define NPAT 8
 #define NSTEP 64
-typedef struct { uint8_t n[4], vel, len, play; } step_t; /* its notes (0 none), len in quarters of a step (0 a rest), play: CHANCE in tenths << 4 | hits */
-typedef struct { uint8_t steps, rate, swing, mutate; int8_t transpose; uint8_t snd_eng, snd_pre, spare; step_t s[NSTEP]; } pat_t;     /* snd_eng: the engine + 1 of the pattern's own sound, 0 none; snd_pre: its preset, spare: a user preset's fingerprint */
+typedef struct { uint8_t n[4], vel : 7, slide : 1, len, play; } step_t;     /* its notes (0 none), slide: they glide from the ones before; len in quarters of a step (0 a rest); play: CHANCE in tenths << 4 | hits, or WHEN << 4 | (hits + 8 & 15) */
+static inline int step_hits(int play) { return ((play + 15) & 7) + 1; }
+static inline int step_when(int play) { return (play & 15) == 0 || (play & 15) > 8 ? play >> 4 : 0; }          /* 0: by chance */
+static inline int step_chance(int play) { return step_when(play) ? 10 : play >> 4; }
+static inline uint8_t step_play(int chance, int when, int hits) { return (uint8_t)(when ? when << 4 | (hits + 8 & 15) : chance << 4 | hits); }
+enum { WH_ALWAYS, WH_12, WH_22, WH_13, WH_23, WH_33, WH_14, WH_24, WH_34, WH_44, WH_18, WH_88, WH_FIRST, WH_LATER, WH_FILL, WH_NOFILL };        /* a:b, the a-th of every b times round */
+typedef struct { uint8_t steps, rate, swing, mutate; int8_t transpose; uint8_t snd_eng : 4, ramp : 4, snd_pre, spare; step_t s[NSTEP]; } pat_t;     /* ramp: a step's several hits, 1 louder and louder, 2 softer and softer; snd_eng: the engine + 1 of the pattern's own sound, 0 none; snd_pre: its preset, spare: a user preset's fingerprint */
 /* the drums (drums.h): a byte a step, so an empty one is 0: how hard | (hits - 1) << 2 | (8 - chance in eighths) << 5 */
 enum { DR_KICK, DR_SNARE, DR_HAT, DR_PERC, NLANE };
 enum { DK_TUNE, DK_DECAY, DK_TONE, DK_LEVEL, DK_NP };    /* a lane's knobs, -100 .. 100, 0 as the kit has it */
@@ -55,6 +60,7 @@ void dsp_next_sound(int at, int pat, int e, const float *v);     /* the sound of
 int dsp_brought(void);                                   /* what plays: 1 or 2, such a sound (at + 1); 0, dsp_set's, or one is on its way */
 extern volatile int dsp_clock_out;
 int dsp_tick(void);                                      /* 10 kHz, MIDI clock out: what to send now, 1 stop, 2 start, 4 a clock, in this order */
+extern volatile int dsp_fill;            /* a fill is held: WHEN's FILL */
 extern volatile int dsp_play, dsp_rec, dsp_cur, dsp_patn;       /* dsp_play 1 the button's, 2 MIDI's; dsp_cur the step to enter next */
 extern volatile uint32_t dsp_seq_moves[NPAT];            /* goes up when steps are moved or replaced (SHIFT, DICE, emptied) */
 extern volatile uint32_t dsp_seq_edits;                  /* goes up with every note recorded */

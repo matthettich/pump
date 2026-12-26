@@ -66,6 +66,7 @@ expect sub 1
 shot seq3.png
 tap SEL
 tap SEL
+tap SEL
 wait 40
 turn K4 3
 wait 60

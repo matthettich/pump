@@ -32,6 +32,7 @@ Install files, newest last. Back up the unit first.
 | `firmware/pump-fm1-r21.fwsc` | the same, with a review's fixes | the same |
 | `firmware/pump-fm1-r22.fwsc` | and OPL, and all sounds about equally loud | the same |
 | `firmware/pump-fm1-r23.fwsc` | the same; a little lighter, and OPL's sustain can be turned under a held note | the same |
+| `firmware/pump-fm1-r24.fwsc` | the same; steps can slide, play only some times round, and ramp their hits | the same |
 
 r2: the limiter sees a peak coming and turns down for it (it cut the tops off when loud notes lined up); COIL fades a ringing spring before another note takes it, and is 3 dB lower and lighter; LATE and a count take the place of CPU on the screen if a block was ever not ready in time.
 
@@ -77,7 +78,9 @@ Every preset plays about as loud as every other. They were up to 25 dB apart (WO
 
 r23: a held OPL note follows its operators' sustain when a knob, a lock or the LFO moves it; it kept the old one. SEL + K1 no longer lights K1's own setting. COIL's springs, the delay and reverb, the drums and ZIP's transform run from RAM (`HOT` in `dsp.c`), out of the way of the flash's cache: r22's new code had made the heaviest sounds a few percent slower, enough for a late block now and then with everything on. Longest block at 245 MHz with a new beat on DEEP: BELL SPRING 91 % (4 notes), BOWED STRING 81 (6); with the delay and reverb too, SHIMMER CLUSTER 94 (3), SOFT ZIPPER PAD 87 (6).
 
-**Going back to an older version:** save your own presets to a file with the presets page first. Before r19 the firmware doesn't know ACID, RING or FLANGE, before r22 not OPL: it leaves out presets, patterns' sounds and locks that use them, and once it saves, they are gone. It also starts from its default sound.
+r24: SLIDE, WHEN, RAMP and fills in the sequencer (below), on a new page, SEQ WHEN. A step keeps them in bits that were free, so what earlier versions saved loads as it was; a lock or a song keeps its place.
+
+**Going back to an older version:** save your own presets to a file with the presets page first. Before r19 the firmware doesn't know ACID, RING or FLANGE, before r22 not OPL, before r24 not SLIDE and WHEN (it empties those steps): it leaves out presets, patterns' sounds and locks that use them, and once it saves, they are gone. It also starts from its default sound.
 
 `firmware/SHA256SUMS` has their checksums. Add a file for each release; don't replace one.
 
@@ -114,9 +117,12 @@ Eight patterns of up to 64 steps, up to 4 notes a step.
 
 - **Step by step:** stopped, tap REC and play: each note or chord fills a step and moves on. K1 to the right skips one (a rest).
 - **Live:** with PLAY running, tap REC and play over it. Notes land on the nearest step and keep the length they were held. The arpeggiator is recorded too.
-- SEL goes through its six pages: STEP, NOTE, LENGTH (0 is a rest), VELOCITY; STEP, CHANCE, HITS (up to 8 in the step), SHIFT; PATTERN, STEPS, RATE, SWING; TEMPO, TRANSP, MUTATE, DICE; and the two below.
+- SEL goes through its seven pages: STEP, NOTE, LENGTH (0 is a rest), VELOCITY; STEP, CHANCE, HITS (up to 8 in the step), SHIFT; STEP, SLIDE, WHEN, RAMP; PATTERN, STEPS, RATE, SWING; TEMPO, TRANSP, MUTATE, DICE; and the two below.
+- **SLIDE:** the step's notes glide from the ones before, in every engine, in some 80 ms (or by the engine's own GLIDE or SLIDE where tied notes have one). The note before lasts until then. One-voice sounds tie the two, the others strike the new note at the old pitch.
+- **WHEN**, in CHANCE's place: 1 OF 2 to 8 OF 8 (that one of so many times round), FIRST, NOT 1ST, FILL, NO FILL. A fill: SEQ and PLAY held while it plays. The times round are counted from PLAY or from the change to the pattern.
+- **RAMP:** a step's several hits get louder (RISE) or softer (FALL); one setting a pattern.
 - **SONG:** POS picks a place, PATTERN what plays there (on the +, it adds one; below 1 it takes it out), TIMES how often. PLAY set to SONG makes the PLAY button go through it, from POS on, round and round. Up to 31 places.
-- **SEQ MAKE:** SOUND to the right ties the preset now playing to the pattern, engine and all: it changes with the pattern, on the beat. To the left: the pattern plays whatever is on. A tweaked sound has to be kept as a preset first (hold SAVE). ACID writes a bass line from ROOT up, with slides (they glide where VOICE MODE is MONO or LEGATO) and accents; to the left the old pattern comes back. EUCLID spreads so many hits evenly, with the notes that were there.
+- **SEQ MAKE:** SOUND to the right ties the preset now playing to the pattern, engine and all: it changes with the pattern, on the beat. To the left: the pattern plays whatever is on. A tweaked sound has to be kept as a preset first (hold SAVE). ACID writes a bass line from ROOT up, with slides and accents; to the left the old pattern comes back. EUCLID spreads so many hits evenly, with the notes that were there.
 - **Copy and paste:** hold SEQ; OCT- copies the pattern, OCT+ puts it in the one chosen now. Its locks and its sound go along.
 - MUTATE is the chance that a step borrows another's notes or jumps an octave, that once; the pattern stays. DICE to the right makes a new pattern of the notes already in it, to the left brings the old one back.
 - **Parameter locks**, a step's own settings: hold SEQ, tap one of the 16 white keys to pick a step (the first black keys pick the bar), and turn K1 to K4. Steps with locks flash, and so do EDIT, FX and LFO where the step picked has locks of theirs. SEL, EDIT, LFO and FX change what they turn, still holding SEQ. A locked value is white and underlined, a step with locks has a white mark. HOME, still holding SEQ, clears the step's.

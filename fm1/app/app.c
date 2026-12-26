@@ -48,12 +48,15 @@ static const char *const GL_CH[] = {"ALL", "1", "2", "3", "4", "5", "6", "7", "8
 static const pspec_t GL_SPEC[GL_NP] = {{"TEMPO", 40.0f, 240.0f, 1.0f, 0, 1, 0, 0}, {"MIDI CH", 0.0f, 16.0f, 1.0f, 0, 1, 0, GL_CH},
     {"TOUCH", -5.0f, 5.0f, 1.0f, 0, 1, 0, 0}, {"TUNE", -100.0f, 100.0f, 1.0f, 0, 1, 0, 0}};
 /* the sequencer's: a step's, then the pattern's (their values are read from its bytes for the page and written back) */
-enum { SQ_STEP, SQ_NOTE, SQ_LENGTH, SQ_VEL, SQ_STEP2, SQ_CHANCE, SQ_HITS, SQ_SHIFT, SQ_PATTERN, SQ_STEPS, SQ_RATE, SQ_SWING, SQ_TEMPO, SQ_TRANSP, SQ_MUTATE, SQ_DICE,
+enum { SQ_STEP, SQ_NOTE, SQ_LENGTH, SQ_VEL, SQ_STEP2, SQ_CHANCE, SQ_HITS, SQ_SHIFT, SQ_STEP3, SQ_SLIDE, SQ_WHEN, SQ_RAMP, SQ_PATTERN, SQ_STEPS, SQ_RATE, SQ_SWING, SQ_TEMPO, SQ_TRANSP, SQ_MUTATE, SQ_DICE,
     SQ_POS, SQ_SPAT, SQ_TIMES, SQ_PLAYS, SQ_SOUND, SQ_ACID, SQ_EUCLID, SQ_ROOT, SQ_NP };
+static const char *const SQ_WHENS[] = {"ALWAYS", "1 OF 2", "2 OF 2", "1 OF 3", "2 OF 3", "3 OF 3", "1 OF 4", "2 OF 4", "3 OF 4", "4 OF 4", "1 OF 8", "8 OF 8", "FIRST", "NOT 1ST", "FILL", "NO FILL"};
+static const char *const SQ_RAMPS[] = {"OFF", "RISE", "FALL"};
 static const char *const SQ_PLAY[] = {"PATTERN", "SONG"};
 static const pspec_t SQ_SPEC[SQ_NP] = {{"STEP", 1.0f, NSTEP, 1.0f, 0, 1, 0, 0}, {"NOTE", 0.0f, 127.0f, 1.0f, 0, 1, 0, 0}, {"LENGTH", 0.0f, 64.0f, 1.0f, 0, 1, 0, 0},
     {"VELOCITY", 1.0f, 127.0f, 1.0f, 0, 1, 0, 0}, {"STEP", 1.0f, NSTEP, 1.0f, 0, 1, 0, 0}, {"CHANCE", 0.0f, 10.0f, 1.0f, 0, 1, 0, 0}, {"HITS", 1.0f, 8.0f, 1.0f, 0, 1, 0, 0},
-    {"SHIFT", -1.0f, 1.0f, 1.0f, 0, 1, 0, 0}, {"PATTERN", 1.0f, NPAT, 1.0f, 0, 1, 0, 0}, {"STEPS", 1.0f, NSTEP, 1.0f, 0, 1, 0, 0}, {"RATE", 0.0f, 5.0f, 1.0f, 0, 1, 0, AR_RATES},
+    {"SHIFT", -1.0f, 1.0f, 1.0f, 0, 1, 0, 0},
+    {"STEP", 1.0f, NSTEP, 1.0f, 0, 1, 0, 0}, {"SLIDE", 0.0f, 1.0f, 1.0f, 0, 1, 0, OFF_ON}, {"WHEN", 0.0f, 15.0f, 1.0f, 0, 1, 0, SQ_WHENS}, {"RAMP", 0.0f, 2.0f, 1.0f, 0, 1, 0, SQ_RAMPS}, {"PATTERN", 1.0f, NPAT, 1.0f, 0, 1, 0, 0}, {"STEPS", 1.0f, NSTEP, 1.0f, 0, 1, 0, 0}, {"RATE", 0.0f, 5.0f, 1.0f, 0, 1, 0, AR_RATES},
     {"SWING", 0.0f, 60.0f, 1.0f, 0, 1, 1, 0}, {"TEMPO", 40.0f, 240.0f, 1.0f, 0, 1, 0, 0}, {"TRANSP", -24.0f, 24.0f, 1.0f, 0, 1, 0, 0}, {"MUTATE", 0.0f, 100.0f, 1.0f, 0, 1, 1, 0}, {"DICE", -1.0f, 1.0f, 1.0f, 0, 1, 0, 0},
     {"POS", 1.0f, NSONG, 1.0f, 0, 1, 0, 0}, {"PATTERN", 0.0f, NPAT, 1.0f, 0, 1, 0, 0}, {"TIMES", 1.0f, 16.0f, 1.0f, 0, 1, 0, 0}, {"PLAY", 0.0f, 1.0f, 1.0f, 0, 1, 0, SQ_PLAY},
     {"SOUND", 0.0f, 1.0f, 1.0f, 0, 1, 0, 0}, {"ACID", -1.0f, 1.0f, 1.0f, 0, 1, 0, 0}, {"EUCLID", 0.0f, NSTEP, 1.0f, 0, 1, 0, 0}, {"ROOT", 24.0f, 60.0f, 1.0f, 0, 1, 0, 0}};
@@ -109,7 +112,7 @@ static int edit_at(int n)                /* the engine's nth setting that does s
 static int pages(void)
 {
     int n = 0;
-    if (pg.view != V_EDIT) return pg.view == V_SEQ ? 6 : pg.view == V_DRUM ? 4 : pg.view == V_SOUND ? 4 : pg.view == V_FX ? 4 : pg.view == V_ARP || pg.view == V_GLO ? 2 : 1;
+    if (pg.view != V_EDIT) return pg.view == V_SEQ ? 7 : pg.view == V_DRUM ? 4 : pg.view == V_SOUND ? 4 : pg.view == V_FX ? 4 : pg.view == V_ARP || pg.view == V_GLO ? 2 : 1;
     while (edit_at(n) >= 0) n++;
     return (n + 3) / 4;
 }
@@ -131,9 +134,10 @@ static void seq_read(void)
 {
     const pat_t *p = cur_pat();
     const step_t *s = cur_step();
-    sqv[SQ_STEP] = sqv[SQ_STEP2] = (float)(clamp(dsp_cur, 0, p->steps - 1) + 1);
+    sqv[SQ_STEP] = sqv[SQ_STEP2] = sqv[SQ_STEP3] = (float)(clamp(dsp_cur, 0, p->steps - 1) + 1);
     sqv[SQ_NOTE] = s->n[0]; sqv[SQ_LENGTH] = s->n[0] ? s->len : 0; sqv[SQ_VEL] = s->vel ? s->vel : 100;
-    sqv[SQ_CHANCE] = s->play >> 4; sqv[SQ_HITS] = s->play & 15; sqv[SQ_SHIFT] = sqv[SQ_DICE] = 0.0f;
+    sqv[SQ_SLIDE] = s->slide; sqv[SQ_WHEN] = (float)step_when(s->play); sqv[SQ_RAMP] = p->ramp <= 2 ? p->ramp : 0;
+    sqv[SQ_CHANCE] = (float)step_chance(s->play); sqv[SQ_HITS] = (float)step_hits(s->play); sqv[SQ_SHIFT] = sqv[SQ_DICE] = 0.0f;
     sqv[SQ_PATTERN] = (float)(dsp_patn + 1); sqv[SQ_STEPS] = p->steps; sqv[SQ_RATE] = p->rate; sqv[SQ_SWING] = p->swing;
     sqv[SQ_TEMPO] = set.arp[AR_TEMPO]; sqv[SQ_TRANSP] = p->transpose; sqv[SQ_MUTATE] = p->mutate;
     {
@@ -202,10 +206,10 @@ static void more_defaults(void)          /* what version 2 of the settings didn'
 static void pat_clear(pat_t *p)
 {
     int i, k;
-    p->steps = 16; p->rate = 3; p->swing = p->mutate = 0; p->transpose = 0; p->snd_eng = p->snd_pre = p->spare = 0;
+    p->steps = 16; p->rate = 3; p->swing = p->mutate = 0; p->transpose = 0; p->snd_eng = p->snd_pre = p->spare = p->ramp = 0;
     for (i = 0; i < NSTEP; i++) {
         for (k = 0; k < 4; k++) p->s[i].n[k] = 0;
-        p->s[i].vel = 100; p->s[i].len = 0; p->s[i].play = 10 << 4 | 1;
+        p->s[i].vel = 100; p->s[i].len = 0; p->s[i].slide = 0; p->s[i].play = 10 << 4 | 1;
     }
 }
 /* user presets (user.h) */
@@ -261,9 +265,10 @@ static void patterns_load(void)
         pat_t *p = &pats.s.p[i];
         if (!ok || p->steps < 1 || p->steps > NSTEP || p->rate > 5 || p->swing > 60 || p->mutate > 100 || p->transpose < -24 || p->transpose > 24) pat_clear(p);
         if (p->snd_eng > NENG || (p->snd_eng && !(p->snd_pre < NPRE[p->snd_eng - 1] || (p->snd_pre >= 128 && p->snd_pre < 128 + 56)))) p->snd_eng = p->snd_pre = 0;
+        if (p->ramp > 2) p->ramp = 0;
         for (k = 0; k < NSTEP; k++) {
             step_t *s = &p->s[k];
-            if (s->n[0] > 127 || s->n[1] > 127 || s->n[2] > 127 || s->n[3] > 127 || s->vel > 127 || (s->play >> 4) > 10 || !(s->play & 15) || (s->play & 15) > 8) { s->n[0] = s->n[1] = s->n[2] = s->n[3] = 0; s->vel = 100; s->len = 0; s->play = 10 << 4 | 1; }
+            if (s->n[0] > 127 || s->n[1] > 127 || s->n[2] > 127 || s->n[3] > 127 || (step_when(s->play) ? 0 : (s->play >> 4) > 10 || !(s->play & 15) || (s->play & 15) > 8)) { s->n[0] = s->n[1] = s->n[2] = s->n[3] = 0; s->vel = 100; s->len = 0; s->play = 10 << 4 | 1; }
         }
         dsp_pat[i] = *p;
     }
@@ -773,7 +778,7 @@ static void roll(pat_t *p)               /* a new pattern from the notes of the 
     }
     if (!n) for (n = 0; n < 5; n++) pool[n] = PENTA[n];
     for (i = 0; i < p->steps; i++) {
-        step_t *s = &p->s[i], t = {{0, 0, 0, 0}, 100, 0, 10 << 4 | 1};
+        step_t *s = &p->s[i], t = {{0, 0, 0, 0}, 100, 0, 0, 10 << 4 | 1};
         if (dice(100) < ((i & 3) ? 45u : 80u)) {
             int note = pool[dice((uint32_t)n)] + (dice(6) == 0 ? 12 : 0);
             t.n[0] = (uint8_t)(note > 127 ? note - 12 : note);
@@ -795,7 +800,7 @@ static void acid(pat_t *p)
     int i, k;
     if (undo_of != dsp_patn) keep();
     for (i = 0; i < p->steps; i++) {
-        step_t t = {{0, 0, 0, 0}, 84, 0, 10 << 4 | 1};
+        step_t t = {{0, 0, 0, 0}, 84, 0, 0, 10 << 4 | 1};
         if (i >= 16 && dice(100) >= 12u) { p->s[i] = p->s[i - 16]; continue; }
         if (i == 0 || dice(100) < ((i & 3) ? busy : busy + 15u)) {
             k = root + sc[dice(8)] + (dice(7) == 0 ? 12 : 0);
@@ -805,6 +810,7 @@ static void acid(pat_t *p)
         }
         p->s[i] = t;
     }
+    for (i = 0; i < p->steps; i++) p->s[i].slide = p->s[(i + p->steps - 1) % p->steps].len == 5 && p->s[i].n[0];           /* (so it glides in any engine) */
 }
 static void euclid(pat_t *p, int hits)   /* so many of the steps, as even as they go: with the pattern's notes in their order, or the root */
 {
@@ -813,7 +819,7 @@ static void euclid(pat_t *p, int hits)   /* so many of the steps, as even as the
     dsp_seq_moves[clamp(dsp_patn, 0, NPAT - 1)]++;
     for (i = 0; i < undo.steps; i++) n += undo.s[i].n[0] && undo.s[i].len;
     for (i = 0; i < p->steps; i++) {
-        step_t t = {{0, 0, 0, 0}, 100, 0, 10 << 4 | 1};
+        step_t t = {{0, 0, 0, 0}, 100, 0, 0, 10 << 4 | 1};
         if (i * hits % p->steps < hits) {
             if (n) { do { at = (at + 1) % undo.steps; } while (!undo.s[at].n[0] || !undo.s[at].len); t = undo.s[at]; }
             else { t.n[0] = (uint8_t)root; t.len = 2; for (k = 1; k < 4; k++) t.n[k] = 0; }
@@ -832,7 +838,7 @@ static void turn_seq(int i, int32_t e)
     seq_read();
     v = fm_clampf(sqv[i] + (float)e, q->lo, q->hi);
     n = (int)v;
-    if (i == SQ_STEP || i == SQ_STEP2) { dsp_cur = clamp(n - 1, 0, p->steps - 1); return; }
+    if (i == SQ_STEP || i == SQ_STEP2 || i == SQ_STEP3) { dsp_cur = clamp(n - 1, 0, p->steps - 1); return; }
     if (i == SQ_TEMPO) { set.arp[AR_TEMPO] = v; dirty = 1; send_play(); return; }
     if (i == SQ_PATTERN) {
         dsp_patn = n - 1; set.pat = dsp_patn; dirty = 1; dsp_cur = clamp(dsp_cur, 0, cur_pat()->steps - 1);
@@ -853,8 +859,11 @@ static void turn_seq(int i, int32_t e)
         for (k = 0; k < 4; k++) if (s->n[k]) s->n[k] = (uint8_t)((int)s->n[k] + e);
     } else if (i == SQ_LENGTH) { if (s->n[0]) s->len = (uint8_t)n; }
     else if (i == SQ_VEL) s->vel = (uint8_t)n;
-    else if (i == SQ_CHANCE) s->play = (uint8_t)(n << 4 | (s->play & 15));
-    else if (i == SQ_HITS) s->play = (uint8_t)((s->play & 0xF0) | n);
+    else if (i == SQ_CHANCE) s->play = step_play(n, 0, step_hits(s->play));
+    else if (i == SQ_HITS) s->play = step_play(step_chance(s->play), step_when(s->play), n);
+    else if (i == SQ_SLIDE) s->slide = n != 0;
+    else if (i == SQ_WHEN) s->play = step_play(step_when(s->play) ? 10 : step_chance(s->play), n, step_hits(s->play));
+    else if (i == SQ_RAMP) p->ramp = (uint8_t)n;
     else if (i == SQ_SHIFT) {
         dsp_seq_moves[clamp(dsp_patn, 0, NPAT - 1)]++;
         for (; e; e += e > 0 ? -1 : 1) {
@@ -1199,7 +1208,9 @@ static void input(void)
     if (hit >> B_LFO & 1u) show(V_LFO);
     if (hit >> B_FX & 1u) show(V_FX);
     if (hit >> B_GLO & 1u) show(V_GLO);
-    if (hit >> B_PLAY & 1u) {
+    if (!ui.lock || !(btn >> B_PLAY & 1u)) dsp_fill = 0;
+    if (hit >> B_PLAY & 1u && ui.lock && dsp_play) { dsp_fill = 1; app_say("FILL", ""); }            /* SEQ held: a fill, as long as PLAY is */
+    else if (hit >> B_PLAY & 1u) {
         dsp_play = dsp_play ? 0 : 1;
         app_say(dsp_play ? "PLAY" : "STOP", "");
     }
@@ -1595,13 +1606,16 @@ static void view_seq(uint32_t now)
         int32_t x = 8 + i * 14;
         int n = bar * 16 + i, h;
         const step_t *s = &p->s[n];
+        int hits = step_hits(s->play);
         if (n >= p->steps) break;
+        if (step_when(s->play)) { cv_rect(x + 3, 22, 2, 2, C_WHITE); cv_rect(x + 8, 22, 2, 2, C_WHITE); }     /* (only some times round) */
         for (k = 0; k < 4 && s->n[k]; k++) {
             int32_t y = 109 - (int32_t)(s->n[k] - lo) * 84 / (hi - lo), w = s->len ? 2 + (int32_t)(s->len < 4 ? s->len * 10 / 4 : (s->len * 14 + 2) / 4 - 2) : 4;
-            uint16_t c = shade(set.eng, s->len ? (0.35f + 0.65f * (float)s->vel / 127.0f) * (0.4f + 0.06f * (float)(s->play >> 4)) : 0.18f, n == here ? 0.7f : 0.0f);
+            uint16_t c = shade(set.eng, s->len ? (0.35f + 0.65f * (float)s->vel / 127.0f) * (0.4f + 0.06f * (float)step_chance(s->play)) : 0.18f, n == here ? 0.7f : 0.0f);
             if (x + 1 + w > 232) w = 231 - x;
-            for (h = 0; h < (s->play & 15) && (s->play & 15) > 1; h++) cv_rect(x + 1 + h * 11 / (s->play & 15), y, 1, 5, c);
-            if ((s->play & 15) == 1) cv_rect(x + 1, y, w, 5, c);
+            for (h = 0; h < hits && hits > 1; h++) cv_rect(x + 1 + h * 11 / hits, y, 1, 5, c);
+            if (hits == 1) cv_rect(x + 1, y, w, 5, c);
+            if (s->slide) { cv_rect(x - 2, y + 4, 2, 1, C_WHITE); cv_rect(x, y + 3, 2, 1, C_WHITE); cv_rect(x + 2, y + 2, 2, 1, C_WHITE); }
         }
     }
     for (i = 0; i < bars && bars > 1; i++) cv_rect(120 - bars * 8 + i * 16, 130, 13, 5, i == bar ? shade(set.eng, 1.0f, 0.1f) : i == here / 16 && here >= 0 ? C_GRAY : C_DIM);
@@ -1728,7 +1742,7 @@ static void draw_view(uint32_t now)
     ui.view_t = now;
     cv_begin(VW, VH, C_BLACK);
     if (sp.at) view_speed();
-    else if (pg.view == V_SEQ && pg.sub == 4 && !ui.lock) view_song();
+    else if (pg.view == V_SEQ && pg.sub == 5 && !ui.lock) view_song();
     else if (pg.view == V_DRUM) view_drums();
     else if (pg.view == V_SEQ || ui.lock) view_seq(now);
     else if (dsp_view.eng == set.eng) {
@@ -1745,7 +1759,7 @@ static void draw_view(uint32_t now)
 static const char *page_name(void)
 {
     return pg.view == V_FX ? pg.sub == 0 ? "FX DELAY" : pg.sub == 1 ? "FX REVERB" : pg.sub == 2 ? "FX DIRT" : "FX MOTION" : pg.view == V_GLO ? "GLOBAL"
-        : pg.view == V_SEQ ? pg.sub == 0 ? "SEQ STEP" : pg.sub == 1 ? "SEQ PLAY" : pg.sub == 2 ? "SEQ PATT" : pg.sub == 3 ? "SEQ MORE" : pg.sub == 4 ? "SONG" : "SEQ MAKE"
+        : pg.view == V_SEQ ? pg.sub == 0 ? "SEQ STEP" : pg.sub == 1 ? "SEQ PLAY" : pg.sub == 2 ? "SEQ WHEN" : pg.sub == 3 ? "SEQ PATT" : pg.sub == 4 ? "SEQ MORE" : pg.sub == 5 ? "SONG" : "SEQ MAKE"
         : pg.view == V_DRUM ? pg.sub == 0 ? LANE_NAME[lane] : pg.sub == 1 ? "DR STEP" : pg.sub == 2 ? "DR KIT" : "DR MAKE"
         : pg.view == V_EDIT ? "EDIT" : pg.view == V_LFO ? "LFO" : pg.view == V_ARP ? set.arp[AR_ON] >= 0.5f ? "ARP ON" : "ARP OFF" : PAGE_NAME[set.eng][set.page];
 }
@@ -1950,6 +1964,10 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "pat")) *got = dsp_patn;
     else if (!strcmp(what, "pdirty")) *got = ui.pdirty;
     else if (!strcmp(what, "note")) *got = cur_step()->n[0];
+    else if (!strcmp(what, "fill")) *got = dsp_fill;
+    else if (!strcmp(what, "slide")) *got = cur_step()->slide;
+    else if (!strcmp(what, "when")) *got = step_when(cur_step()->play);
+    else if (!strcmp(what, "ramp")) *got = cur_pat()->ramp;
     else if (!strcmp(what, "len")) *got = cur_step()->len;
     else if (!strcmp(what, "filled")) { int i, n = 0; for (i = 0; i < cur_pat()->steps; i++) n += cur_pat()->s[i].n[0] != 0; *got = n; }
     else if (!strcmp(what, "view")) *got = pg.view;
