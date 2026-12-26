@@ -74,8 +74,8 @@ static void acid_cmd(int kind, int vi, int note, float vel)
     if (kind == V_RELEASE) { ac.gate = ac.charge = 0; env_gate(&ac.a, 0); env_gate(&ac.f, 0); if (ac.vst) ac.vst = 3; return; }
     if (kind == V_KILL) { acid_quiet(); return; }
     ac.note = note; ac.target = (float)note;
-    dsp_view.anotes++;
     if (vel >= 0.0f) ac.acc = vel * 127.0f + 0.5f >= P[AC_ACCENT_VEL];
+    dsp_view.aacc = ac.acc ? P[AC_ACCENT] * 0.01f : 0.0f; dsp_view.anotes++;
     if (kind != V_GLIDE || !ac.gate) {
         ac.pitch = (float)note;
         ac.meg = 1.0f; ac.atk = 0.0f; ac.megk = ac.acc ? ac.mdeca : ac.mdec;

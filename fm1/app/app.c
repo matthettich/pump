@@ -799,7 +799,7 @@ static void punch_rec(uint32_t m)
             uint32_t *w = dsp_lock[pat], old = 0;        /* (another take's beginnings under it are over) */
             int j;
             punch_put(pat, k, was & m, LOCK_PUNCH);
-            for (j = 0; j < PU_N; j++) if ((was & m) >> j & 1u && pfrom[j] != (pat << 8 | k)) old |= 1u << j;
+            for (j = 0; j < PU_N; j++) if ((was & m) >> j & 1u && pfrom[j] >= 0 && pfrom[j] != (pat << 8 | k)) old |= 1u << j;
             for (j = 0; j < NLOCK; j++) if (w[j] >> 22 == LOCK_PUNCH_AT + 1 && (int)(w[j] >> 16 & 63u) == k && w[j] & old) { w[j] = w[j] & 65535u & ~old ? w[j] & ~old : 0u; dsp_lock_edits++; ui.pdirty = 1; }
             if (++k >= n && same) k = 0;
         }
@@ -1177,7 +1177,7 @@ static void turn_seq(int i, int32_t e)
             uint32_t *w = dsp_lock[clamp(dsp_patn, 0, NPAT - 1)];
             for (k = 0; k < NLOCK; k++) if (w[k] && (int)(w[k] >> 16 & 63u) < p->steps)
                 w[k] = (w[k] & ~(63u << 16)) | (uint32_t)(((int)(w[k] >> 16 & 63u) + (e > 0 ? 1 : p->steps - 1)) % p->steps) << 16;
-            for (k = 0; k < PU_N; k++) if (pfrom[k] >> 8 == clamp(dsp_patn, 0, NPAT - 1) && (pfrom[k] & 255) < p->steps)      /* (one being recorded goes along) */
+            for (k = 0; k < PU_N; k++) if (pfrom[k] >= 0 && pfrom[k] >> 8 == clamp(dsp_patn, 0, NPAT - 1) && (pfrom[k] & 255) < p->steps)      /* (one being recorded goes along) */
                 pfrom[k] = (int16_t)((pfrom[k] & ~255) | ((pfrom[k] & 255) + (e > 0 ? 1 : p->steps - 1)) % p->steps);
             if (e > 0) { for (k = p->steps - 1; k > 0; k--) p->s[k] = p->s[k - 1]; p->s[0] = t; }
             else { for (k = 0; k < p->steps - 1; k++) p->s[k] = p->s[k + 1]; p->s[p->steps - 1] = t; }
@@ -1211,6 +1211,7 @@ static void turn_seq(int i, int32_t e)
         else if (e > 0) { roll(p); app_say("DICE", "NEW PATTERN"); }
         else if (undo_of == dsp_patn) {
             *p = undo; undo_of = -1;
+            for (k = 0; k < PU_N; k++) pfrom[k] = -1;     /* (one being recorded: where it began may have moved, so it takes none away) */
             for (k = 0; k < NLOCK; k++) dsp_lock[clamp(dsp_patn, 0, NPAT - 1)][k] = undo_lock[k];
             dsp_lock_edits++;
             app_say(i == SQ_ACID ? "ACID" : "DICE", "UNDONE");
@@ -1818,7 +1819,7 @@ static SMALL void view_modal(float dt)
         float lv = dsp_view.mlev[m], r = dsp_view.mrat[m], h;
         int32_t x, hh;
         if (r <= 0.0f) continue;
-        x = 22 + (int32_t)(fm_clampf(fm_log2f(r), -1.0f, 7.0f) * 26.0f);
+        x = 30 + (int32_t)(fm_clampf(fm_log2f(r), -1.0f, 7.0f) * 26.0f);
         h = lv > 1e-5f ? 1.0f + fm_log2f(lv) * (1.0f / 14.0f) : 0.0f;      /* 84 dB tall */
         hh = (int32_t)(fm_clampf(h, 0.0f, 1.0f) * 22.0f);
         cv_rect(x, 140 - hh, 2, hh, shade(1, 0.35f + 0.65f * h, 0.0f));
@@ -1906,11 +1907,12 @@ static SMALL void view_acid(float dt)
     cap += ((on ? fm_minf(1.0f, dsp_view.wob) : 0.0f) - cap) * fm_minf(1.0f, 12.0f * dt);
     base = 112.0f - 64.0f * cut;
     if (keys != dsp_view.anotes) {       /* a key: it rocks, and throws some up */
-        int n = 3 + (int)(6.0f * cap);
+        float acc = dsp_view.aacc;
+        int n = 3 + (int)(6.0f * acc);
         keys = dsp_view.anotes;
-        tipv += (keys & 1u ? 1.0f : -1.0f) * (50.0f + 50.0f * cap);
+        tipv += (keys & 1u ? 1.0f : -1.0f) * (50.0f + 50.0f * acc);
         for (i = 0; i < NDROP && n; i++) if (drop_[i].vy > 900.0f) {
-            drop_[i].x = 60.0f + (float)dice(120u); drop_[i].y = base - 8.0f; drop_[i].vx = (float)dice(90u) - 45.0f; drop_[i].vy = -70.0f - (float)dice(60u) - 40.0f * cap; n--;
+            drop_[i].x = 60.0f + (float)dice(120u); drop_[i].y = base - 8.0f; drop_[i].vx = (float)dice(90u) - 45.0f; drop_[i].vy = -70.0f - (float)dice(60u) - 55.0f * acc; n--;
         }
     }
     tipv += (-90.0f * tip - 3.0f * tipv) * dt; tip = fm_clampf(tip + tipv * dt, -14.0f, 14.0f);
