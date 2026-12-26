@@ -15,7 +15,7 @@ static const int BPM[4] = {112, 128, 142, 134}, ENG_[4] = {ENG_WOB, ENG_COIL, EN
 static const char *const LINE[4] = {"a.....a..c......a.....a..d..e...", "a..a..c..a..e..c..a..a..g..e..c.", "a.......d.....c.a......g..e.....", "a...............c.......d......."};
 int main(int c, char **v)
 {
-    static const preset_t *const T[NENG] = {OR_PRESET, MO_PRESET, WO_PRESET, ZI_PRESET, CO_PRESET, AC_PRESET, OL_PRESET};
+    static const preset_t *const T[NENG] = {OR_PRESET, MO_PRESET, WO_PRESET, ZI_PRESET, CO_PRESET, AC_PRESET, OL_PRESET, GS_PRESET};
     int k, n, i;
     for (k = 0; k < NKIT; k++) {
         char f[200]; FILE *o; double step = 44100.0 * 60 / BPM[k & 3] / 4, peak = 0, sum[2] = {0, 0}; long at = 0, len = (long)(step * 64) + 44100; int st = -1, sub[NDRUM] = {0}, last = -1; double next[NDRUM] = {0}, gap[NDRUM] = {0}; float L[CH], R[CH];

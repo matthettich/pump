@@ -23,7 +23,7 @@ static void clear(void) { int p, i; memset(dsp_lock, 0, sizeof dsp_lock); dsp_lo
 static float u(void) { return (float)rand() / (float)RAND_MAX; }
 int main(void)
 {
-    static const preset_t *const T[NENG] = {OR_PRESET, MO_PRESET, WO_PRESET, ZI_PRESET, CO_PRESET, AC_PRESET, OL_PRESET};
+    static const preset_t *const T[NENG] = {OR_PRESET, MO_PRESET, WO_PRESET, ZI_PRESET, CO_PRESET, AC_PRESET, OL_PRESET, GS_PRESET};
     int e, i, k;
     dsp_init(); clear();
     {   /* 16ths at 120: a step every 5512.5 samples, over 64 rounds */

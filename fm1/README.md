@@ -1,6 +1,6 @@
 # pump on the FM-1
 
-ORBIT, MODAL, WOB, ZIP, COIL, ACID and OPL as one firmware for the M-VAVE FM-1, on [fm1-base](https://github.com/charlesvestal/fm1-base) (MPL-2.0). PRESET runs through all 126 sounds and changes engine on the way; ALGORITHM goes straight to the next engine.
+ORBIT, MODAL, WOB, ZIP, COIL, ACID, OPL and GLOSS as one firmware for the M-VAVE FM-1, on [fm1-base](https://github.com/charlesvestal/fm1-base) (MPL-2.0). PRESET runs through all 151 sounds and changes engine on the way; ALGORITHM goes straight to the next engine.
 
 ## Firmware
 
@@ -38,6 +38,7 @@ Install files, newest last. Back up the unit first.
 | `firmware/pump-fm1-r27.fwsc` | and a bass beside the drums, each step with a note of its own | the same |
 | `firmware/pump-fm1-r28.fwsc` | and all of a drum's sound to edit, locks, fills and WHEN for the drums, four more kits | the same |
 | `firmware/pump-fm1-r29.fwsc` | the same, with a review's fixes, and beats and drum sounds to and from Thunder Plus | the same |
+| `firmware/pump-fm1-r30.fwsc` | and GLOSS | the same |
 
 r2: the limiter sees a peak coming and turns down for it (it cut the tops off when loud notes lined up); COIL fades a ringing spring before another note takes it, and is 3 dB lower and lighter; LATE and a count take the place of CPU on the screen if a block was ever not ready in time.
 
@@ -95,7 +96,9 @@ r28: EDIT on the drums' page, their locks, CHANCE past 100 %, and the kits NINE,
 
 r29: the presets page moves the beats and the drums' sounds to and from Thunder Plus (messages 06 and 07, `app/user.h`; `presets/drums.js`). Fixed: PITCH goes on from its own value once REC is off; another step picked while a step's key is held keeps its own hit; a bass note ringing while nothing plays stops when muted; a slide past a FILL step that isn't played ties. Every engine's presets are as wide as its settings, which gives 12 KB of flash back.
 
-**Going back to an older version:** save your own presets to a file with the presets page first. Before r19 the firmware doesn't know ACID, RING or FLANGE, before r22 not OPL, before r24 not SLIDE, WHEN and RAMP (it empties the steps with SLIDE or WHEN, notes and all, and a pattern with RAMP loses its sound and its locks; the presets page doesn't save patterns, so set these to OFF and ALWAYS, and SAVE, before going back), before r26 only one kit for all drums (with several, it starts from DEEP and the drums' knobs at 0; the beats stay), before r27 not the bass, before r28 not the drums' locks, edits and new kits (it leaves these alone, plays the new kits as one of the old ones, and they are there again after an update, except the locks of beats changed meanwhile). It leaves out presets, patterns' sounds and locks that use what it doesn't know, and once it saves, they are gone, the mixed kits, the drums' knobs and their mutes too. r15's paste leaves the drums behind. It also starts from its default sound.
+r30: GLOSS (`gloss.h`), pump GLOSS's hyperpop engine: seven machines (RUBBER, CHIP, VOICE, SUPER, DIGI, PLUCK, BUBBLE), each with four controls of its own on the page MAIN, 6 notes, 25 presets, all of the plugin's settings. It sounds as the plugin does, within some 0.3 dB in most octaves (`tools/check/gcmp.cpp`; what starts at a random phase differs more down low), 4 dB lower before the presets' VOLUMEs. DIGI's waves are worked out in the first tenths of a second after the engine is chosen, the ones needed first. With a new beat and bass line, longest block at 245 MHz: HYPER CHORD 67 % (6 notes), 74 with the delay and the reverb; FIZZY DROPS 79. The screen's fonts are stored trimmed (`font_trim`): the same pixels, 25 KB less.
+
+**Going back to an older version:** save your own presets to a file with the presets page first. Before r19 the firmware doesn't know ACID, RING or FLANGE, before r22 not OPL, before r24 not SLIDE, WHEN and RAMP (it empties the steps with SLIDE or WHEN, notes and all, and a pattern with RAMP loses its sound and its locks; the presets page doesn't save patterns, so set these to OFF and ALWAYS, and SAVE, before going back), before r26 only one kit for all drums (with several, it starts from DEEP and the drums' knobs at 0; the beats stay), before r30 not GLOSS, before r27 not the bass, before r28 not the drums' locks, edits and new kits (it leaves these alone, plays the new kits as one of the old ones, and they are there again after an update, except the locks of beats changed meanwhile). It leaves out presets, patterns' sounds and locks that use what it doesn't know, and once it saves, they are gone, the mixed kits, the drums' knobs and their mutes too. r15's paste leaves the drums behind. It also starts from its default sound.
 
 `firmware/SHA256SUMS` has their checksums. Add a file for each release; don't replace one.
 
@@ -124,7 +127,7 @@ TEMPO also times WOB's wobble and ZIP's SYNC; a MIDI clock takes over from it.
 
 Hold SAVE for a second: the sound becomes a new preset ("COIL 1"), 56 in all. The PRESET knob goes through them after the engine's own. Hold HOME for two seconds on one to delete it. A preset is the engine's settings; the LFO, the arpeggiator and the effects stay as they are.
 
-`presets/index.html` moves them between the FM-1 (USB, Web MIDI: Chrome or Edge, on a computer or Android) and Thunder Plus's presets files and songs; it is published at https://matthettich.github.io/pump/fm1/ with every push to main. All seven engines are in Thunder Plus (OPL as part of PHASE) with the same settings (`presets/spec.js` is generated from the plugins' tables), so the values go across as they are. COIL has more there: its digital models, bowing and modulation are left out on the FM-1. The messages are described in `app/user.h`.
+`presets/index.html` moves them between the FM-1 (USB, Web MIDI: Chrome or Edge, on a computer or Android) and Thunder Plus's presets files and songs; it is published at https://matthettich.github.io/pump/fm1/ with every push to main. All eight engines are in Thunder Plus (OPL as part of PHASE) with the same settings (`presets/spec.js` is generated from the plugins' tables), so the values go across as they are. COIL has more there: its digital models, bowing and modulation are left out on the FM-1. The messages are described in `app/user.h`.
 
 ## The sequencer
 
@@ -178,8 +181,9 @@ KICK, SNARE, HAT, PERC and BASS, synthesised, beside whatever the synth plays an
 - `presets/`: the page that moves presets, beats and drum sounds to and from Thunder Plus. `drums.js` is what turns one's drums into the other's, `kits.js` comes from `tools/gen_kits.c`: run it again when a kit changes.
 - `tools/check/cores.h`: the second core for the checks, as a thread with `-DTHREADS` (for the race detector).
 - `tools/check/bass.c`: the bass in tune on every note, without a click from one to the next.
+- `tools/check/share.c`: GLOSS works in the memory of ZIP and COIL: they play after it exactly what they play without it.
 - `tools/check/shed.c`: a note taken away for want of time, in every engine, without a click.
-- `tools/check/ocmp.cpp`: each OPL preset through pump PHASE and through this one.
+- `tools/check/ocmp.cpp`, `gcmp.cpp`: each OPL preset through pump PHASE and through this one; each GLOSS preset through the plugin and through this one.
 - `tools/check/loud.c`: how loud each preset plays; `loud check` fails if one is over 2 dB from where it should be. After a change to presets: `loud fit > tools/loudness.inc`, then `gen_presets`.
 - `tools/check/seq.c`: the sequencer's timing, wild patterns and locks in all engines, the MIDI clock, recording, and the effects at their limits, for sanitizers.
 - `tools/check/emu_load.sh`: the CPU load in [fm1-emu](https://github.com/joakimeriksson/fm1-emu) with `FM1_STRICT=1` at 245 MHz, which is as fast as a real one.

@@ -27,7 +27,7 @@ li label { display: flex; gap: 12px; align-items: center; flex: 1 1 260px; min-h
 input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--go); flex: none; }
 .file input { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .eng { font-weight: 700; width: 4.5em; flex: none; }
-.e0 { color: #be8cff; } .e1 { color: #ffb45a; } .e2 { color: #ff7ab8; } .e3 { color: #f6f05a; } .e4 { color: #5cebd0; } .e5 { color: #7cff5a; } .e6 { color: #6aaeff; }
+.e0 { color: #be8cff; } .e1 { color: #ffb45a; } .e2 { color: #ff7ab8; } .e3 { color: #f6f05a; } .e4 { color: #5cebd0; } .e5 { color: #7cff5a; } .e6 { color: #6aaeff; } .e7 { color: #ff8ed2; }
 .note { flex: 1 0 100%; max-width: none; color: var(--dim); font-size: .9rem; margin: 0; }
 select { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--dim); min-height: 44px; padding: 0 8px; max-width: 100%; }
 .lanes { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 12px 0; } .lanes label { display: grid; gap: 4px; font-weight: 600; } .lanes select { width: 100%; }
@@ -50,7 +50,7 @@ select { font: inherit; color: var(--ink); background: var(--bg); border: 1px so
       <button class="main" id="export" disabled>Save a file for Thunder Plus</button>
       <button id="keep" disabled>Store what’s playing</button>
     </div>
-    <p class="note" style="margin-top:12px">In Thunder Plus, open the file with File → Import → Presets and FM patches… The sounds show up under “This song” in the Orbit, pump Modal, Wob, Zip, Coil, Acid and Phase engines, and their live versions. OPL sounds go to Phase, as its PC card with two operators.</p>
+    <p class="note" style="margin-top:12px">In Thunder Plus, open the file with File → Import → Presets and FM patches… The sounds show up under “This song” in the Orbit, pump Modal, Wob, Zip, Coil, Acid, Phase and Gloss engines, and their live versions. OPL sounds go to Phase, as its PC card with two operators.</p>
   </section>
   <section aria-labelledby="h3">
     <h2 id="h3">Beats and drums</h2>
@@ -74,7 +74,7 @@ select { font: inherit; color: var(--ink); background: var(--bg); border: 1px so
   </section>
   <section aria-labelledby="h2">
     <h2 id="h2">From Thunder Plus</h2>
-    <p>Open a presets file or a song. Every pad and preset that uses one of the seven engines (of Phase, the PC card with two operators) is listed. A song’s beats and a kit’s drums show up above.</p>
+    <p>Open a presets file or a song. Every pad and preset that uses one of the eight engines (of Phase, the PC card with two operators) is listed. A song’s beats and a kit’s drums show up above.</p>
     <span class="file" id="drop"><label>Open a file<input type="file" id="file" accept=".json,.thunder,application/json"></label></span>
     <ul id="tp"></ul>
     <div class="row"><button class="main" id="storeall" disabled>Store the ticked ones on the FM-1</button></div>
@@ -86,7 +86,7 @@ select { font: inherit; color: var(--ink); background: var(--bg); border: 1px so
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
-const TP = ["porbit", "pmodal", "pwob", "pzip", "pcoil", "pacid", "pphase"];          // Thunder Plus's names; with an l at the end the live ones
+const TP = ["porbit", "pmodal", "pwob", "pzip", "pcoil", "pacid", "pphase", "pgloss"];          // Thunder Plus's names; with an l at the end the live ones
 const WITH = { 6: { engine: 2, chip: 1 } };                                                 // OPL is one of the engines in pump PHASE there: its PC card with two operators
 const NAME = 16, NOW = 127, FREE = 126, WHY = ["", "there is no room left (56 presets)", "the FM-1 didn’t understand it", "the FM-1 couldn’t save it", "there is nothing there", "that place has another preset now. Connect again to see it"];
 let dev = null, waiting = null, queue = Promise.resolve(), places = 0, safe = false, list = [], found = [];
@@ -239,7 +239,7 @@ async function exportFile() {
   say(picked.length ? "Saved " + sounds.length + " preset" + (sounds.length > 1 ? "s" : "") + " to a file." : "Nothing ticked, so the file has what’s playing now.");
 }
 
-/* ---- from Thunder Plus: engine presets, and pads (in presets, in a song's kit) that play one of the seven */
+/* ---- from Thunder Plus: engine presets, and pads (in presets, in a song's kit) that play one of the eight */
 function fromFile(j) {
   const all = [], seen = new Set();
   const add = (name, engine, p, drive) => {
@@ -274,7 +274,7 @@ async function openFile(f) {
     li.button("Play", async () => { await store(s, NOW); say("Playing “" + s.name + "” on the FM-1. It isn’t stored yet."); });
     li.button("Store", async () => { await store(s, FREE); await refresh(); say("Stored “" + s.name + "”."); }); });
   buttons();
-  say(found.length ? "Found " + found.length + " sound" + (found.length > 1 ? "s" : "") + " for the FM-1 in “" + f.name + "”." : tpSong ? "No synth sounds for the FM-1 in “" + f.name + "”, but its " + (tpSong.parts.length ? "beats and drums" : "drums") + " are under Beats and drums." : "Nothing in “" + f.name + "” uses Orbit, pump Modal, Wob, Zip, Coil, Acid or Phase’s PC card.", !found.length && !tpSong);
+  say(found.length ? "Found " + found.length + " sound" + (found.length > 1 ? "s" : "") + " for the FM-1 in “" + f.name + "”." : tpSong ? "No synth sounds for the FM-1 in “" + f.name + "”, but its " + (tpSong.parts.length ? "beats and drums" : "drums") + " are under Beats and drums." : "Nothing in “" + f.name + "” uses Orbit, pump Modal, Wob, Zip, Coil, Acid, Gloss or Phase’s PC card.", !found.length && !tpSong);
 }
 $("connect").onclick = () => { $("connect").disabled = true; queue = queue.then(() => act(find)).then(() => { $("connect").disabled = false; }); queue.then(() => { if (dev) act(refresh); }); };
 $("export").onclick = () => act(exportFile);

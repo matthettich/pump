@@ -9,16 +9,17 @@
 #include "dsp.h"
 #include "fastmath.h"
 
-static const char *const ENG_NAME[NENG] = {"ORBIT", "MODAL", "WOB", "ZIP", "COIL", "ACID", "OPL"};
-static const pspec_t *const SPEC[NENG] = {OR_SPEC, MO_SPEC, WO_SPEC, ZI_SPEC, CO_SPEC, AC_SPEC, OL_SPEC};
-static const preset_t *const PRE[NENG] = {OR_PRESET, MO_PRESET, WO_PRESET, ZI_PRESET, CO_PRESET, AC_PRESET, OL_PRESET};
-static const int NPRE[NENG] = {OR_NPRESET, MO_NPRESET, WO_NPRESET, ZI_NPRESET, CO_NPRESET, AC_NPRESET, OL_NPRESET};
+static const char *const ENG_NAME[NENG] = {"ORBIT", "MODAL", "WOB", "ZIP", "COIL", "ACID", "OPL", "GLOSS"};
+static const pspec_t *const SPEC[NENG] = {OR_SPEC, MO_SPEC, WO_SPEC, ZI_SPEC, CO_SPEC, AC_SPEC, OL_SPEC, GS_SPEC};
+static const preset_t *const PRE[NENG] = {OR_PRESET, MO_PRESET, WO_PRESET, ZI_PRESET, CO_PRESET, AC_PRESET, OL_PRESET, GS_PRESET};
+static const int NPRE[NENG] = {OR_NPRESET, MO_NPRESET, WO_NPRESET, ZI_NPRESET, CO_NPRESET, AC_NPRESET, OL_NPRESET, GS_NPRESET};
 #define NPAGE 4
 static const char *const PAGE_NAME[NENG][NPAGE] = {
     {"MAIN", "SHAPE", "MOTION", "ENVELOPE"}, {"MAIN", "OBJECT", "EXCITER", "OUT"}, {"MAIN", "SPECTRUM", "WOBBLE", "ENVELOPE"},
     {"MAIN", "FRAME", "LOOP", "ENVELOPE"}, {"MAIN", "SPRING", "KICK", "RING"},
     {"MAIN", "ACCENT", "VOICE", "ENVELOPE"},
-    {"MAIN", "OP 1", "OP 2", "ENVELOPE"}};
+    {"MAIN", "OP 1", "OP 2", "ENVELOPE"},
+    {"MAIN", "PITCH", "DIRT", "ENVELOPE"}};
 static const uint8_t PAGE[NENG][NPAGE][4] = {
     {{OR_CHAOS, OR_SYNC, OR_CUTOFF, OR_RESO}, {OR_SYSTEM, OR_AXIS, OR_WIDTH, OR_DRIVE},
      {OR_ENV_CHAOS, OR_ENV_CUT, OR_MOD_DECAY, OR_DRIFT_CHAOS}, {OR_ATTACK, OR_DECAY, OR_SUSTAIN, OR_RELEASE}},
@@ -33,7 +34,12 @@ static const uint8_t PAGE[NENG][NPAGE][4] = {
     {{AC_CUTOFF, AC_RES, AC_ENV_MOD, AC_DECAY}, {AC_ACCENT, AC_SLIDE, AC_WAVE, AC_DRIVE},
      {AC_MODEL, AC_SUB, AC_OSC2, AC_DETUNE}, {AC_ATTACK, AC_SUSTAIN, AC_RELEASE, AC_VOLUME}},
     {{OL_OP1_LEVEL, OL_FEEDBACK, OL_OP1_RATIO, OL_OP1_DECAY}, {OL_OP1_WAVE, OL_OP1_ATTACK, OL_OP1_SUSTAIN, OL_OP1_FINE},
-     {OL_OP2_WAVE, OL_OP2_RATIO, OL_ALGORITHM, OL_VOLUME}, {OL_OP2_ATTACK, OL_OP2_DECAY, OL_OP2_SUSTAIN, OL_OP2_RELEASE}}};
+     {OL_OP2_WAVE, OL_OP2_RATIO, OL_ALGORITHM, OL_VOLUME}, {OL_OP2_ATTACK, OL_OP2_DECAY, OL_OP2_SUSTAIN, OL_OP2_RELEASE}},
+    {{GS_CTL_A, GS_CTL_B, GS_CTL_C, GS_CTL_D}, {GS_MACHINE, GS_PITCH_ENV, GS_PITCH_TIME, GS_CUTOFF},
+     {GS_DRIVE, GS_CRUSH_BITS, GS_CRUSH_RATE, GS_WIDTH}, {GS_ATTACK, GS_DECAY, GS_SUSTAIN, GS_RELEASE}}};
+/* GLOSS's four controls are other ones in each machine */
+static const char *const GLOSS_CTL[7][4] = {{"RATIO", "INDEX", "FEEDBACK", "BOUNCE"}, {"WAVE", "PULSE W", "SYNC", "RING"}, {"VOWEL", "SIZE", "BREATH", "MOVE"}, {"DETUNE", "MIX", "SHAPE", "OCTAVE"},
+    {"WAVE", "BITS", "FOLD", "WARP"}, {"DAMP", "BRIGHT", "STRETCH", "BODY"}, {"CHIRP", "TIME", "WET", "FIZZ"}};
 
 /* the other pages, by their button: every setting of the engine in turn (EDIT), the LFO, the arpeggiator ... */
 enum { V_SOUND, V_EDIT, V_LFO, V_ARP, V_FX, V_GLO, V_SEQ, V_DRUM };
@@ -78,7 +84,7 @@ static const int8_t DRUM_PAGE[28] = {DG_TUNE, DG_DECAY, DG_TONE, DG_LEVEL, DG_ST
 static const int8_t BASS_PAGE[20] = {DG_PITCH, DG_DECAY, DG_DRIVE, DG_LEVEL, DG_STEP, DG_OWN, DG_HITS, DG_CHANCE, DG_KIT, DG_PUMP, DG_VOLUME, DG_SHIFT, DG_DICE, DG_EUCLID, DG_MUTE, DG_LENGTH, DG_HOLD, DG_PUNCH, DG_BFALL, -1};
 static const pspec_t SPEED_SPEC = {"SPEED", 0.0f, 1.0f, 1.0f, 0, 1, 0, OFF_ON};       /* (as wide as the page has room for) */
 static const pspec_t CLOCK_SPEC = {"CLK OUT", 0.0f, 1.0f, 1.0f, 0, 1, 0, OFF_ON};
-static const int NPS[NENG] = {OR_NP, MO_NP, WO_NP, ZI_NP, CO_NP, AC_NP, OL_NP};
+static const int NPS[NENG] = {OR_NP, MO_NP, WO_NP, ZI_NP, CO_NP, AC_NP, OL_NP, GS_NP};
 
 #define SET_MAGIC 0x504D5035u            /* "PMP5" */
 #define SET_MAGIC4 0x504D5034u           /* "PMP4": without fx2[] */
@@ -661,7 +667,7 @@ static int lock_id(int k)                /* the lock number of what K1..K4 turns
     if (pg.view == V_LFO) return k == LF_TO ? -1 : LOCK_LFO(k);
     if ((pg.view != V_SOUND && pg.view != V_EDIT) || i < 0) return -1;
     if ((e == ENG_ORBIT && (i == OR_VOICES || i == OR_VOICE_MODE)) || (e == ENG_MODAL && (i == MO_VOICES || i == MO_VOICE_MODE)) || (e == ENG_WOB && i == WO_LEGATO)
-        || (e == ENG_ZIP && (i == ZI_VOICES || i == ZI_VOICE_MODE)) || (e == ENG_COIL && i == CO_VOICES) || (e == ENG_OPL && (i == OL_VOICES || i == OL_VOICE_MODE))) return -1;       /* (these let go of what sounds) */
+        || (e == ENG_ZIP && (i == ZI_VOICES || i == ZI_VOICE_MODE)) || (e == ENG_COIL && i == CO_VOICES) || (e == ENG_OPL && (i == OL_VOICES || i == OL_VOICE_MODE)) || (e == ENG_GLOSS && i == GS_MODE)) return -1;       /* (these let go of what sounds) */
     return LOCK_ENG(e, i);
 }
 static int lock_at(int id, int step)     /* its place, -1 none */
@@ -1175,6 +1181,7 @@ static void turn_k(int k, int32_t e)
     else if (set.eng == ENG_MODAL) again = i == MO_VOICES;
     else if (set.eng == ENG_ZIP) again = i == ZI_VOICES || i == ZI_VOICE_MODE;
     else if (set.eng == ENG_OPL) again = i == OL_VOICES || i == OL_VOICE_MODE;
+    else if (set.eng == ENG_GLOSS) again = i == GS_MODE;
     dsp_set(set.eng, set.v, again);
 }
 static void show(int view)               /* a page's button: there, or back from it */
@@ -1536,7 +1543,7 @@ static void input(void)
 void app_input_only(void) { input(); }
 
 /* ---- drawing: colours add on the black, so the paths glow where they cross */
-static const uint8_t HUE[NENG + 1 + COIL_VOICES + 5][3] = {{0xBE, 0x8C, 0xFF}, {0xFF, 0xC1, 0x5E}, {0xA3, 0x6B, 0xFF}, {0xF2, 0xFF, 0x3D}, {0x4D, 0xE8, 0xD0}, {0x7C, 0xFF, 0x5A}, {0x4A, 0x9C, 0xFF},
+static const uint8_t HUE[NENG + 1 + COIL_VOICES + 5][3] = {{0xBE, 0x8C, 0xFF}, {0xFF, 0xC1, 0x5E}, {0xA3, 0x6B, 0xFF}, {0xF2, 0xFF, 0x3D}, {0x4D, 0xE8, 0xD0}, {0x7C, 0xFF, 0x5A}, {0x4A, 0x9C, 0xFF}, {0xFF, 0x6E, 0xC7},
     {0xFF, 0x3D, 0xA8}, {0x4D, 0xE8, 0xD0}, {0xFF, 0x8A, 0x4A}, {0x9B, 0x8C, 0xFF}, {0xE8, 0xF0, 0x5A},
     {0x2C, 0xD2, 0xC0}, {0xFF, 0x5C, 0xA6}, {0xA8, 0x7A, 0xFF}, {0xE2, 0xAC, 0x2E}, {0x5A, 0xB0, 0xFF}};
 enum { H_LOOP = NENG, H_SPRING, H_SEQ = H_SPRING + COIL_VOICES };         /* past the engines' own: ZIP's loop, COIL's four springs, the sequencer's teal, pink, purple and mustard, and the bass's blue */
@@ -1772,6 +1779,30 @@ static void view_opl(float dt)           /* two cycles in fat pixels, as a card 
     else { cv_rect(214, 106, 12, 1, C_GRAY); cv_rect(226, 106, 1, 18, C_GRAY); cv_rect(214, 124, 13, 1, C_GRAY); cv_rect(215, 123, 1, 3, C_GRAY); cv_rect(216, 122, 1, 5, C_GRAY); }
     if (!on && !seen) cv_text((VW - text_w(&FONT_XS, "PLAY A NOTE")) / 2, 72, &FONT_XS, "PLAY A NOTE", C_GRAY);
 }
+static void view_gloss(float dt)         /* a ribbon of the wave: pink over blue over white, thrown up by the pitch envelope and let fall */
+{
+    static float cur[ZIP_WAVE], hop, spin;
+    static uint32_t seen;
+    static const char *const M[7] = {"RUBBER", "CHIP", "VOICE", "SUPER", "DIGI", "PLUCK", "BUBBLE"};
+    float top = 0.05f, on = dsp_view.voices ? 1.0f : 0.0f;
+    int i, k;
+    if (dsp_view.zgrab != seen) { seen = dsp_view.zgrab; for (i = 0; i < ZIP_WAVE; i++) cur[i] = dsp_view.zw[i]; }
+    else if (on == 0.0f) for (i = 0; i < ZIP_WAVE; i++) cur[i] *= fm_maxf(0.0f, 1.0f - 6.0f * dt);
+    for (i = 0; i < ZIP_WAVE; i++) top = fm_maxf(top, fm_fabsf(cur[i]));
+    top = 34.0f * fm_minf(1.0f, 0.35f + 1.6f * top) / top;
+    hop += (dsp_view.clev[0] * 26.0f - hop) * fm_minf(1.0f, 30.0f * dt); spin += dt * (0.1f + 0.5f * on); spin -= fm_floorf(spin);
+    for (k = 2; k >= 0; k--) {
+        int32_t py = 0, dy = (int32_t)((float)k * (5.0f + 0.4f * hop) + 0.5f);
+        for (i = 0; i < ZIP_WAVE; i++) {
+            int32_t y = clamp(74 - (int32_t)(cur[i] * top + (k ? -hop : hop) * 0.5f) + dy - 6, 14, 138), lo = i && py < y ? py : y, hi = i && py > y ? py : y;
+            float sh = 0.5f + 0.5f * fm_sin_turns(fm_fabsf((float)i * (1.0f / 58.0f) + spin) - fm_floorf(fm_fabsf((float)i * (1.0f / 58.0f) + spin)));
+            cv_rect(4 + i * 2, lo, 2, hi - lo + 5, shade(k == 2 ? H_SEQ + 4 : k == 1 ? H_SEQ + 2 : ENG_GLOSS, (0.45f + 0.55f * on) * (k ? 0.8f : 1.0f), k ? 0.0f : 0.55f * sh * sh));      /* (a highlight wanders along it) */
+            py = y;
+        }
+    }
+    cv_text(4, 1, &FONT_XS, M[clamp((int)set.v[GS_MACHINE], 0, 6)], C_GRAY);
+    if (!on && !seen) cv_text(236 - text_w(&FONT_XS, "PLAY A NOTE"), 1, &FONT_XS, "PLAY A NOTE", C_GRAY);
+}
 static void view_coil(float dt)
 {
     /* the tank: a spring a voice, each its colour. A kick runs up and down it (its fast ripples ahead of the slow ones, as in the
@@ -1991,6 +2022,7 @@ static void draw_view(uint32_t now)
         else if (set.eng == ENG_ZIP) view_zip(dt);
         else if (set.eng == ENG_ACID) view_acid(dt);
         else if (set.eng == ENG_OPL) view_opl(dt);
+        else if (set.eng == ENG_GLOSS) view_gloss(dt);
         else view_coil(dt);
     }
     cv_blit(0, VY);
@@ -2022,6 +2054,11 @@ static void seq_text(int i, float v, char *t)
     else if (i == SQ_ROOT) note_text(n, t);
     else value_text(&SQ_SPEC[i], v, t);
 }
+static const char *knob_name(int k, const pspec_t *s)
+{
+    int i = knob(k);
+    return set.eng == ENG_GLOSS && i >= GS_CTL_A && i <= GS_CTL_D ? GLOSS_CTL[clamp((int)set.v[GS_MACHINE], 0, 6)][i - GS_CTL_A] : s->name;
+}
 static void knob_text(int k, char *t)    /* what K1..K4 stands at */
 {
     float *v;
@@ -2052,7 +2089,7 @@ static void tell(uint32_t now)           /* a screen reader: the knob being turn
         if (!(s = knob_of(k, &v))) continue;
         knob_text(k, x);
         cat(t, " ");
-        cat(t, s->name);
+        cat(t, knob_name(k, s));
         cat(t, " ");
         cat(t, x);
         if (!one) cat(t, ",");
@@ -2093,7 +2130,7 @@ static void draw_bars(uint32_t now)
         fit(t);
         cv_text(cx, 17, &FONT_XS, t, hot || own ? C_WHITE : hue);
         t[0] = 0;
-        cat(t, pg.view == V_SOUND && set.eng == ENG_WOB && i == WO_WOB_CUT ? "WOBBLE" : s->name);
+        cat(t, pg.view == V_SOUND && set.eng == ENG_WOB && i == WO_WOB_CUT ? "WOBBLE" : knob_name(k, s));
         fit(t);
         cv_text(cx, 2, &FONT_XS, t, hot || own ? C_WHITE : C_GRAY);
         if (own) cv_rect(cx, 40, 55, 2, C_WHITE);        /* locked: underlined */

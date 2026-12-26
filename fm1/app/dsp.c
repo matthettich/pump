@@ -210,7 +210,7 @@ static void vm_off(int note)
         }
 }
 static int sliding;                      /* the voices whose slide moved in this chunk, a bit each */
-static const int NPS[NENG] = {OR_NP, MO_NP, WO_NP, ZI_NP, CO_NP, AC_NP, OL_NP};
+static const int NPS[NENG] = {OR_NP, MO_NP, WO_NP, ZI_NP, CO_NP, AC_NP, OL_NP, GS_NP};
 static float P[MAXP];                    /* the settings playing, as the plugin's parameters */
 static int eng, newest;
 /* each engine's VOLUME has a trim of its own (vol_to = ...), so that at 0 dB its middling preset is as loud as another's: tools/check/loud.c */
@@ -966,7 +966,7 @@ typedef struct {
     float inv, comp;                     /* the filter's, at the end of the last chunk; inv 0: a new note */
 } zv_t;
 static zv_t zv[ZIP_VOICES];
-static union { int16_t zip[ZIP_VOICES][2][2][ZIP_LOOP]; float coil[COIL_VOICES][3][2048]; struct { uint16_t log[2][1024], exp[256], sine[256]; } opl; } zcmem POOL;   /* one engine plays at a time */
+static union { int16_t zip[ZIP_VOICES][2][2][ZIP_LOOP]; float coil[COIL_VOICES][3][2048]; struct { uint16_t log[2][1024], exp[256], sine[256]; } opl; struct { float line[GLOSS_VOICES][2][1476]; int16_t wave[6][2080]; } gloss; } zcmem POOL;   /* one engine plays at a time */
 #define zbuf zcmem.zip
 static float zre[4096] POOL, zim[4096] POOL, zshape[2048] POOL;     /* one frame's workspace; tilt and the two cuts by bin */
 static float zpow[256];                                     /* a stored byte as a power */
@@ -1918,6 +1918,8 @@ static void coil_render(float *L, float *R)
 #include "acid.h"
 /* ------------------------------------------------------------------- OPL --- */
 #include "opl.h"
+/* ----------------------------------------------------------------- GLOSS --- */
+#include "gloss.h"
 
 /* ------------------------------------------------------------------ host --- */
 static void voice_cmd(int kind, int voice, int note, float vel)
@@ -1928,16 +1930,19 @@ static void voice_cmd(int kind, int voice, int note, float vel)
     else if (eng == ENG_ZIP) zip_cmd(kind, voice, note, vel);
     else if (eng == ENG_ACID) acid_cmd(kind, voice, note, vel);
     else if (eng == ENG_OPL) opl_cmd(kind, voice, note, vel);
+    else if (eng == ENG_GLOSS) gloss_cmd(kind, voice, note, vel);
     else coil_cmd(kind, voice, note, vel);
 }
 static void apply(int fresh)
 {
+    if (fresh && eng != ENG_GLOSS) { gd.done = 0; gd.have = 0u; gd.at = -1; }        /* (its waves' memory is another's now) */
     if (eng == ENG_ORBIT) orbit_apply(fresh);
     else if (eng == ENG_MODAL) modal_apply(fresh);
     else if (eng == ENG_WOB) wob_apply(fresh);
     else if (eng == ENG_ZIP) zip_apply(fresh);
     else if (eng == ENG_ACID) acid_apply(fresh);
     else if (eng == ENG_OPL) opl_apply(fresh);
+    else if (eng == ENG_GLOSS) gloss_apply(fresh);
     else coil_apply(fresh);
     if (fresh) { vol_now = vol_to; newest = 0; }
     dsp_view.eng = eng;
@@ -1945,7 +1950,7 @@ static void apply(int fresh)
 
 static int own_glide(void)               /* the engine glides between tied notes by itself */
 {
-    static const uint8_t G[NENG] = {OR_GLIDE, MO_GLIDE, WO_GLIDE, ZI_GLIDE, 0, AC_SLIDE, OL_GLIDE};
+    static const uint8_t G[NENG] = {OR_GLIDE, MO_GLIDE, WO_GLIDE, ZI_GLIDE, 0, AC_SLIDE, OL_GLIDE, GS_GLIDE};
     return eng != ENG_COIL && P[G[eng]] > 0.5f;
 }
 static void slide_tick(int c)            /* SLIDE: there in some 80 ms. MODAL and COIL work out a filter for every partial, so theirs moves once a block */
@@ -1955,7 +1960,7 @@ static void slide_tick(int c)            /* SLIDE: there in some 80 ms. MODAL an
     if (slow && c) return;
     for (i = 0; i < 8; i++) if (vm.sl[i] != 0.0f) { vm.sl[i] *= slow ? 0.8128f : 0.97442f; if (fm_fabsf(vm.sl[i]) < 0.01f) vm.sl[i] = 0.0f; sliding |= 1 << i; }
 }
-static const int NV[NENG] = {ORBIT_VOICES, MODAL_VOICES, 1, ZIP_VOICES, COIL_VOICES, 1, OPL_VOICES};     /* the voices an engine has */
+static const int NV[NENG] = {ORBIT_VOICES, MODAL_VOICES, 1, ZIP_VOICES, COIL_VOICES, 1, OPL_VOICES, GLOSS_VOICES};     /* the voices an engine has */
 #include "seq.h"
 #include "drums.h"
 #include "play.h"
@@ -2186,6 +2191,7 @@ void dsp_render(float *l, float *r, int n)
         else if (eng == ENG_ZIP) zip_render(l + c, r + c);
         else if (eng == ENG_ACID) acid_render(l + c, r + c);
         else if (eng == ENG_OPL) opl_render(l + c, r + c);
+        else if (eng == ENG_GLOSS) gloss_render(l + c, r + c);
         else coil_render(l + c, r + c);
         if ((eng == ENG_WOB || eng == ENG_ACID) && (vm.down != 0.0f || vm.v0soft != 0.0f)) {
             float d = vm.down, dd = (vm.v0soft - d) * (1.0f / CH);
