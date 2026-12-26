@@ -790,13 +790,25 @@ static int punch_clear(int step, uint32_t m)     /* these gone from a step, or f
 static void punch_rec(uint32_t m)
 {
     static uint32_t was;
+    static int16_t from[PU_N];           /* where each was pressed: pattern << 8 | step */
     static int at = -1;                  /* as dsp_view.near had it */
     int near = dsp_rec && dsp_play ? dsp_view.near : -1;
     if (at >= 0 && near >= 0 && near != at && at >> 16 == near >> 16) {      /* (begun anew: what was left out isn't played over) */
         int pat = at >> 8 & 255, n = dsp_pat[pat].steps, same = pat == (near >> 8 & 255), to = same ? near & 255 : n, k = at & 255, i;
-        for (i = 0; i < n && k != to && was & m; i++) { punch_put(pat, k, was & m, LOCK_PUNCH); if (++k >= n && same) k = 0; }
+        for (i = 0; i < n && k != to && was & m; i++) {
+            uint32_t *w = dsp_lock[pat], old = 0;        /* (another take's beginnings under it are over) */
+            int j;
+            punch_put(pat, k, was & m, LOCK_PUNCH);
+            for (j = 0; j < PU_N; j++) if ((was & m) >> j & 1u && from[j] != (pat << 8 | k)) old |= 1u << j;
+            for (j = 0; j < NLOCK; j++) if (w[j] >> 22 == LOCK_PUNCH_AT + 1 && (int)(w[j] >> 16 & 63u) == k && w[j] & old) w[j] = w[j] & 65535u & ~old ? w[j] & ~old : 0u;
+            if (++k >= n && same) k = 0;
+        }
     }
-    if (near >= 0 && m & ~was) { punch_put(near >> 8 & 255, near & 255, m & ~was, LOCK_PUNCH); punch_put(near >> 8 & 255, near & 255, m & ~was, LOCK_PUNCH_AT); }
+    if (near >= 0 && m & ~was) {
+        int j;
+        for (j = 0; j < PU_N; j++) if ((m & ~was) >> j & 1u) from[j] = (int16_t)(near & 0xFFFF);
+        punch_put(near >> 8 & 255, near & 255, m & ~was, LOCK_PUNCH); punch_put(near >> 8 & 255, near & 255, m & ~was, LOCK_PUNCH_AT);
+    }
     at = near; was = near >= 0 ? m : 0u;         /* (held as recording begins: pressed there) */
 }
 static int blink(void) { return plat_ms() % 320u < 200u; }

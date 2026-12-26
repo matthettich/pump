@@ -194,6 +194,13 @@ int main(void)
         ok(lock_what(LOCK_PUNCH_AT, &j) == LK_PUNCH && locks_on(0, 0) == 0, "no knob's lock", 0);
         memset(dsp_lock, 0, sizeof dsp_lock); dsp_lock_edits++;
     }
+    {                                    /* a key held goes before what is recorded, though that begins anew meanwhile; and after the key it is back */
+        dsp_init(); dsp_punch = 0; sq.on = 0; memset(&pl, 0, sizeof pl); memset(&pstep, 0, sizeof pstep);
+        pstep.now = 1u << PU_STUT; punch_run(A, B); dsp_punch = 1u << PU_REV; punch_run(A, B); k = pl.what == PU_REV;
+        pstep.anew = 1u << PU_STUT; punch_run(A, B); k += pl.what == PU_REV; dsp_punch = 0; punch_run(A, B); k += pl.what == PU_STUT;
+        ok(k == 3, "a key held goes before what is recorded", k);
+        pstep.now = 0; for (n = 0; n < 40; n++) for (i = 0; i < 256; i += CH) punch_run(A + i, B + i);
+    }
     srand(3);                            /* all at once with engines, sequencer and drums, at wild tempos */
     for (n = 0; n < 6000; n++) {
         if (n % 700 == 0) { static const preset_t *const T[NENG] = {OR_PRESET, MO_PRESET, WO_PRESET, ZI_PRESET, CO_PRESET, AC_PRESET, OL_PRESET, GS_PRESET}; dsp_set(n / 700 % NENG, T[n / 700 % NENG][0].v, 1); dsp_play = n / 700 & 1; }

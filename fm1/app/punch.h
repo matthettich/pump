@@ -92,12 +92,13 @@ static int line_new(int what)            /* another one from here on, 0 the soun
     pl.n = n; pl.mono = n > FXD; pl.w = pl.p = pl.t = 0; pl.dir = 1; pl.at = 0.0f;
     return 1;
 }
-static void line_run(float *L, float *R, uint32_t now, uint32_t hit)
+static void line_run(float *L, float *R, uint32_t now, uint32_t hit, uint32_t live)       /* live: the keys down, which go before what is recorded */
 {
     const int16_t *l = LINE, *r;
     int i, k, jump = 0, at = -1, to;     /* jump: another one from this chunk on; at: where in it a slice ends */
     now &= ~((1u << PU_LINE) - 1u); hit &= now;
     for (k = PU_LINE; k < PU_N; k++) if (hit >> k & 1u) pl.when[k - PU_LINE] = ++pl.count;
+    if (live & now) now &= live;
     for (to = 0, k = PU_LINE; k < PU_N; k++) if (now >> k & 1u && (!to || pl.when[k - PU_LINE] > pl.when[to - PU_LINE])) to = k;
     if (to && to == pl.what && hit >> to & 1u) pl.what = 0;      /* (the same one anew: what comes in from here on) */
     if (to != pl.what) jump = line_new(to);
@@ -183,7 +184,7 @@ static void punch_run(float *L, float *R)        /* a chunk */
     if (!now && !pu.on) return;
     pu.was = now; pu.live = live;
     if (now >> PU_LINE) { if (!fx_lent) pl.last[0] = L[0], pl.last[1] = R[0]; }
-    if (now >> PU_LINE || fx_lent) { line_run(L, R, now, hit); any = 1; }
+    if (now >> PU_LINE || fx_lent) { line_run(L, R, now, hit, live); any = 1; }
     for (i = 0; i < PU_LINE; i++) {
         t = now >> i & 1u ? 1.0f : 0.0f;
         pj.m[i] = pu.mix[i];

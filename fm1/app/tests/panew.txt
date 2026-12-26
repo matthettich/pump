@@ -34,3 +34,23 @@ wait 60
 tap PLAY
 wait 60
 expect sounding 0
+# another take's beginning under a longer hold is over: a tap somewhere, then the same key for more than a round
+tap PLAY
+wait 700
+press FX
+wait 30
+key 6 down
+wait 60
+key 6 up
+wait 300
+expect begins 8
+expect locks 2
+key 6 down
+wait 2300
+key 6 up
+release FX
+wait 60
+expect punched 16
+expect locks 17
+tap PLAY
+wait 60
