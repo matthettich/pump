@@ -102,7 +102,8 @@ void dsp_clock(int st);                                  /* render context: MIDI
 #define LOCK_LFO(i) (292 + (i))
 #define LOCK_ENG(e, i) (((e) < 5 ? (e) * MAXP : (e) == ENG_ACID ? 296 : (e) == ENG_OPL ? 368 : 424) + (i))
 #define LOCK_PUNCH (424 + MAXP)           /* a step's punch-ins, a bit each (PU_): one lock a step for all of them, and for that step alone */
-#define LOCK_IDS (LOCK_PUNCH + 1)
+#define LOCK_PUNCH_AT (LOCK_PUNCH + 1)    /* and those of them that were pressed there: they begin anew each time round, though the step before has them too */
+#define LOCK_IDS (LOCK_PUNCH_AT + 1)
 _Static_assert(LOCK_PUNCH == 480, "a lock's number is saved");
 enum { LK_FX = -2, LK_LFO = -3, LK_PUNCH = -4, LK_NONE = -1 };
 static inline int lock_what(int id, int *i)      /* whose it is: an engine, LK_FX, LK_LFO; and *i which of theirs */
@@ -113,7 +114,7 @@ static inline int lock_what(int id, int *i)      /* whose it is: an engine, LK_F
     if (id < 292) { *i = id - 280; return LK_FX; }
     if (id < 296) { *i = id - 292; return LK_LFO; }
     if (id < 296 + MAXP) { *i = id - 296; return ENG_ACID; }
-    if (id == LOCK_PUNCH) return LK_PUNCH;
+    if (id >= LOCK_PUNCH) { *i = id - LOCK_PUNCH; return LK_PUNCH; }
     if (id >= 424) { *i = id - 424; return ENG_GLOSS; }
     if (id >= 368) { *i = id - 368; return ENG_OPL; }
     *i = id - 340; return id < 340 + FX_NP ? LK_FX : LK_NONE;
@@ -166,5 +167,7 @@ typedef struct {
     volatile uint32_t zgrab;             /* loops grabbed so far */
     volatile float clev[COIL_VOICES];    /* COIL: each voice's level; OPL: its two operators' */
     volatile uint32_t chit[COIL_VOICES]; /* and its kicks so far */
+    volatile uint32_t onotes;            /* OPL: its notes so far, and its operators' settings as they play */
+    volatile struct { uint8_t wave[2], ratio[2], fixed[2], add, fb; } oset;
 } dsp_view_t;
 extern dsp_view_t dsp_view;

@@ -45,15 +45,20 @@ float lock_value(uint32_t w)
 static int locks_on(int pat, int step)
 {
     int i, n = 0;
-    for (i = 0; i < NLOCK; i++) { uint32_t w = dsp_lock[pat][i]; n += w >> 22 && w >> 22 != LOCK_PUNCH + 1 && (int)(w >> 16 & 63u) == step; }       /* (punch-ins alone don't end the locks before them) */
+    for (i = 0; i < NLOCK; i++) { uint32_t w = dsp_lock[pat][i]; n += w >> 22 && w >> 22 <= LOCK_PUNCH && (int)(w >> 16 & 63u) == step; }       /* (punch-ins alone don't end the locks before them) */
     return n;
 }
-static __attribute__((noinline)) void punch_step(void)             /* what the step playing has of them */
+static __attribute__((noinline)) void punch_step(int begins)       /* what the step playing has of them; begins: it does now, and so do those pressed there */
 {
-    uint32_t m = 0;
+    uint32_t m = 0, at = 0;
     int i;
-    if (sq.on && sq.k >= 0 && pstep.goes) for (i = 0; i < NLOCK; i++) { uint32_t w = dsp_lock[sq.pat][i]; if (w >> 22 == LOCK_PUNCH + 1 && (int)(w >> 16 & 63u) == sq.k) m |= w & ((1u << PU_N) - 1u); }
+    if (sq.on && sq.k >= 0 && pstep.goes) for (i = 0; i < NLOCK; i++) {
+        uint32_t w = dsp_lock[sq.pat][i];
+        if (w >> 22 <= LOCK_PUNCH || (int)(w >> 16 & 63u) != sq.k) continue;
+        if (w >> 22 == LOCK_PUNCH + 1) m |= w & ((1u << PU_N) - 1u); else at |= w;
+    }
     pstep.now = m;
+    if (begins) pstep.anew |= at & m;
 }
 static void lfo_over(void);
 static void fx_limit(int fresh);
@@ -65,7 +70,7 @@ static void locks_run(int always)
     for (i = 0; i < MAXP; i++) b[i] = setv[i];
     for (i = 0; i < FX_NP; i++) fxp[i] = dsp_fx[i];
     for (i = 0; i < LF_NP; i++) lfop[i] = dsp_lfo[i];
-    if (lk.edits != dsp_lock_edits) punch_step();        /* (recorded or deleted under way) */
+    if (lk.edits != dsp_lock_edits) punch_step(0);       /* (recorded or deleted under way) */
     lk.edits = dsp_lock_edits;
     if (lk.step >= 0)
         for (i = 0; i < NLOCK; i++) {

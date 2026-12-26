@@ -6,7 +6,7 @@ static struct {
     float mix[PU_LINE], sweep[2], z[2][2][4];       /* sweep: LOW and HIGH, 0..1 over a bar; z: their two filters' states, a side each */
     float gate, at, hold[2], hn, ph;     /* at: beats since the gate's key went down, while nothing plays */
     uint32_t was, live;
-    int on;
+    int on, tick, back[2];                     /* back: a sweep that begins anew while it is heard runs back first, in 3 ms */
 } pu = {.gate = 1.0f};
 /* what both sides do with this chunk; each core takes one */
 static struct {
@@ -14,10 +14,27 @@ static struct {
     float in[CH], z[2][4], hold;         /* the right side as it was: if the second core gives up on it, it is done again from here */
     uint8_t on[PU_LINE];
 } pj;
+static inline __attribute__((always_inline)) void punch_filter(float *o, int c, const int f)     /* PU_LOW, PU_HIGH: 24 dB an octave with a little ring at the edge, two of two poles each (a loop for each: no asking which at every sample) */
+{
+    float *z = pu.z[f][c], z1 = z[0], z2 = z[1], z3 = z[2], z4 = z[3], a = pj.m[f], b;
+    const float *p = pj.k[f][0], *q = pj.k[f][1], p1 = p[0], p2 = p[1], p3 = p[2], pk = p[3], q1 = q[0], q2 = q[1], q3 = q[2], qk = q[3], d = pj.dm[f];
+    int n;
+    for (n = 0; n < CH; n++) {
+        float x = o[n], v, v1, v2;
+        v = x - z2; v1 = p1 * z1 + p2 * v; v2 = z2 + p2 * z1 + p3 * v;
+        z1 = 2.0f * v1 - z1; z2 = 2.0f * v2 - z2;
+        b = f ? x - pk * v1 - v2 : v2;
+        v = b - z4; v1 = q1 * z3 + q2 * v; v2 = z4 + q2 * z3 + q3 * v;
+        z3 = 2.0f * v1 - z3; z4 = 2.0f * v2 - z4;
+        b = f ? b - qk * v1 - v2 : v2;
+        a += d; o[n] = x + (b - x) * a;
+    }
+    z[0] = fm_flush(z1); z[1] = fm_flush(z2); z[2] = fm_flush(z3); z[3] = fm_flush(z4);
+}
 static void punch_half(int c)            /* c: 0 the left, 1 the right */
 {
-    float *o = pj.o[c], a, b;
-    int i, n, f;
+    float *o = pj.o[c], a;
+    int i, f;
     if (c) {
         for (i = 0; i < CH; i++) o[i] = pj.in[i];
         for (f = 0; f < 2; f++) for (i = 0; i < 4; i++) pu.z[f][1][i] = pj.z[f][i];
@@ -38,23 +55,8 @@ static void punch_half(int c)            /* c: 0 the left, 1 the right */
         }
         pu.hold[c] = h;
     }
-    for (f = 0; f < 2; f++) {            /* PU_LOW, PU_HIGH: 24 dB an octave with a little ring at the edge, two of two poles each */
-        float *z = pu.z[f][c], z1 = z[0], z2 = z[1], z3 = z[2], z4 = z[3];
-        const float *p = pj.k[f][0], *q = pj.k[f][1], p1 = p[0], p2 = p[1], p3 = p[2], pk = p[3], q1 = q[0], q2 = q[1], q3 = q[2], qk = q[3], d = pj.dm[f];
-        if (!pj.on[f]) continue;
-        a = pj.m[f];
-        for (n = 0; n < CH; n++) {
-            float x = o[n], v, v1, v2;
-            v = x - z2; v1 = p1 * z1 + p2 * v; v2 = z2 + p2 * z1 + p3 * v;
-            z1 = 2.0f * v1 - z1; z2 = 2.0f * v2 - z2;
-            b = f ? x - pk * v1 - v2 : v2;
-            v = b - z4; v1 = q1 * z3 + q2 * v; v2 = z4 + q2 * z3 + q3 * v;
-            z3 = 2.0f * v1 - z3; z4 = 2.0f * v2 - z4;
-            b = f ? b - qk * v1 - v2 : v2;
-            a += d; o[n] = x + (b - x) * a;
-        }
-        z[0] = fm_flush(z1); z[1] = fm_flush(z2); z[2] = fm_flush(z3); z[3] = fm_flush(z4);
-    }
+    if (pj.on[PU_LOW]) punch_filter(o, c, 0);
+    if (pj.on[PU_HIGH]) punch_filter(o, c, 1);
     if (pj.g < 1.0f || pj.dg != 0.0f) for (a = pj.g, i = 0; i < CH; i++) { a += pj.dg; o[i] *= a; }
 }
 /* STUTTER, REVERSE, TAPE STOP and HALF SPEED: what comes in from the key on goes into the delay's line, 0.35 s in stereo or 0.7 in
@@ -92,13 +94,15 @@ static int line_new(int what)            /* another one from here on, 0 the soun
     pl.n = n; pl.mono = n > FXD; pl.w = pl.p = pl.t = 0; pl.dir = 1; pl.at = 0.0f;
     return 1;
 }
-static void line_run(float *L, float *R, uint32_t now, uint32_t hit)
+static void line_run(float *L, float *R, uint32_t now, uint32_t hit, uint32_t live)       /* live: the keys down, which go before what is recorded */
 {
     const int16_t *l = LINE, *r;
     int i, k, jump = 0, at = -1, to;     /* jump: another one from this chunk on; at: where in it a slice ends */
     now &= ~((1u << PU_LINE) - 1u); hit &= now;
     for (k = PU_LINE; k < PU_N; k++) if (hit >> k & 1u) pl.when[k - PU_LINE] = ++pl.count;
+    if (live & now) now &= live;
     for (to = 0, k = PU_LINE; k < PU_N; k++) if (now >> k & 1u && (!to || pl.when[k - PU_LINE] > pl.when[to - PU_LINE])) to = k;
+    if (to && to == pl.what && hit >> to & 1u) pl.what = 0;      /* (the same one anew: what comes in from here on) */
     if (to != pl.what) jump = line_new(to);
     if (to) { fx_lent = 1; pl.wipe = 0; }
     r = pl.mono ? l : l + FXD;
@@ -174,15 +178,15 @@ static void line_run(float *L, float *R, uint32_t now, uint32_t hit)
 static void punch_run(float *L, float *R)        /* a chunk */
 {
     static const float K[2] = {1.75f, 0.55f};
-    const float inc = 311.13f / SR;      /* RING's */
-    uint32_t now = dsp_punch | pstep.now, live = dsp_punch, hit = (now & ~pu.was) | (live & ~pu.live);        /* (a key on what a step has as it is: pressed, too) */
+    const float inc = 311.13f / SR, e = 2.0f * 3.14159265f * inc * (1.0f - 3.14159265f * 3.14159265f * inc * inc / 6.0f);        /* RING's; e: 2 sin(pi inc) */
+    uint32_t now = dsp_punch | pstep.now, live = dsp_punch, hit = (now & ~pu.was) | (live & ~pu.live) | (pstep.anew & now & ~live);        /* (a key on what a step has as it is: pressed, too; and one that is down goes on through what is recorded) */
     float beat = bpm * (1.0f / 60.0f) * ((float)CH / SR), to = 1.0f, t;
     int i, k, any = 0;
-    dsp_view.punch = now;
+    dsp_view.punch = now; pstep.anew = 0;
     if (!now && !pu.on) return;
     pu.was = now; pu.live = live;
     if (now >> PU_LINE) { if (!fx_lent) pl.last[0] = L[0], pl.last[1] = R[0]; }
-    if (now >> PU_LINE || fx_lent) { line_run(L, R, now, hit); any = 1; }
+    if (now >> PU_LINE || fx_lent) { line_run(L, R, now, hit, live); any = 1; }
     for (i = 0; i < PU_LINE; i++) {
         t = now >> i & 1u ? 1.0f : 0.0f;
         pj.m[i] = pu.mix[i];
@@ -192,7 +196,7 @@ static void punch_run(float *L, float *R)        /* a chunk */
         if (pj.on[i]) any = 1;
     }
     if (pj.on[PU_RING]) {
-        pj.s = fm_sin_turns(pu.ph); pj.cs = fm_sin_turns(pu.ph + 0.25f - 0.5f * inc); pj.e = 2.0f * fm_sin_turns(0.5f * inc);
+        pj.s = fm_sin_turns(pu.ph); pj.cs = fm_sin_turns(pu.ph + 0.25f - 0.5f * inc); pj.e = e;
         pu.ph += inc * CH; pu.ph -= fm_floorf(pu.ph);
     }
     if (pj.on[PU_CRUSH]) {
@@ -202,12 +206,15 @@ static void punch_run(float *L, float *R)        /* a chunk */
     }
     for (i = 0; i < 2; i++) {            /* from 14 kHz down to 180 Hz, and from 30 Hz up to 4 kHz */
         float w, g;
-        if (hit >> i & 1u) { pu.sweep[i] = 0.0f; if (pj.m[i] <= 0.0f) for (k = 0; k < 4; k++) pu.z[i][0][k] = pu.z[i][1][k] = 0.0f; }
+        if (hit >> i & 1u) { pu.back[i] = pj.m[i] > 0.0f; if (!pu.back[i]) { pu.sweep[i] = 0.0f; for (k = 0; k < 4; k++) pu.z[i][0][k] = pu.z[i][1][k] = 0.0f; } }
         if (!pj.on[i]) continue;
+        if (pu.back[i]) { pu.sweep[i] = fm_maxf(0.0f, pu.sweep[i] - 0.25f); if (pu.sweep[i] <= 0.0f) pu.back[i] = 0; }
+        if (now >> i & 1u && !pu.back[i]) pu.sweep[i] = fm_minf(1.0f, pu.sweep[i] + 0.25f * beat);
+        if (pj.m[i] > 0.0f && !pu.back[i] && (pu.tick & 3) != i) continue;     /* (every 3 ms will do for as slow a sweep) */
         w = (i ? 30.0f * fm_exp2f(7.06f * pu.sweep[1]) : 14000.0f * fm_exp2f(-6.28f * pu.sweep[0])) * (FM_PI / SR); g = fm_sinf(w) / fm_cosf(w);
         for (k = 0; k < 2; k++) { float *c = pj.k[i][k]; c[0] = 1.0f / (1.0f + g * (g + K[k])); c[1] = g * c[0]; c[2] = g * c[1]; c[3] = K[k]; }
-        if (now >> i & 1u) pu.sweep[i] = fm_minf(1.0f, pu.sweep[i] + 0.25f * beat);
     }
+    pu.tick++;
     /* the gate: open for the first half of each eighth or sixteenth, by the sequencer's beat if it plays */
     if (hit & (1u << PU_GATE8 | 1u << PU_GATE16)) pu.at = 0.0f;
     t = sq.on ? sq.beats : pu.at;

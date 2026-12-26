@@ -33,8 +33,8 @@ static struct {
 
 static void drums_begin(void);
 static void drums_step(int pat, float beat);
-static struct { uint32_t now; int goes; } pstep;         /* the punch-ins of the step playing (locks.h); goes: it is one that plays this time (WHEN, CHANCE) */
-static void punch_step(void);
+static struct { uint32_t now, anew; int goes; } pstep;   /* the punch-ins of the step playing (locks.h); anew: those that begin with it (punch.h takes these); goes: it is one that plays this time (WHEN, CHANCE) */
+static void punch_step(int begins);
 static void drums_more(float beat);
 static void bass_stop(void);
 static void locks_step(int pat, int step);
@@ -187,7 +187,7 @@ static void seq_tick(void)               /* a chunk */
         ck.stops++;
         bass_stop();
         locks_step(0, -1);
-        pstep.now = 0; pstep.goes = 0;
+        pstep.now = pstep.anew = 0; pstep.goes = 0;
     }
     dsp_view.step = sq.on ? sq.k : -1;
     dsp_view.pat = sq.pat;
@@ -210,7 +210,7 @@ static void seq_tick(void)               /* a chunk */
         sq.reps = 0;
         drums_step(sq.pat, sq.beats);
         pstep.goes = sq.skip == sq.k || seq_goes(s);
-        punch_step();
+        punch_step(1);
         if (sq.skip == sq.k) sq.skip = -1;
         else if (pstep.goes && ((s->n[0] && s->len) || locks_on(sq.pat, sq.k))) {
             locks_step(sq.pat, sq.k);    /* (before its notes; a step may have locks and no notes) */

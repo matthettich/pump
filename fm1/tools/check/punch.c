@@ -176,6 +176,38 @@ int main(void)
         ok(on > 0.01, "and a note after it is heard and stuttered", on);
         dsp_punch = 0; dsp_midi(0xB0, 120, 0); for (n = 0; n < 60; n++) dsp_render(A, B, 256);
     }
+    for (k = 0; k < PU_N; k++) {         /* recorded over a whole pattern: heard anew each time round, as if pressed again, without a click */
+        double m = 0, d2; int c, j, hits = 0; float p1 = 0, p2 = 0, sw = 0; uint32_t ph = 0;
+        dsp_init(); memset(dsp_lock, 0, sizeof dsp_lock); memset(&pstep, 0, sizeof pstep); memset(&pu, 0, sizeof pu); pu.gate = 1.0f; memset(&pl, 0, sizeof pl); fx_lent = 0; dsp_punch = 0; bpm = 120.0f; dsp_patn = 0;
+        for (i = 0; i < 16; i++) { dsp_lock[0][i] = lock_word(LOCK_PUNCH, i, (float)(1u << k)); dsp_pat[0].s[i].play = step_play(10, 0, 1); }
+        dsp_lock[0][16] = lock_word(LOCK_PUNCH_AT, 0, (float)(1u << k)); dsp_play = 1;
+        for (n = 0; n < 1500; n++) for (c = 0; c < 256; c += CH) {
+            float L[CH], R[CH];
+            seq_tick(); for (i = 0; i < CH; i++) L[i] = R[i] = 0.3f * sinf(0.0114f * (float)(ph++ % 551160u));
+            punch_run(L, R);
+            if (k < 2) { if (pu.sweep[k] < sw - 0.1f && !pu.back[k]) hits++; if (!pu.back[k]) sw = pu.sweep[k]; } else if (k >= PU_LINE) { if (pl.w < sw) hits++; sw = (float)pl.w; }
+            for (i = 0; i < CH; i++) { d2 = fabs(L[i] - 2.0 * p1 + p2); p2 = p1; p1 = L[i]; if (d2 > m) m = d2; }
+        }
+        if (k != PU_CRUSH) ok(m < 0.012, "anew each time round, no click: effect", k + m);
+        if (k < 2 || k >= PU_LINE) ok(hits >= 4, "and does begin anew", hits);
+        dsp_play = 0; for (n = 0; n < 60; n++) dsp_render(A, B, 256);
+        ok(lock_what(LOCK_PUNCH_AT, &j) == LK_PUNCH && locks_on(0, 0) == 0, "no knob's lock", 0);
+        memset(dsp_lock, 0, sizeof dsp_lock); dsp_lock_edits++;
+    }
+    {                                    /* a key held goes before what is recorded, though that begins anew meanwhile; and after the key it is back */
+        dsp_init(); dsp_punch = 0; sq.on = 0; memset(&pl, 0, sizeof pl); memset(&pstep, 0, sizeof pstep);
+        pstep.now = 1u << PU_STUT; punch_run(A, B); dsp_punch = 1u << PU_REV; punch_run(A, B); k = pl.what == PU_REV;
+        pstep.anew = 1u << PU_STUT; punch_run(A, B); k += pl.what == PU_REV; dsp_punch = 0; punch_run(A, B); k += pl.what == PU_STUT;
+        ok(k == 3, "a key held goes before what is recorded", k);
+        pstep.now = 0; for (n = 0; n < 40; n++) for (i = 0; i < 256; i += CH) punch_run(A + i, B + i);
+    }
+    {                                    /* OPL's screen counts every note, tied ones too */
+        float v[MAXP]; uint32_t c0;
+        for (i = 0; i < MAXP; i++) v[i] = i < OL_NP ? OL_PRESET[0].v[i] : 0.0f; v[OL_VOICE_MODE] = 2.0f;
+        dsp_init(); dsp_set(ENG_OPL, v, 1); for (n = 0; n < 60; n++) dsp_render(A, B, 256); c0 = dsp_view.onotes;
+        dsp_midi(0x90, 60, 100); for (n = 0; n < 20; n++) dsp_render(A, B, 256); dsp_midi(0x90, 64, 100); for (n = 0; n < 20; n++) dsp_render(A, B, 256);
+        ok(dsp_view.onotes - c0 == 2, "OPL's screen: legato notes too", dsp_view.onotes - c0); dsp_midi(0xB0, 123, 0); for (n = 0; n < 60; n++) dsp_render(A, B, 256);
+    }
     srand(3);                            /* all at once with engines, sequencer and drums, at wild tempos */
     for (n = 0; n < 6000; n++) {
         if (n % 700 == 0) { static const preset_t *const T[NENG] = {OR_PRESET, MO_PRESET, WO_PRESET, ZI_PRESET, CO_PRESET, AC_PRESET, OL_PRESET, GS_PRESET}; dsp_set(n / 700 % NENG, T[n / 700 % NENG][0].v, 1); dsp_play = n / 700 & 1; }
