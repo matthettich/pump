@@ -11,8 +11,13 @@ For whoever picks this up. The scripts here are those used so far; their paths (
 - **Room left (r23):** image 553 of 572 KB; RAM 95.3 of 98.3 KB; code RAM 15.8 of 32.8 KB (`HOT`; fm1-base's `ram_layout = "packed"` would make the rest of it, and the pool's spare 8 KB, ordinary RAM); the pool some 300 bytes (an engine's tables can share `zcmem`, as OPL's do: one engine plays at a time); `PLAT_SPARE` full. Flash can grow by some 260 KB: `app_end` in fm1.toml up to 0xD4000, the lowest of the saves in `APP_STORE_MAP` (so none is lost; untried: read fm1-base's "A bigger app slot" first). A step (`step_t`) has a bit unused in each of `n[]`; `pat_t.ramp` has two; `len` needs all of its eight.
 - **Numbers that are saved and may not move:** engines, settings, presets' places, a lock's number (`LOCK_ENG`, `LOCK_FX`). OPL has 368 to 423; a new engine: locks from 424 up; extra effects have 356 to 367.
 
-PR #29's branch is `fm1-speed`; `fm1-next` is kept the same.
-
 ## Next
 
-- Perhaps: clearing a single lock; drum locks; more notes for COIL and MODAL with the effects on (`fx_limit`), now that there is room; drums to and from Thunder Plus.
+1. **GLOSS** (pump GLOSS, hyperpop), engine 7, as r25. Chosen over VECTOR, whose wave bank is too big. What was worked out:
+   - Settings and presets: all 32 of `GlossParams.hpp`'s, by the same names (Thunder Plus has it as `pgloss`); locks from 424 on, `LOCK_IDS` 480. How OPL was wired in (commit "FM-1 r22") is the pattern: `dsp.h`, `play.h`, `dsp.c`, `app.c`, `gen_presets.cpp`, `presets/index.html`, `site/index.html`, `help/index.html`, the tables in `tools/check/*.c`, `own_glide`.
+   - **Flash first:** 555 of 572 KB. `preset_t` keeps MAXP (56) floats for every engine: tables as wide as each engine's settings save some 11 KB (`dsp_set` copies MAXP: copy `NPS[e]` and zero the rest).
+   - Voices at twice the rate, as the plugin, down through ACID's half-band (`AHB`); 6 voices over both cores. SUPER: PolyBLEP saws (`ac_saw`) for the plugin's tables.
+   - PLUCK's strings and DIGI's tables in the pool that ZIP and COIL use (`zcmem`, `chf`, `csec`: one engine plays at a time). PLUCK at the plain rate from some 30 Hz up. DIGI: 16 waves of 512 samples at 5 band limits, made with `zip_fft` some 8 a block after the engine is chosen (all of them take some 11 ms, too long for one block).
+   - K1 to K4 on MAIN: the machine's four, under its own names (`kMachineControls`): the names on the screen depend on MACHINE.
+   - Then `loud.c`, a comparison with the plugin as `ocmp.cpp`, `shed.c`, `emu_drums.sh`.
+2. Perhaps: clearing a single lock; drum locks; more notes for COIL and MODAL with the effects on (`fx_limit`), now that there is room; drums to and from Thunder Plus; fills and WHEN for the drums (their step byte is full).
