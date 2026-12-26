@@ -9,21 +9,22 @@ static const char *const FX_TIMES[] = {"1/32", "1/16T", "1/16", "1/8T", "1/8", "
 const pspec_t FX_SPEC[FX_NP] = {{"TIME", 0.0f, 8.0f, 1.0f, 0, 1, 0, FX_TIMES}, {"FEEDBACK", 0.0f, 100.0f, 1.0f, 0, 0, 1, 0},
     {"TONE", 0.0f, 100.0f, 1.0f, 0, 0, 1, 0}, {"DELAY", 0.0f, 100.0f, 1.0f, 0, 0, 1, 0}, {"SIZE", 0.0f, 100.0f, 1.0f, 0, 0, 1, 0},
     {"DECAY", 0.0f, 100.0f, 1.0f, 0, 0, 1, 0}, {"DAMP", 0.0f, 100.0f, 1.0f, 0, 0, 1, 0}, {"REVERB", 0.0f, 100.0f, 1.0f, 0, 0, 1, 0},
-    {"DRIVE", 0.0f, 100.0f, 1.0f, 0, 0, 1, 0}, {"CRUSH", 0.0f, 100.0f, 1.0f, 0, 0, 1, 0}, {"WARBLE", 0.0f, 100.0f, 1.0f, 0, 0, 1, 0}, {"PING", 0.0f, 100.0f, 1.0f, 0, 0, 1, 0}};
+    {"DRIVE", 0.0f, 100.0f, 1.0f, 0, 0, 1, 0}, {"CRUSH", 0.0f, 100.0f, 1.0f, 0, 0, 1, 0}, {"WARBLE", 0.0f, 100.0f, 1.0f, 0, 0, 1, 0}, {"PING", 0.0f, 100.0f, 1.0f, 0, 0, 1, 0},
+    {"RING", 0.0f, 100.0f, 1.0f, 0, 0, 1, 0}, {"FREQ", 0.5f, 4000.0f, 1.0f, 1, 0, 2, 0}, {"FLANGE", 0.0f, 100.0f, 1.0f, 0, 0, 1, 0}, {"RATE", 0.02f, 8.0f, 1.0f, 1, 0, 2, 0}};
 
-uint32_t dsp_lock[NPAT][NLOCK];
+uint32_t dsp_lock[NPAT][NLOCK] PLAT_SPARE;
 volatile uint32_t dsp_lock_edits;
 static float base[MAXP];                 /* the settings as set, or locked; P differs in the one the LFO moves */
 static float setv[MAXP];                 /* as set */
-static float fxp[FX_NP] = {5.0f, 40.0f, 60.0f, 0.0f, 60.0f, 40.0f, 40.0f, 0.0f, 0.0f, 0.0f, 0.0f, 50.0f}, lfop[LF_NP] = {2.0f, 30.0f, 0.0f, 0.0f};     /* the effects' and the LFO's, playing */
+static float fxp[FX_NP] = FX_DEFAULTS, lfop[LF_NP] = {2.0f, 30.0f, 0.0f, 0.0f};     /* the effects' and the LFO's, playing */
 static struct { int step, pat, wet; uint32_t edits; } lk = {-1, 0, 0, 0};       /* wet: a lock of the pattern opens the delay or the reverb */
 
 const pspec_t *lock_spec(int id)
 {
-    if (id < 0 || id >= LOCK_IDS) return 0;
-    if (id >= LOCK_LFO) return id == LOCK_LFO + LF_TO ? 0 : &LF_SPEC[id - LOCK_LFO];
-    if (id >= LOCK_FX) return &FX_SPEC[id - LOCK_FX];
-    return id % MAXP < NPS[id / MAXP] ? &SPECS[id / MAXP][id % MAXP] : 0;
+    int i, e = lock_what(id, &i);
+    if (e == LK_LFO) return i == LF_TO ? 0 : &LF_SPEC[i];
+    if (e == LK_FX) return &FX_SPEC[i];
+    return e >= 0 && i < NPS[e] ? &SPECS[e][i] : 0;
 }
 uint32_t lock_word(int id, int step, float v)
 {
@@ -50,7 +51,7 @@ static void fx_limit(int fresh);
 static void locks_run(int always)
 {
     float b[MAXP];
-    int i, moved = always;
+    int i, j, e, moved = always;
     for (i = 0; i < MAXP; i++) b[i] = setv[i];
     for (i = 0; i < FX_NP; i++) fxp[i] = dsp_fx[i];
     for (i = 0; i < LF_NP; i++) lfop[i] = dsp_lfo[i];
@@ -60,9 +61,10 @@ static void locks_run(int always)
             uint32_t w = dsp_lock[lk.pat][i];
             int id = (int)(w >> 22) - 1;
             if (id < 0 || (int)(w >> 16 & 63u) != lk.step || !lock_spec(id)) continue;
-            if (id >= LOCK_LFO) lfop[id - LOCK_LFO] = lock_value(w);
-            else if (id >= LOCK_FX) fxp[id - LOCK_FX] = lock_value(w);
-            else if (id / MAXP == eng) b[id % MAXP] = lock_value(w);
+            e = lock_what(id, &j);
+            if (e == LK_LFO) lfop[j] = lock_value(w);
+            else if (e == LK_FX) fxp[j] = lock_value(w);
+            else if (e == eng) b[j] = lock_value(w);
         }
     if (always) for (i = 0; i < MAXP; i++) base[i] = P[i] = b[i];
     for (i = 0; i < NPS[eng]; i++) if (b[i] != base[i]) { base[i] = P[i] = b[i]; moved = 1; }
@@ -71,7 +73,7 @@ static void locks_run(int always)
         for (i = 0; i < NLOCK; i++) {
             uint32_t w = dsp_lock[sq.pat][i];
             int id = (int)(w >> 22) - 1;
-            if ((id == LOCK_FX + FX_MIX || id == LOCK_FX + FX_VERB) && (w & 65535u) && (w >> 16 & 63u) < dsp_pat[sq.pat].steps) lk.wet = 1;
+            if ((id == LOCK_FX(FX_MIX) || id == LOCK_FX(FX_VERB)) && (w & 65535u) && (w >> 16 & 63u) < dsp_pat[sq.pat].steps) lk.wet = 1;
         }
     fx_limit(always > 1);
     if (!moved) return;

@@ -1,6 +1,6 @@
 # pump on the FM-1
 
-ORBIT, MODAL, WOB, ZIP and COIL as one firmware for the M-VAVE FM-1, on [fm1-base](https://github.com/charlesvestal/fm1-base) (MPL-2.0). PRESET runs through all 88 sounds and changes engine on the way; ALGORITHM goes straight to the next engine.
+ORBIT, MODAL, WOB, ZIP, COIL, ACID and OPL as one firmware for the M-VAVE FM-1, on [fm1-base](https://github.com/charlesvestal/fm1-base) (MPL-2.0). PRESET runs through all 126 sounds and changes engine on the way; ALGORITHM goes straight to the next engine.
 
 ## Firmware
 
@@ -24,6 +24,17 @@ Install files, newest last. Back up the unit first.
 | `firmware/pump-fm1-5-engines-r13.fwsc` | the same, with a review's fixes for the song and the presets. **Use r14: HOME held while a song changes presets can delete the wrong one** | fm1-emu |
 | `firmware/pump-fm1-5-engines-r14.fwsc` | the same, with that fixed | fm1-emu |
 | `firmware/pump-fm1-5-engines-r15.fwsc` | the same; storing a preset just as a pattern begins no longer holds up that pattern's sound | fm1-emu |
+| `firmware/pump-fm1-5-engines-r16.fwsc` | a speed test, a guard against too many notes, lighter high notes in ORBIT, fewer clicks in ZIP, SEL + K1 for the step, USB recording at full level. **Use r17: this one's guard takes notes away far too early, from 29 % on** | fm1-emu |
+| `firmware/pump-fm1-5-engines-r17.fwsc` | WOB a good deal lighter, steps with locks flash, a speed test that can't hold the FM-1 up | fm1-emu |
+| `firmware/pump-fm1-5-engines-r18.fwsc` | both of the FM-1's cores: the heavy sounds take a little over half the time | fm1-emu, at the speed measured on a real FM-1 |
+| `firmware/pump-fm1-r19.fwsc` | and ACID, a ring modulator and a flanger | the same |
+| `firmware/pump-fm1-r20.fwsc` | and drums beside the synth | the same |
+| `firmware/pump-fm1-r21.fwsc` | the same, with a review's fixes | the same |
+| `firmware/pump-fm1-r22.fwsc` | and OPL, and all sounds about equally loud | the same |
+| `firmware/pump-fm1-r23.fwsc` | the same; a little lighter, and OPL's sustain can be turned under a held note | the same |
+| `firmware/pump-fm1-r24.fwsc` | the same; steps can slide, play only some times round, and ramp their hits | the same |
+| `firmware/pump-fm1-r25.fwsc` | the same, with a review's fixes to those | the same |
+| `firmware/pump-fm1-r26.fwsc` | and a kit for each drum, and the sequencer in four colours | the same |
 
 r2: the limiter sees a peak coming and turns down for it (it cut the tops off when loud notes lined up); COIL fades a ringing spring before another note takes it, and is 3 dB lower and lighter; LATE and a count take the place of CPU on the screen if a block was ever not ready in time.
 
@@ -51,19 +62,47 @@ r13: MIDI's start brings the first pattern's sound with its first note (it could
 
 r14: HOME held deletes only the preset it was pressed on; if the song goes on to another meanwhile, nothing is deleted. (r12 and r13 deleted the one it had come to.) A deleted preset is taken back at once from a pattern waiting with it.
 
+r16: ZIP's new loop comes in over 4 ms where XFADE is 0 (the plugin cuts, a click each time), and its filter moves without steps. The computer records over USB at full level, wherever MASTER is. LATE is shown beside the load, not instead of it.
+
+r17: WOB's partials turn round a circle instead of being looked up (the sound is the same to -99 dB): WALL OF PARTIALS overloaded a real FM-1. If a block still runs too long, WOB leaves out its highest partials.
+
+r18: each engine's voices are shared between the FM-1's two cores (`both` in `dsp.c`; ZIP's new loops too, and WOB's partials). The samples are the same as from one core. If the second one fails it is left out until power-off (`cpu2_fallback`); the SPEED table says 2 CORES, or 1 CORE and why.
+
+r19: ACID (pump ACID's voice, all five models; the tone within half a dB of the plugin's in most octaves, 6 dB lower to sit with the others; `tools/check/acmp.cpp`). FX has a fourth page, MOTION: RING and its FREQ (from 0.5 Hz, so a tremolo too), FLANGE and its RATE. What earlier versions saved loads, locks included (`LOCK_ENG`, `LOCK_FX`: a lock's number never moves).
+
+r20: the drums (below, `drums.h`): four lanes, four kits, their own steps in every pattern. SEQ goes from the notes to the drums and then back to the sound. MIDI channel 10 plays them, so with MIDI CH at ALL the synth no longer hears that channel. They are an object of their own in the flash: older versions leave it alone.
+
+r21: a step of several HITS plays all of them with SWING on, the synth's and the drums' (every other step lost some); a drum muted within such a step stops at once, and so does all of it at all sound off. Aftertouch from a keyboard no longer strikes drums (r20). ACID doesn't sound again when MODEL is turned to ACID just after a note; the flanger starts clean; SEL and K1 show the step picked while another bar plays.
+
+r22: OPL (`opl.h`), two-operator FM as on the PC's sound cards, 8 notes, 24 presets, written from scratch. Its settings are pump PHASE's for its PC CARD 2-OP and it sounds as that does (within some 0.2 dB in most octaves; `tools/check/ocmp.cpp`), so its presets go to and from PHASE in Thunder Plus. Eight notes take 16 % of a block at most, 25 % with the delay and the reverb.
+
+Every preset plays about as loud as every other. They were up to 25 dB apart (WOB's BAND SWEEP and ACID's RUBBER LOW against COIL's MUSIC BOX); now 98 of the 102 are within 0.6 dB, by ear-weighted level over notes and chords (`tools/check/loud.c`). The others are 1 to 4 dB lower: WOB's BAND SWEEP, whose VOLUME goes no higher, and three with sharp attacks. Each engine has a trim and each preset its VOLUME (`tools/loudness.inc`), so a preset's VOLUME is not the plugin's; nothing else of its sound has changed. Presets of your own keep the VOLUME they were saved with and get only the engine's trim: ORBIT +1 dB, MODAL +1.5, WOB +4.5, COIL -3.5, ACID +3.5. A sound kept with SAVE before r22 has its old VOLUME too: HOME brings the preset back with the new one.
+
+r23: a held OPL note follows its operators' sustain when a knob, a lock or the LFO moves it; it kept the old one. SEL + K1 no longer lights K1's own setting. COIL's springs, the delay and reverb, the drums and ZIP's transform run from RAM (`HOT` in `dsp.c`), out of the way of the flash's cache: r22's new code had made the heaviest sounds a few percent slower, enough for a late block now and then with everything on. Longest block at 245 MHz with a new beat on DEEP: BELL SPRING 91 % (4 notes), BOWED STRING 81 (6); with the delay and reverb too, SHIMMER CLUSTER 94 (3), SOFT ZIPPER PAD 87 (6).
+
+r24: SLIDE, WHEN, RAMP and fills in the sequencer (below), on a new page, SEQ WHEN. A step keeps them in bits that were free, so what earlier versions saved loads as it was; a lock or a song keeps its place.
+
+r25: SLIDE ties two notes of the same pitch too, and after a step's last hit; it looks past steps that won't be played; a held key that comes back after a slide is in tune at once; RAMP is heard on WOB and ACID, which don't play by velocity.
+
+r26: each drum can come from a kit of its own: SOUND, on K4 of DR KIT. KIT still changes all four. LENGTH has moved to K4 of DR MAKE. The sequencer, the drums and the song are drawn in teal, pink, purple and mustard: a colour a beat, a note, a drum, a pattern in the song.
+
+**Going back to an older version:** save your own presets to a file with the presets page first. Before r19 the firmware doesn't know ACID, RING or FLANGE, before r22 not OPL, before r24 not SLIDE, WHEN and RAMP (it empties the steps with SLIDE or WHEN, notes and all, and a pattern with RAMP loses its sound and its locks; the presets page doesn't save patterns, so set these to OFF and ALWAYS, and SAVE, before going back), before r26 only one kit for all drums (with several, it starts from DEEP and the drums' knobs at 0; the beats stay): it leaves out presets, patterns' sounds and locks that use them, and once it saves, they are gone. It also starts from its default sound.
+
 `firmware/SHA256SUMS` has their checksums. Add a file for each release; don't replace one.
+
+Help, one page with search, easy on a phone: https://matthettich.github.io/pump/fm1/help/ (`help/index.html`).
 
 ## Buttons
 
 | Button | Does |
 |---|---|
-| SEL | the next page of knobs, round and round (the SELECT knob steps both ways) |
+| SEL | the next page of knobs, round and round (the SELECT knob steps both ways). Held while K1 turns: K1 picks the sequencer's step, on any page |
 | EDIT | every setting of the engine, four at a time; again to leave |
 | LFO | its page: RATE, DEPTH (negative turns it over), MOVES, SHAPE. MOVES is pitch, level or any smooth setting of the engine. The light blinks with it |
 | ARP | tap: on or off. Hold: its two pages, PATTERN, RATE, OCTAVES, GATE and TEMPO, SWING, HOLD, ACCENT |
 | ENV | the last of the sound's pages, and back |
 | HOME | from another page: back to the sound's. There: the preset as it came, the LFO off. Held two seconds on a preset of your own: deletes it |
-| SEQ | tap: the sequencer's page. Hold: parameter locks (both below) |
+| SEQ | tap: the sequencer's page, again: the drums', again: back. Hold: parameter locks (both below) |
 | PLAY | starts and stops the pattern, on any page |
 | REC | tap: record. Hold a second: empty the pattern (DICE to the left brings it back) |
 | FX | three pages: delay (TIME, FEEDBACK, TONE, DELAY), reverb (SIZE, DECAY, DAMP, REVERB), dirt (DRIVE, CRUSH, WARBLE and PING, the delay's ping-pong). Lit while any is on |
@@ -76,7 +115,7 @@ TEMPO also times WOB's wobble and ZIP's SYNC; a MIDI clock takes over from it.
 
 Hold SAVE for a second: the sound becomes a new preset ("COIL 1"), 56 in all. The PRESET knob goes through them after the engine's own. Hold HOME for two seconds on one to delete it. A preset is the engine's settings; the LFO, the arpeggiator and the effects stay as they are.
 
-`presets/index.html` moves them between the FM-1 (USB, Web MIDI: Chrome or Edge, on a computer or Android) and Thunder Plus's presets files and songs; it is published at https://matthettich.github.io/pump/fm1/ with every push to main. All five engines are in Thunder Plus with the same settings (`presets/spec.js` is generated from the plugins' tables), so the values go across as they are. COIL has more there: its digital models, bowing and modulation are left out on the FM-1. The messages are described in `app/user.h`.
+`presets/index.html` moves them between the FM-1 (USB, Web MIDI: Chrome or Edge, on a computer or Android) and Thunder Plus's presets files and songs; it is published at https://matthettich.github.io/pump/fm1/ with every push to main. All seven engines are in Thunder Plus (OPL as part of PHASE) with the same settings (`presets/spec.js` is generated from the plugins' tables), so the values go across as they are. COIL has more there: its digital models, bowing and modulation are left out on the FM-1. The messages are described in `app/user.h`.
 
 ## The sequencer
 
@@ -84,16 +123,30 @@ Eight patterns of up to 64 steps, up to 4 notes a step.
 
 - **Step by step:** stopped, tap REC and play: each note or chord fills a step and moves on. K1 to the right skips one (a rest).
 - **Live:** with PLAY running, tap REC and play over it. Notes land on the nearest step and keep the length they were held. The arpeggiator is recorded too.
-- SEL goes through its six pages: STEP, NOTE, LENGTH (0 is a rest), VELOCITY; STEP, CHANCE, HITS (up to 8 in the step), SHIFT; PATTERN, STEPS, RATE, SWING; TEMPO, TRANSP, MUTATE, DICE; and the two below.
+- SEL goes through its seven pages: STEP, NOTE, LENGTH (0 is a rest), VELOCITY; STEP, CHANCE, HITS (up to 8 in the step), SHIFT; STEP, SLIDE, WHEN, RAMP; PATTERN, STEPS, RATE, SWING; TEMPO, TRANSP, MUTATE, DICE; and the two below.
+- **SLIDE:** the step's notes glide from the ones before, in every engine, in some 80 ms (or by the engine's own GLIDE or SLIDE where tied notes have one). The note before lasts until then. One-voice sounds tie the two, the others strike the new note at the old pitch.
+- **WHEN**, in CHANCE's place: 1 OF 2 to 8 OF 8 (that one of so many times round), FIRST, NOT 1ST, FILL, NO FILL. A fill: while it plays, hold SEQ first, then PLAY too, as long as it is to last (PLAY first would stop it). The times round are counted from PLAY or from the change to the pattern.
+- **RAMP:** a step's several hits get louder (RISE) or softer (FALL); one setting a pattern.
 - **SONG:** POS picks a place, PATTERN what plays there (on the +, it adds one; below 1 it takes it out), TIMES how often. PLAY set to SONG makes the PLAY button go through it, from POS on, round and round. Up to 31 places.
-- **SEQ MAKE:** SOUND to the right ties the preset now playing to the pattern, engine and all: it changes with the pattern, on the beat. To the left: the pattern plays whatever is on. A tweaked sound has to be kept as a preset first (hold SAVE). ACID writes a bass line from ROOT up, with slides (they glide where VOICE MODE is MONO or LEGATO) and accents; to the left the old pattern comes back. EUCLID spreads so many hits evenly, with the notes that were there.
+- **SEQ MAKE:** SOUND to the right ties the preset now playing to the pattern, engine and all: it changes with the pattern, on the beat. To the left: the pattern plays whatever is on. A tweaked sound has to be kept as a preset first (hold SAVE). ACID writes a bass line from ROOT up, with slides and accents; to the left the old pattern comes back. EUCLID spreads so many hits evenly, with the notes that were there.
 - **Copy and paste:** hold SEQ; OCT- copies the pattern, OCT+ puts it in the one chosen now. Its locks and its sound go along.
 - MUTATE is the chance that a step borrows another's notes or jumps an octave, that once; the pattern stays. DICE to the right makes a new pattern of the notes already in it, to the left brings the old one back.
-- **Parameter locks**, a step's own settings: hold SEQ, tap one of the 16 white keys to pick a step (the first black keys pick the bar), and turn K1 to K4. SEL, EDIT, LFO and FX change what they turn, still holding SEQ. A locked value is white and underlined, a step with locks has a white mark. HOME, still holding SEQ, clears the step's.
+- **Parameter locks**, a step's own settings: hold SEQ, tap one of the 16 white keys to pick a step (the first black keys pick the bar), and turn K1 to K4. Steps with locks flash, and so do EDIT, FX and LFO where the step picked has locks of theirs. SEL, EDIT, LFO and FX change what they turn, still holding SEQ. A locked value is white and underlined, a step with locks has a white mark. HOME, still holding SEQ, clears the step's.
 - With REC on while it plays, turning a knob records locks as it goes; the sound itself stays as it was.
 - Locks last until the next step that plays or has locks. They are for everything that sounds, as the engine is one sound. A step can have locks and no notes. DELAY locked on one step throws just that step into the echo.
 - 116 locks a pattern, of any engine's settings (another engine's wait), the effects' and the LFO's. Not: VOICES, the voice modes, LEGATO, and the LFO's MOVES.
 - Another PATTERN starts when the one playing ends. MIDI start, continue and stop work, and it stays in step with the MIDI clock.
+
+### Drums
+
+KICK, SNARE, HAT and PERC, synthesised, beside whatever the synth plays and dry past its effects. Tap SEQ twice.
+
+- The 16 white keys are the bar's steps, for the drum chosen: a tap is a hit, another an accent, another a soft one, another none. OCT- and OCT+ go to the bar before or after.
+- The first four black keys choose a drum and play it, the next four mute it. With REC on and PLAY running they are recorded over the pattern; with it stopped each fills a step and moves on. REC held empties the drums alone.
+- SEL: the drum's TUNE, DECAY, TONE, LEVEL; STEP, HITS, CHANCE, SHIFT; KIT, for all four drums (DEEP; SHARP, clicks but for its kick; SPLINTER; STATIC), PUMP (how far the kick pushes the synth down), VOLUME, SOUND (the chosen drum's own kit); DICE (right: a new beat, left: undone), EUCLID, MUTE, LENGTH.
+- They step with the pattern's RATE and SWING but have a LENGTH of their own and go round by themselves: 12 steps of drums under 16 of notes shift against each other. A change of pattern starts them again.
+- Copy and paste, songs and SAVE bring them along. The kits and their knobs are one for all patterns. MIDI: channel 10, by General MIDI's notes, whatever MIDI CH says (unless it is 10 itself); with REC on and PLAY running those are recorded too.
+- With a new beat on DEEP, longest block at 245 MHz: SHIMMER CLUSTER 90 % (4 notes), BELL SPRING 94 (4), BOWED STRING 83 (6), SOFT ZIPPER PAD 81 (6); with the delay and reverb too, SHIMMER CLUSTER 98 (3), SOFT ZIPPER PAD 93 (6).
 
 ## Source
 
@@ -108,11 +161,38 @@ Eight patterns of up to 64 steps, up to 4 notes a step.
 - `tools/check/ccmp.cpp` plays each COIL preset through the plugin and through this one and compares level, tone and pitch; `cmp.cpp` and `zcmp.cpp` compare level and tone for the others.
 - `tools/check/fuzz.c`: COIL with random settings, bends and engine changes, for sanitizers.
 - `tools/check/play.c`: the LFO on everything it can move, and the arpeggiator, in all engines, for sanitizers.
+- `help/`: the help page. Keep it in step with the buttons and pages here.
 - `presets/`: the page that moves presets to and from Thunder Plus.
+- `tools/check/cores.h`: the second core for the checks, as a thread with `-DTHREADS` (for the race detector).
+- `tools/check/shed.c`: a note taken away for want of time, in every engine, without a click.
+- `tools/check/ocmp.cpp`: each OPL preset through pump PHASE and through this one.
+- `tools/check/loud.c`: how loud each preset plays; `loud check` fails if one is over 2 dB from where it should be. After a change to presets: `loud fit > tools/loudness.inc`, then `gen_presets`.
 - `tools/check/seq.c`: the sequencer's timing, wild patterns and locks in all engines, the MIDI clock, recording, and the effects at their limits, for sanitizers.
-- `tools/check/emu_load.sh`: the CPU load in [fm1-emu](https://github.com/joakimeriksson/fm1-emu) with `FM1_STRICT=1` at 360 MHz.
+- `tools/check/emu_load.sh`: the CPU load in [fm1-emu](https://github.com/joakimeriksson/fm1-emu) with `FM1_STRICT=1` at 245 MHz, which is as fast as a real one.
 
 ## Load
+
+**SPEED**, on GLO's second page (K4), measures the FM-1 itself: it plays its heaviest sounds for some 20 s, then shows the average and the longest block of each in %, how many came late, the time of five small loops in µs (`app/speed.h`), and whether both cores run.
+
+fm1-emu's costs are in cycles of 240 MHz, so `--mhz 245` is a real FM-1; at 360, as everything up to r17 was measured, it is half as fast again as one. A real one (r17, 2026-12-25), and the emulator at 245 MHz with r18:
+
+| | r17, real: average, longest | r18, emulator | r18 on, real |
+|---|---|---|---|
+| SHIMMER CLUSTER, 4 notes | 113, 119 | 64, 76 | 60, 71 |
+| the same, 3 notes | 100, 120 | 62, 81 | 59, 76 |
+| BELL SPRING, 4 | 121, 125 | 67, 78 | 62, 74 |
+| BOWED STRING, 6 | 114, 121 | 67, 74 | 61, 68 |
+| ORBIT, 6 | 79, 81 | 41, 43 | 41, 43 |
+| SOFT ZIPPER PAD, 6 | 61, 112 | 37, 71 | 35, 69 |
+| REFRESH STUTTER, 6 | 48, 112 | 25, 57 | 25, 56 |
+| LIVING REESE | 71, 73 | 37, 38 | 38, 39 |
+| the loops, µs | 1281 1162 1066 554 1378 | 1243 1210 1099 581 1367 | 1279 1228 1065 579 1361 |
+
+With every effect on (r18, longest): SHIMMER CLUSTER 97 (3 notes), BOWED STRING 82 (5), THOMAS PAD above C5 80 (6), SOFT ZIPPER PAD 83 (6).
+
+A block over 97 % takes the oldest note away in some 4 ms (`dsp_took`), and the sound keeps to one note less until it has had five easy seconds. (r16 did so from 29 % on: its limit passed 32 bits.) THOMAS, HALVORSEN and DUFFING take half as many steps for high notes as the plugin (level within 0.7 dB, pitch the same).
+
+The figures below are the older ones, at 360 MHz: half as much again on a real FM-1.
 
 Worst single block seen, with chords changing five times a second:
 

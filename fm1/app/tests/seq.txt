@@ -66,6 +66,7 @@ expect sub 1
 shot seq3.png
 tap SEL
 tap SEL
+tap SEL
 wait 40
 turn K4 3
 wait 60
@@ -127,3 +128,30 @@ wait 1100
 release REC
 wait 40
 expect filled 0
+# SEL held: K1 picks the step, on any page, and the page stays
+tap HOME
+wait 60
+tap SEQ
+tap SEL
+wait 60
+expect sub 1
+press SEL
+turn K1 -64
+turn K1 3
+wait 60
+expect cur 3
+release SEL
+wait 60
+expect sub 1
+expect view 6
+tap SEL
+wait 60
+expect sub 2
+tap HOME
+wait 60
+press SEL
+turn K1 2
+release SEL
+wait 60
+expect cur 5
+expect view 0

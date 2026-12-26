@@ -123,6 +123,50 @@ expect eng 4
 expect preset 17
 turn PRESET 1
 wait 50
+expect eng 5
+expect preset 0
+shot acid0.png
+key 0 down
+wait 200
+shot acid.png
+wav acid.wav
+key 7 down
+wait 300
+wavstop
+expect peak_db_min -30
+expect voices 1
+key 0 up
+key 7 up
+wait 1500
+expect voices 0
+# OPL: eight notes at once
+turn PRESET 14
+wait 50
+expect eng 6
+expect preset 0
+key 0 down
+key 2 down
+key 4 down
+key 5 down
+key 7 down
+key 9 down
+key 11 down
+key 12 down
+wait 300
+expect voices 8
+shot opl.png
+key 0 up
+key 2 up
+key 4 up
+key 5 up
+key 7 up
+key 9 up
+key 11 up
+key 12 up
+wait 1500
+expect voices 0
+turn PRESET 24
+wait 50
 expect eng 0
 expect preset 0
 turn K1 10

@@ -2,6 +2,7 @@
  * nothing at 0, finite and bounded at their limits, and silent again after.
  * gcc -O1 -g -fsanitize=address,undefined -DPLAT_HOST -I$FM1_BASE/include seq.c ../../app/zip_frames.c -lm */
 #include "../../app/dsp.c"
+#include "cores.h"
 static int rt_n[3];
 static void tick(void) { int o = dsp_tick(); rt_n[2] += o & 1; rt_n[0] += o >> 1 & 1; rt_n[1] += o >> 2 & 1; }
 #include <stdio.h>
@@ -22,7 +23,7 @@ static void clear(void) { int p, i; memset(dsp_lock, 0, sizeof dsp_lock); dsp_lo
 static float u(void) { return (float)rand() / (float)RAND_MAX; }
 int main(void)
 {
-    static const preset_t *const T[NENG] = {OR_PRESET, MO_PRESET, WO_PRESET, ZI_PRESET, CO_PRESET};
+    static const preset_t *const T[NENG] = {OR_PRESET, MO_PRESET, WO_PRESET, ZI_PRESET, CO_PRESET, AC_PRESET, OL_PRESET};
     int e, i, k;
     dsp_init(); clear();
     {   /* 16ths at 120: a step every 5512.5 samples, over 64 rounds */
@@ -40,8 +41,8 @@ int main(void)
             p->steps = (uint8_t)(1 + rand() % 64); p->rate = (uint8_t)(rand() % 6); p->swing = (uint8_t)(rand() % 61); p->mutate = (uint8_t)(rand() % 101); p->transpose = (int8_t)(rand() % 49 - 24);
             for (i = 0; i < NSTEP; i++) { int j; for (j = 0; j < 4; j++) p->s[i].n[j] = u() < 0.4f && (!j || p->s[i].n[j - 1]) ? (uint8_t)(1 + rand() % 127) : 0; p->s[i].len = (uint8_t)(rand() % (rand() % 4 ? 8 : 256)); p->s[i].play = (uint8_t)((rand() % 11) << 4 | (1 + rand() % 8)); }
             for (i = 0; i < NLOCK; i++) {        /* any setting the page lets one lock */
-                int id = rand() % 3 ? e * MAXP + rand() % NPS[e] : LOCK_FX + rand() % (LOCK_IDS - LOCK_FX), q = id % MAXP; const pspec_t *sp = lock_spec(id);
-                if (!sp || (id < LOCK_FX && ((e == 0 && (q == OR_VOICES || q == OR_VOICE_MODE)) || (e == 1 && (q == MO_VOICES || q == MO_VOICE_MODE)) || (e == 2 && q == WO_LEGATO) || (e == 3 && (q == ZI_VOICES || q == ZI_VOICE_MODE || q == ZI_SOURCE)) || (e == 4 && q == CO_VOICES)))) dsp_lock[rand() % 2][i] = 0;
+                int r = rand() % 3, q = rand() % (r ? NPS[e] : FX_NP + LF_NP), id = r ? LOCK_ENG(e, q) : q < FX_NP ? LOCK_FX(q) : LOCK_LFO(q - FX_NP); const pspec_t *sp = lock_spec(id);
+                if (!sp || (r && ((e == 0 && (q == OR_VOICES || q == OR_VOICE_MODE)) || (e == 1 && (q == MO_VOICES || q == MO_VOICE_MODE)) || (e == 2 && q == WO_LEGATO) || (e == 3 && (q == ZI_VOICES || q == ZI_VOICE_MODE || q == ZI_SOURCE)) || (e == 4 && q == CO_VOICES)))) dsp_lock[rand() % 2][i] = 0;
                 else dsp_lock[rand() % 2][i] = lock_word(id, rand() % 64, spec_value(sp, u()));
             }
             dsp_lock_edits++;
@@ -77,11 +78,11 @@ int main(void)
         }
         printf("locks: %d values, the furthest off by %.5f %% of its knob\n", n, 100 * wide); fail(wide > 1e-3, "lock values");
         for (e = 0; e < NENG; e++) {
-            static const int WHAT[NENG] = {OR_CUTOFF, MO_MATERIAL, WO_CUTOFF, ZI_CUTOFF, CO_HARMONIC};
+            static const int WHAT[NENG] = {OR_CUTOFF, MO_MATERIAL, WO_CUTOFF, ZI_CUTOFF, CO_HARMONIC, AC_CUTOFF, OL_OP1_LEVEL};
             int q = WHAT[e], ok = 1;
             clear(); dsp_patn = 0; dsp_set(e, T[e][0].v, 1); run(3); v0 = P[q];
             dsp_pat[0].s[0].n[0] = dsp_pat[0].s[4].n[0] = dsp_pat[0].s[8].n[0] = 60; dsp_pat[0].s[0].len = dsp_pat[0].s[4].len = dsp_pat[0].s[8].len = 8;
-            dsp_lock[0][5] = lock_word(e * MAXP + q, 4, spec_value(&SPECS[e][q], 0.9f)); dsp_lock_edits++;
+            dsp_lock[0][5] = lock_word(LOCK_ENG(e, q), 4, spec_value(&SPECS[e][q], 0.9f)); dsp_lock_edits++;
             dsp_play = 1; run(2);
             for (k = 0; k < 500; k++) { int st; float want_; run(1); st = sq.k; want_ = st >= 4 && st < 8 ? lock_value(dsp_lock[0][5]) : v0; if (fabsf(P[q] - want_) > 1e-6f) ok = 0; }
             fail(!ok, "a step's lock holds until the next that plays");
@@ -90,7 +91,7 @@ int main(void)
         }
         clear(); dsp_set(3, T[3][0].v, 1); run(3); for (i = 0; i < FX_NP; i++) dsp_fx[i] = 0; dsp_fx[FX_TIME] = 5; dsp_fx[FX_FEEDBACK] = 70; dsp_fx[FX_TONE] = 80; dsp_bpm(120);
         dsp_pat[0].s[0].n[0] = dsp_pat[0].s[2].n[0] = 60; dsp_pat[0].s[0].len = dsp_pat[0].s[2].len = 2; dsp_pat[0].steps = 64;
-        dsp_lock[0][0] = lock_word(LOCK_FX + FX_MIX, 0, 100); dsp_lock_edits++;
+        dsp_lock[0][0] = lock_word(LOCK_FX(FX_MIX), 0, 100); dsp_lock_edits++;
         dsp_play = 1; run(50); fail(!fx.wet, "the throw opens the delay"); while (sq.k < 20) run(1);
         { double a = run(40); int m = 0; while (fx.wet && m < 9000) { run(1); m++; } printf("a delay throw: echoes at %.3f two bars on, off %.1f s later\n", a, m * 256 / 44100.0); fail(a < 1e-3 || fx.wet, "the throw rings on, then ends"); }
         dsp_play = 0; run(3);
@@ -227,9 +228,9 @@ int main(void)
         { static const int E[4] = {0, 1, 3, 2}; for (i = 0; i < 4; i++) { dsp_fx[FX_MIX] = 0; dsp_midi(0xB0, 120, 0); dsp_set(E[i], T[E[i]][0].v, 1); run(400); for (d = 0; d < 8; d++) dsp_midi(0x90, 36 + 5 * d, 100); run(3); dsp_fx[FX_MIX] = 50; dsp_set(4, T[4][0].v, 1); run(6); } }
         dsp_fx[FX_MIX] = 0; dsp_midi(0xB0, 120, 0); run(3);
         /* a delay locked on a step the pattern doesn't reach costs no voices */
-        clear(); dsp_set(4, T[4][0].v, 1); run(400); for (i = 0; i < 4; i++) dsp_pat[0].s[0].n[i] = (uint8_t)(40 + 5 * i); dsp_pat[0].s[0].len = 8; dsp_lock[0][0] = lock_word(LOCK_FX + FX_MIX, 20, 50); dsp_lock_edits++; dsp_play = 1; run(8); fail(held() != 4, "a lock past the end"); dsp_play = 0; run(3);
+        clear(); dsp_set(4, T[4][0].v, 1); run(400); for (i = 0; i < 4; i++) dsp_pat[0].s[0].n[i] = (uint8_t)(40 + 5 * i); dsp_pat[0].s[0].len = 8; dsp_lock[0][0] = lock_word(LOCK_FX(FX_MIX), 20, 50); dsp_lock_edits++; dsp_play = 1; run(8); fail(held() != 4, "a lock past the end"); dsp_play = 0; run(3);
         /* the limit with the delay, also when only a later step opens it */
-        clear(); dsp_set(4, T[4][0].v, 1); run(3); for (i = 0; i < 4; i++) dsp_pat[0].s[0].n[i] = (uint8_t)(40 + 5 * i); dsp_pat[0].s[0].len = 8; dsp_lock[0][0] = lock_word(LOCK_FX + FX_MIX, 8, 50); dsp_lock_edits++; dsp_play = 1; run(8); fail(held() > 3, "three notes in a pattern with the delay"); dsp_play = 0; run(3);
+        clear(); dsp_set(4, T[4][0].v, 1); run(3); for (i = 0; i < 4; i++) dsp_pat[0].s[0].n[i] = (uint8_t)(40 + 5 * i); dsp_pat[0].s[0].len = 8; dsp_lock[0][0] = lock_word(LOCK_FX(FX_MIX), 8, 50); dsp_lock_edits++; dsp_play = 1; run(8); fail(held() > 3, "three notes in a pattern with the delay"); dsp_play = 0; run(3);
         clear(); dsp_fx[FX_MIX] = 0; dsp_midi(0xB0, 120, 0); run(400); for (i = 0; i < 4; i++) dsp_midi(0x90, 40 + 5 * i, 100); run(4); d = held(); dsp_fx[FX_MIX] = 50; run(2); fail(d != 4 || held() != 3, "and when it is turned up"); dsp_fx[FX_MIX] = 0; dsp_midi(0xB0, 120, 0); run(3);
     }
     {   /* the effects */
@@ -247,6 +248,121 @@ int main(void)
         for (j = 0; j < FX_NP; j++) dsp_fx[j] = 0;
         run(3000); fail(fx.wet, "off once the tails are gone");
         dsp_fx[FX_MIX] = 100; dsp_fx[FX_VERB] = 100; q = run(400); printf("on again without a note: %.6f\n", q); fail(q > 1e-3, "no old echo");
+    }
+    {   /* the drums: on time, a length of their own, hits, mutes, recording, and nothing left behind */
+        float at[64]; int m, j; uint32_t h0; double q;
+        for (i = 0; i < FX_NP; i++) dsp_fx[i] = 0;
+        dsp_midi(0xB0, 120, 0); clear(); dsp_play = 0; run(4); dsp_bpm(120); memset(dsp_drum, 0, sizeof dsp_drum); for (i = 0; i < NPAT; i++) dsp_drum[i].len = 16;
+        dsp_kit = (drum_set_t){0, 40, 75, 0, {{0}}}; dsp_pat[0].steps = 16; dsp_pat[0].rate = 3; dsp_pat[0].swing = 0; dsp_patn = 0; dsp_song.on = 0;
+        dsp_drum[0].len = 12; dsp_drum[0].s[DR_KICK][0] = DS_HIT; dsp_drum[0].s[DR_HAT][0] = DS_HIT | 3 << 2;         /* every 12 steps under a pattern of 16; four hats in the step */
+        h0 = dsp_view.dhit[0]; j = (int)dsp_view.dhit[DR_HAT]; m = 0; dsp_play = 1;
+        for (k = 0; k < 3100 && m < 12; k++) { uint32_t was = dsp_view.dhit[0]; run(1); if (dsp_view.dhit[0] != was) at[m++] = (float)k * 256; }
+        for (i = 1, q = 0; i < m; i++) q = fmax(q, fabs(at[i] - at[0] - i * 12 * 5512.5)); run(20);
+        printf("drums, 12 steps under 16: %d rounds, furthest off %.1f ms\n", m, q / 44.1); fail(m != 12 || q > 300, "the drums go round by themselves");
+        fail((int)dsp_view.dhit[DR_HAT] - j != 48, "four hits in a step");
+        dsp_kit.mute = 5; j = (int)(dsp_view.dhit[0] + dsp_view.dhit[2]); run(600); fail((int)(dsp_view.dhit[0] + dsp_view.dhit[2]) != j, "muted"); dsp_kit.mute = 0;
+        dsp_drum_key(DR_SNARE, 127); run(3); for (i = 0, j = 0; i < 12; i++) j += dsp_drum[0].s[1][i] != 0; fail(j, "not recorded unless REC is on");
+        dsp_rec = 1; dsp_drum_key(DR_SNARE, 127); j = (int)dsp_view.dhit[1]; run(40); dsp_rec = 0; for (i = 0, m = 0; i < 12; i++) m += (dsp_drum[0].s[1][i] & 3) == DS_ACCENT; fail(m != 1 || (int)dsp_view.dhit[1] - j != 1, "recorded once, struck once");
+        dsp_play = 0; run(900); q = run(50); fail(q > 1e-4, "silent after"); (void)h0;
+        {   /* a kit for each drum: setting one leaves the others, and one kit for all is saved as it always was */
+            int was[NLANE], c; uint8_t b = 0;
+            for (k = 0; k < NKIT; k++) for (i = 0; i < NLANE; i++) fail(drum_kit((uint8_t)k, i) != k, "one kit for all");
+            for (k = 0; k < 1000; k++) { for (i = 0; i < NLANE; i++) was[i] = drum_kit(b, i); m = rand() % NLANE; c = rand() % NKIT; b = drum_kit_set(b, m, c); for (i = 0; i < NLANE; i++) if (drum_kit(b, i) != (i == m ? c : was[i])) { fail(1, "a kit for one drum"); break; } }
+            for (i = 0; i < NLANE; i++) b = drum_kit_set(b, i, 3); fail(b != 3, "all the same again");
+        }
+        for (k = 0; k < 900; k++) {          /* anything, in every engine */
+            if (k % 60 == 0) dsp_set(k / 60 % NENG, T[k / 60 % NENG][k % 11].v, 1);
+            if (k % 30 == 0) { dsp_play = rand() % 4 != 0; dsp_patn = rand() % NPAT; for (i = 0; i < NLANE; i++) for (j = 0; j < NSTEP; j++) dsp_drum[dsp_patn].s[i][j] = (uint8_t)(rand() % 2 ? rand() : 0); dsp_drum[dsp_patn].len = (uint8_t)(1 + rand() % 64); }
+            dsp_kit.kit = (uint8_t)rand(); dsp_kit.pump = (uint8_t)(rand() % 101); dsp_kit.level = 100; for (i = 0; i < NLANE; i++) for (j = 0; j < DK_NP; j++) dsp_kit.knob[i][j] = (int8_t)(rand() % 201 - 100);
+            dsp_drum_key(rand() % 4, 1 + rand() % 127); dsp_midi(0x90, 30 + rand() % 60, 100); q = run(1 + rand() % 8); if (q > 0.8911) { printf("drums over the ceiling %.3f\n", q); off++; }
+        }
+        {   /* several hits in a step: all of them where SWING makes it short; none after a mute or an all sound off; and pressure on a key is no drum */
+            int c, w;
+            for (c = 0; c < 4; c++) {
+                dsp_play = 0; dsp_midi(0xB0, 120, 0); run(4); memset(dsp_drum, 0, sizeof dsp_drum); for (i = 0; i < NPAT; i++) dsp_drum[i].len = 16;
+                dsp_kit = (drum_set_t){0, 0, 75, 0, {{0}}}; dsp_pat[0].steps = 16; dsp_pat[0].rate = 3; dsp_pat[0].swing = 60; dsp_patn = 0; dsp_song.on = 0; dsp_bpm(60);
+                dsp_drum[0].s[DR_HAT][1] = DS_HIT | 3 << 2; w = (int)dsp_view.dhit[DR_HAT]; dsp_play = 1;
+                for (i = 0; i < 200 && (int)dsp_view.dhit[DR_HAT] == w; i++) run(1);
+                if (c == 1) dsp_kit.mute = 1 << DR_HAT;
+                if (c == 2) dsp_midi(0xB0, 120, 0);
+                if (c == 3) { m = (int)dsp_view.dhit[DR_KICK]; dsp_midi(0xA0, 36, 100); }
+                run(40); w = (int)dsp_view.dhit[DR_HAT] - w;
+                fail(w != (c == 1 || c == 2 ? 1 : 4), c == 1 ? "a mute stops the step's other hits" : c == 2 ? "all sound off stops them" : "four hits in a short step");
+                if (c == 3) fail((int)dsp_view.dhit[DR_KICK] != m, "key pressure is no drum");
+            }
+            dsp_pat[0].swing = 0;
+        }
+        dsp_play = 0; dsp_midi(0xB0, 120, 0); run(4); q = run(4); fail(q > 1e-4, "all sound off takes the drums too");
+        /* several in a step: all of them in a swung one too, none after a mute or after all sound off; the synth's as well */
+        for (m = 0; m < 4; m++) {
+            int drums = m != 1;
+            memset(dsp_drum, 0, sizeof dsp_drum); for (i = 0; i < NPAT; i++) dsp_drum[i].len = 16;
+            clear(); dsp_kit = (drum_set_t){0, 0, 75, 0, {{0}}}; dsp_patn = 0; dsp_pat[0].steps = 16; dsp_pat[0].rate = 3; dsp_pat[0].swing = 60; dsp_bpm(60); dsp_set(1, T[1][0].v, 1); run(6);
+            if (drums) for (i = 1; i < 16; i += 2) dsp_drum[0].s[DR_HAT][i] = DS_HIT | 3 << 2;
+            else { dsp_pat[0].s[1].n[0] = 60; dsp_pat[0].s[1].len = 2; dsp_pat[0].s[1].play = 10 << 4 | 4; }
+            j = (int)dsp_view.dhit[DR_HAT]; dsp_play = 1;
+            if (m == 0) { run(16 * 43 + 20); fail((int)dsp_view.dhit[DR_HAT] - j != 32, "a swung step's hits"); }
+            else if (m == 1) { int hits = 0, least = 9; for (k = 0; k < 3 * 43; k++) { run(1); if (sq.on && sq.k == 1 && sq.reps < least) { least = sq.reps; hits++; } } fail(hits != 4 || least != 0, "and the synth's"); }
+            else { while ((int)dsp_view.dhit[DR_HAT] == j) run(1); if (m == 2) dsp_kit.mute = 4; else dsp_midi(0xB0, 120, 0); run(20); fail((int)dsp_view.dhit[DR_HAT] - j != 1, m == 2 ? "muted within a step" : "all sound off within a step"); }
+            dsp_play = 0; dsp_kit.mute = 0; run(8);
+        }
+        {   /* OPL: a held note follows its sustain */
+            float v[MAXP]; double lo, hi; for (i = 0; i < MAXP; i++) v[i] = i < OL_NP ? T[6][0].v[i] : 0;
+            v[OL_OP2_DECAY] = 50; v[OL_OP2_SUSTAIN] = 40; dsp_set(6, v, 1); run(4); dsp_midi(0x90, 60, 100); run(100); lo = run(20); fail(lo < 1e-3 || !dsp_view.voices, "OPL holds its note");
+            v[OL_OP2_SUSTAIN] = 100; dsp_set(6, v, 0); run(20); hi = run(20); fail(hi < 4 * lo, "OPL's sustain up under a held note");
+            v[OL_OP2_SUSTAIN] = 0; dsp_set(6, v, 0); run(60); fail(run(20) > 1e-3 || dsp_view.voices, "and down to nothing"); dsp_midi(0x80, 60, 0); run(4);
+        }
+        {   /* SLIDE: from the note before to its own, in every engine; a voice of its own in the poly ones, tied where there is one voice */
+            int e;
+            for (e = 0; e < NENG; e++) {
+                float most = 0, last = 9; int starts = 0;
+                dsp_play = 0; dsp_midi(0xB0, 120, 0); clear(); dsp_set(e, T[e][0].v, 1); run(6); dsp_bpm(60); dsp_patn = 0; dsp_pat[0].steps = 4; dsp_pat[0].rate = 3;
+                dsp_pat[0].s[0].n[0] = 48; dsp_pat[0].s[0].len = 2; dsp_pat[0].s[1].n[0] = 60; dsp_pat[0].s[1].len = 8; dsp_pat[0].s[1].slide = 1;
+                dsp_play = 1; run(1); while (sq.k < 1) { run(1); if (sq.k < 1 && sq.t > 0.7f) starts |= !(vm.v[0].held); }
+                for (i = 0; i < 60; i++) { for (j = 0, last = 0; j < 8; j++) { last = fmaxf(last, fabsf(vm.sl[j])); } most = fmaxf(most, last); run(1); }
+                fail(starts, "the note before a slide lasts until it"); fail(last != 0, "a slide arrives");
+                fail(vm.mode == M_POLY || !own_glide() ? most < 8 : most != 0, "a slide starts at the note before");
+            }
+            dsp_play = 0; run(8);
+        }
+        {   /* SLIDE: tied at one pitch too, after a step's last hit, and past a step that never plays; a key held under it comes back in tune. RAMP on WOB and ACID */
+            float v[MAXP]; int w; double a, b; for (i = 0; i < MAXP; i++) v[i] = i < OL_NP ? T[6][0].v[i] : 0; v[OL_VOICE_MODE] = 1;
+            for (w = 0; w < 3; w++) {
+                int cut = 0; uint32_t ph; dsp_play = 0; dsp_midi(0xB0, 120, 0); clear(); dsp_set(6, v, 1); run(6); dsp_bpm(60); dsp_patn = 0; dsp_pat[0].steps = 4; dsp_pat[0].rate = 3;
+                dsp_pat[0].s[0].n[0] = 60; dsp_pat[0].s[0].len = 2; if (w == 1) dsp_pat[0].s[0].play = step_play(10, 0, 2);
+                i = w == 2 ? 2 : 1; if (w == 2) { dsp_pat[0].s[1].n[0] = 72; dsp_pat[0].s[1].len = 2; dsp_pat[0].s[1].slide = 1; dsp_pat[0].s[1].play = step_play(0, 0, 1); }
+                dsp_pat[0].s[i].n[0] = 60; dsp_pat[0].s[i].len = 4; dsp_pat[0].s[i].slide = 1; dsp_play = 1; run(1);
+                while (sq.k < i) { run(1); if (sq.t > (w == 1 ? 0.6f : 0.1f) && !vm.v[0].held) cut = 1; } ph = (uint32_t)lv[0].o[1].st; run(2);
+                fail(cut || ph == A_ATT || lv[0].o[1].st == A_ATT, w == 0 ? "a slide at one pitch ties" : w == 1 ? "a slide after several hits ties" : "a slide past a silent step ties");
+            }
+            dsp_play = 0; dsp_midi(0xB0, 120, 0); run(6); dsp_midi(0x90, 60, 100); run(4); vm.from = 72; vm_on(84, 0.8f); run(1); vm_off(84); fail(vm.sl[0] != 0, "a held key comes back in tune"); dsp_midi(0x80, 60, 0); run(4);
+            for (w = 0; w < 2; w++) {
+                int e = w ? ENG_ACID : ENG_WOB; dsp_play = 0; dsp_midi(0xB0, 120, 0); clear(); dsp_set(e, T[e][0].v, 1); run(6); dsp_bpm(60); dsp_pat[0].steps = 4; dsp_pat[0].rate = 0; dsp_pat[0].ramp = 1;
+                dsp_pat[0].s[0].n[0] = 36; dsp_pat[0].s[0].len = 4; dsp_pat[0].s[0].play = step_play(10, 0, 2); dsp_play = 1; run(3); a = vm.down; while (sq.reps) run(1); run(3); b = vm.down; dsp_play = 0; run(4);
+                fail(a < 0.6 || b > 0.05, "RAMP on an engine that doesn't play by velocity");
+            }
+        }
+        {   /* WHEN, by the times round; FILL; RAMP */
+            static const char *const HOW = "xxxxxxxx" "x.x.x.x." ".x.x.x.x" "x..x..x." ".x..x..x" "..x..x.." "x...x..." ".x...x.." "..x...x." "...x...x" "x......." ".......x" "x......." ".xxxxxxx" "........" "xxxxxxxx";
+            int w, h; dsp_midi(0xB0, 120, 0); dsp_set(0, T[0][0].v, 1); run(6);
+            for (h = 1; h <= 8; h++) for (w = 0; w < 16; w++) for (i = 0; i <= 10; i++) { int q = step_play(i, w, h); fail(step_hits(q) != h || step_when(q) != w || step_chance(q) != (w ? 10 : i), "a step's CHANCE, WHEN and HITS"); }
+            for (w = 0; w < 16; w++) {
+                char got[9] = ""; clear(); dsp_bpm(240); dsp_patn = 0; dsp_pat[0].steps = 4; dsp_pat[0].rate = 3; dsp_pat[0].s[1].n[0] = 60; dsp_pat[0].s[1].len = 1; dsp_pat[0].s[1].play = step_play(10, w, 1);
+                dsp_play = 1; run(1);
+                for (i = 0; i < 8; i++) { int on = 0; while (sq.k != 1) run(1); on = sq.sn > 0; got[i] = on ? 'x' : '.'; while (sq.k == 1) run(1); }
+                dsp_play = 0; run(4); if (strncmp(got, HOW + 8 * w, 8)) { printf("WHEN %d: %s\n", w, got); fail(1, "WHEN"); }
+            }
+            dsp_fill = 1; clear(); dsp_pat[0].steps = 4; dsp_pat[0].s[1].n[0] = 60; dsp_pat[0].s[1].len = 1; dsp_pat[0].s[1].play = step_play(10, WH_FILL, 1); dsp_play = 1; run(1); while (sq.k != 1) run(1); fail(sq.sn != 1, "a fill"); dsp_fill = 0; dsp_play = 0; run(4);
+            for (w = 1; w < 3; w++) { float v[4]; int n = 0; clear(); dsp_bpm(60); dsp_pat[0].ramp = (uint8_t)w; dsp_pat[0].s[0].n[0] = 60; dsp_pat[0].s[0].len = 4; dsp_pat[0].s[0].play = step_play(10, 0, 4); dsp_play = 1;
+                for (i = 0; i < 40 && n < 4; i++) { uint32_t was = vm.count; run(1); if (vm.count != was) v[n++] = ov[newest].vel; } dsp_play = 0; run(4);
+                fail(n != 4 || (w == 1 ? v[0] > 0.4f || v[3] < 0.7f || v[1] <= v[0] || v[2] <= v[1] : v[0] < 0.7f || v[3] > 0.4f), "RAMP"); }
+        }
+        /* channel 10 plays them, aftertouch doesn't */
+        j = (int)dsp_view.dhit[0]; dsp_midi(0xA0, 36, 100); run(2); fail((int)dsp_view.dhit[0] != j, "aftertouch is no drum"); dsp_midi(0xF1, 36, 100); run(2); fail((int)dsp_view.dhit[0] != j + 1, "channel 10's kick");
+        /* ACID: MODEL turned to ACID after the key is up doesn't strike it again; the flanger keeps nothing once off */
+        dsp_midi(0xB0, 120, 0); run(4);
+        { float v[MAXP]; for (i = 0; i < MAXP; i++) v[i] = i < AC_NP ? T[5][0].v[i] : 0; v[AC_MODEL] = 1; v[AC_SUSTAIN] = 100; v[AC_RELEASE] = 800; dsp_set(5, v, 1); run(4); dsp_midi(0x90, 40, 100); run(40); dsp_midi(0x80, 40, 0); run(6); v[AC_MODEL] = 0; dsp_set(5, v, 0); run(40); fail(ac.vst != 0, "ACID rings on after MODEL"); q = run(20); fail(q > 1e-3, "or sounds again"); }
+        dsp_fx[FX_FLANGE] = 100; dsp_midi(0x90, 40, 100); run(60); dsp_fx[FX_FLANGE] = 0; run(60); for (i = 0, m = 0; i < FXF; i++) m += fxf[0][i] != 0 || fxf[1][i] != 0; fail(m || fx.ffb[0] != 0.0f, "the flanger emptied"); dsp_midi(0x80, 40, 0); run(100);
     }
     printf("not finite: %d; failures: %d\n", bad, off);
     return bad || off;

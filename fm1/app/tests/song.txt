@@ -15,8 +15,9 @@ tap SEL
 tap SEL
 tap SEL
 tap SEL
+tap SEL
 wait 60
-expect sub 5
+expect sub 6
 shot make1.png
 turn K1 1
 wait 60
@@ -28,7 +29,7 @@ release SEQ
 wait 60
 turn SELECT -3
 wait 60
-expect sub 2
+expect sub 3
 turn K1 1
 wait 60
 expect pat 1
@@ -64,7 +65,7 @@ wait 200
 # the song: 1, 2 twice
 turn SELECT 2
 wait 60
-expect sub 4
+expect sub 5
 turn K2 1
 wait 60
 expect song 1
@@ -132,5 +133,51 @@ wait 60
 shot glo2.png
 tap PLAY
 wait 1000
+tap PLAY
+wait 60
+# WHEN's page: a slide, one time in two; kept over a restart; a fill while SEQ and PLAY are held
+wait 300
+tap HOME
+wait 60
+tap SEQ
+wait 60
+turn SELECT 2
+wait 60
+expect sub 2
+turn K2 1
+wait 60
+turn K3 1
+wait 60
+turn K4 1
+wait 100
+shot when.png
+tap SAVE
+wait 300
+reboot
+wait 900
+tap HOME
+wait 60
+tap SEQ
+wait 60
+turn SELECT 2
+wait 60
+expect view 6
+expect sub 2
+expect slide 1
+expect when 1
+expect ramp 1
+tap PLAY
+wait 200
+press SEQ
+wait 60
+press PLAY
+wait 60
+expect fill 1
+release PLAY
+wait 60
+expect fill 0
+release SEQ
+wait 60
+expect view 6
 tap PLAY
 wait 60

@@ -1,9 +1,9 @@
-/* pump on the FM-1: ORBIT, MODAL, WOB, ZIP and COIL in single precision. Copyright (c) 2026 wake. */
+/* pump on the FM-1: ORBIT, MODAL, WOB, ZIP, COIL, ACID and OPL in single precision. Copyright (c) 2026 wake. */
 #pragma once
 #include <stdint.h>
 #include "presets.h"
 
-enum { ENG_ORBIT, ENG_MODAL, ENG_WOB, ENG_ZIP, ENG_COIL, NENG };
+enum { ENG_ORBIT, ENG_MODAL, ENG_WOB, ENG_ZIP, ENG_COIL, ENG_ACID, ENG_OPL, NENG };
 #define DSP_CHUNK 32                     /* the control tick, as in the plugins */
 #define ORBIT_VOICES 6                   /* the plugins have 8; these are what one core carries */
 #define MODAL_VOICES 6
@@ -12,6 +12,7 @@ enum { ENG_ORBIT, ENG_MODAL, ENG_WOB, ENG_ZIP, ENG_COIL, NENG };
 #define ZIP_LOOP 2048                    /* the longest loop, samples (the plugin's: 4096) */
 #define ZIP_WAVE 116                     /* points of its picture */
 #define COIL_VOICES 4
+#define OPL_VOICES 8
 #define TRAIL 512                        /* points of ORBIT's path (a power of two) */
 
 /* the LFO and the arpeggiator: written by the main loop a float at a time, read by the render */
@@ -21,14 +22,42 @@ enum { AR_PATTERN, AR_RATE, AR_OCT, AR_GATE, AR_TEMPO, AR_SWING, AR_HOLD, AR_ACC
 enum { AP_UP, AP_DOWN, AP_UPDOWN, AP_RANDOM, AP_PLAYED, AP_CHORD };
 extern volatile float dsp_lfo[LF_NP], dsp_arp[AR_NP];
 /* the effects */
-enum { FX_TIME, FX_FEEDBACK, FX_TONE, FX_MIX, FX_SIZE, FX_DECAY, FX_DAMP, FX_VERB, FX_DRIVE, FX_CRUSH, FX_WARBLE, FX_PING, FX_NP };
+enum { FX_TIME, FX_FEEDBACK, FX_TONE, FX_MIX, FX_SIZE, FX_DECAY, FX_DAMP, FX_VERB, FX_DRIVE, FX_CRUSH, FX_WARBLE, FX_PING, FX_RING, FX_RFREQ, FX_FLANGE, FX_FRATE, FX_NP };
 extern volatile float dsp_fx[FX_NP];
+#define FX_DEFAULTS {5.0f, 40.0f, 60.0f, 0.0f, 60.0f, 40.0f, 40.0f, 0.0f, 0.0f, 0.0f, 0.0f, 50.0f, 0.0f, 220.0f, 0.0f, 0.25f}
 extern volatile float dsp_tune;                          /* cents */
 /* the sequencer: patterns of bytes, edited by the main loop and the recording, played by the render */
 #define NPAT 8
 #define NSTEP 64
-typedef struct { uint8_t n[4], vel, len, play; } step_t; /* its notes (0 none), len in quarters of a step (0 a rest), play: CHANCE in tenths << 4 | hits */
-typedef struct { uint8_t steps, rate, swing, mutate; int8_t transpose; uint8_t snd_eng, snd_pre, spare; step_t s[NSTEP]; } pat_t;     /* snd_eng: the engine + 1 of the pattern's own sound, 0 none; snd_pre: its preset, spare: a user preset's fingerprint */
+typedef struct { uint8_t n[4], vel : 7, slide : 1, len, play; } step_t;     /* its notes (0 none), slide: they glide from the ones before; len in quarters of a step (0 a rest); play: CHANCE in tenths << 4 | hits, or WHEN << 4 | (hits + 8 & 15) */
+static inline int step_hits(int play) { return ((play + 15) & 7) + 1; }
+static inline int step_when(int play) { return (play & 15) == 0 || (play & 15) > 8 ? play >> 4 : 0; }          /* 0: by chance */
+static inline int step_chance(int play) { return step_when(play) ? 10 : play >> 4; }
+static inline uint8_t step_play(int chance, int when, int hits) { return (uint8_t)(when ? when << 4 | (hits + 8 & 15) : chance << 4 | hits); }
+enum { WH_ALWAYS, WH_12, WH_22, WH_13, WH_23, WH_33, WH_14, WH_24, WH_34, WH_44, WH_18, WH_88, WH_FIRST, WH_LATER, WH_FILL, WH_NOFILL };        /* a:b, the a-th of every b times round */
+typedef struct { uint8_t steps, rate, swing, mutate; int8_t transpose; uint8_t snd_eng : 4, ramp : 4, snd_pre, spare; step_t s[NSTEP]; } pat_t;     /* ramp: a step's several hits, 1 louder and louder, 2 softer and softer; snd_eng: the engine + 1 of the pattern's own sound, 0 none; snd_pre: its preset, spare: a user preset's fingerprint */
+/* the drums (drums.h): a byte a step, so an empty one is 0: how hard | (hits - 1) << 2 | (8 - chance in eighths) << 5 */
+enum { DR_KICK, DR_SNARE, DR_HAT, DR_PERC, NLANE };
+enum { DK_TUNE, DK_DECAY, DK_TONE, DK_LEVEL, DK_NP };    /* a lane's knobs, -100 .. 100, 0 as the kit has it */
+enum { DS_NONE, DS_SOFT, DS_HIT, DS_ACCENT };
+#define DS_HITS(s) (((s) >> 2 & 7u) + 1u)
+#define DS_CHANCE(s) (8u - ((s) >> 5 & 7u))
+#define NKIT 4
+extern const char *const KIT_NAME[NKIT];
+typedef struct { uint8_t len, spare[3], s[NLANE][NSTEP]; } drum_pat_t;
+typedef struct { uint8_t kit, pump, level, mute; int8_t knob[NLANE][DK_NP]; } drum_set_t;
+/* kit: the kick's in the low two bits, then for each other lane how its own differs from that (XOR), so 0 .. 3 is one kit for all, as it was saved before r26 */
+static inline int drum_kit(uint8_t kit, int n) { return (kit ^ (n ? kit >> 2 * n : 0)) & 3; }
+static inline uint8_t drum_kit_set(uint8_t kit, int n, int to)
+{
+    int i, k[NLANE], b;
+    for (i = 0; i < NLANE; i++) k[i] = i == n ? to : drum_kit(kit, i);
+    for (b = k[0], i = 1; i < NLANE; i++) b |= (k[i] ^ k[0]) << 2 * i;
+    return (uint8_t)b;
+}
+extern drum_pat_t dsp_drum[NPAT];
+extern drum_set_t dsp_kit;
+void dsp_drum_key(int lane, int vel);    /* main loop */
 #define NSONG 31
 typedef struct { uint8_t n, on; struct { uint8_t pat, times; } e[NSONG]; } song_t;        /* on: PLAY goes through it */
 extern pat_t dsp_pat[NPAT];
@@ -40,15 +69,31 @@ void dsp_next_sound(int at, int pat, int e, const float *v);     /* the sound of
 int dsp_brought(void);                                   /* what plays: 1 or 2, such a sound (at + 1); 0, dsp_set's, or one is on its way */
 extern volatile int dsp_clock_out;
 int dsp_tick(void);                                      /* 10 kHz, MIDI clock out: what to send now, 1 stop, 2 start, 4 a clock, in this order */
+extern volatile int dsp_fill;            /* a fill is held: WHEN's FILL */
 extern volatile int dsp_play, dsp_rec, dsp_cur, dsp_patn;       /* dsp_play 1 the button's, 2 MIDI's; dsp_cur the step to enter next */
 extern volatile uint32_t dsp_seq_moves[NPAT];            /* goes up when steps are moved or replaced (SHIFT, DICE, emptied) */
 extern volatile uint32_t dsp_seq_edits;                  /* goes up with every note recorded */
 void dsp_clock(int st);                                  /* render context: MIDI's F8, FA, FB, FC */
 /* parameter locks (locks.h) */
 #define NLOCK 116                        /* a pattern */
-#define LOCK_FX (NENG * MAXP)            /* a setting's number: engine * MAXP + setting, then the effects', then the LFO's */
-#define LOCK_LFO (LOCK_FX + FX_NP)
-#define LOCK_IDS (LOCK_LFO + LF_NP)
+/* a setting's number, as it stands in what is saved, so none may move: the first five engines' settings, MAXP each; the first
+ * twelve of the effects'; the LFO's four; ACID's; the later effects'; OPL's; and on from LOCK_IDS what comes after */
+#define LOCK_FX(i) ((i) < 12 ? 280 + (i) : 340 + (i))
+#define LOCK_LFO(i) (292 + (i))
+#define LOCK_ENG(e, i) (((e) < 5 ? (e) * MAXP : (e) == ENG_ACID ? 296 : 368) + (i))
+#define LOCK_IDS (368 + MAXP)
+enum { LK_FX = -2, LK_LFO = -3, LK_NONE = -1 };
+static inline int lock_what(int id, int *i)      /* whose it is: an engine, LK_FX, LK_LFO; and *i which of theirs */
+{
+    *i = 0;
+    if (id < 0 || id >= LOCK_IDS) return LK_NONE;
+    if (id < 280) { *i = id % MAXP; return id / MAXP; }
+    if (id < 292) { *i = id - 280; return LK_FX; }
+    if (id < 296) { *i = id - 292; return LK_LFO; }
+    if (id < 296 + MAXP) { *i = id - 296; return ENG_ACID; }
+    if (id >= 368) { *i = id - 368; return ENG_OPL; }
+    *i = id - 340; return id < 340 + FX_NP ? LK_FX : LK_NONE;
+}
 extern const pspec_t LF_SPEC[LF_NP], FX_SPEC[FX_NP];
 extern uint32_t dsp_lock[NPAT][NLOCK];
 extern volatile uint32_t dsp_lock_edits; /* goes up with every change to them */
@@ -64,6 +109,12 @@ void dsp_key(int note, int vel);         /* main loop: vel 0 = off */
 int dsp_midi(uint32_t st, uint32_t d1, uint32_t d2);    /* render context; 0: no room, it didn't get in */
 void dsp_render(float *l, float *r, int n);             /* render context; n a multiple of DSP_CHUNK */
 void dsp_bpm(float b);                   /* WOB's clock */
+typedef struct {
+    volatile int on, kern, rest;              /* measuring; which small loop + 1, instead of the sound */
+    volatile uint32_t sum, n, most, us;  /* the blocks since on, in 1/24 us; the loop's best, us */
+} dsp_speed_t;
+extern dsp_speed_t dsp_speed;
+void dsp_took(uint32_t ticks);           /* the render, after each block: how long it took */
 void dsp_voice_cap(int cap);             /* new notes keep to this many voices */
 void dsp_panic(void);
 
@@ -74,6 +125,8 @@ typedef struct {
     volatile uint32_t sounds;            /* goes up when a pattern has brought its sound */
     volatile int song;                   /* where in the song, -1 not in it */
     volatile int step, pat, fx;               /* the sequencer's step, -1 stopped; an effect is on */
+    volatile int dstep;                  /* the drums' step */
+    volatile uint32_t dhit[NLANE];       /* and each one's strikes so far */
     volatile uint32_t arps;              /* the arpeggiator's steps so far */
     float trail[TRAIL][3];               /* ORBIT: the newest voice's path, centred and scaled */
     volatile uint32_t trail_w;
@@ -85,7 +138,7 @@ typedef struct {
     volatile float zw[ZIP_WAVE];         /* ZIP: the newest voice's loop, its peak at 1 */
     volatile int zlen;
     volatile uint32_t zgrab;             /* loops grabbed so far */
-    volatile float clev[COIL_VOICES];    /* COIL: each voice's level */
+    volatile float clev[COIL_VOICES];    /* COIL: each voice's level; OPL: its two operators' */
     volatile uint32_t chit[COIL_VOICES]; /* and its kicks so far */
 } dsp_view_t;
 extern dsp_view_t dsp_view;

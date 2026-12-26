@@ -64,6 +64,9 @@ shot lock3.png
 # a tap is still the page's button
 tap SEQ
 wait 60
+expect view 7
+tap SEQ
+wait 60
 expect view 0
 expect k1 25
 # recorded while it plays

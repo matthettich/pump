@@ -1,6 +1,7 @@
 /* COIL with random settings, knobs, bends and engine changes: finite, never growing by itself, in tune when HARMONIC turns.
  * gcc -O1 -g -fsanitize=address,undefined -DPLAT_HOST -I$FM1_BASE/include fuzz.c ../../app/zip_frames.c -lm */
 #include "../../app/dsp.c"
+#include "cores.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
@@ -36,7 +37,7 @@ int main(void)
     printf("held chords: %d of 500 grew; most sections a sample a voice: %d; not finite: %d\n", grew, worst, bad);
     {   double pk = 0;                             /* everything at once */
         for (it = 0; it < 12000; it++) {
-            if (u() < 0.02f) { int e = u() < 0.6f ? ENG_COIL : (int)(u() * 4.99f); const preset_t *T[5] = {OR_PRESET, MO_PRESET, WO_PRESET, ZI_PRESET, CO_PRESET}; dsp_set(e, T[e][(int)(u() * 11.9f)].v, 1); if (e == ENG_COIL) for (k = 0; k < CO_NP; k++) v[k] = CO_PRESET[0].v[k]; }
+            if (u() < 0.02f) { int e = u() < 0.6f ? ENG_COIL : (int)(u() * 6.99f); const preset_t *T[NENG] = {OR_PRESET, MO_PRESET, WO_PRESET, ZI_PRESET, CO_PRESET, AC_PRESET, OL_PRESET}; dsp_set(e, T[e][(int)(u() * 11.9f)].v, 1); if (e == ENG_COIL) for (k = 0; k < CO_NP; k++) v[k] = CO_PRESET[0].v[k]; }
             else if (u() < 0.3f && want_eng == ENG_COIL) { float w[MAXP] = {0}; rnd(w); k = (int)(u() * CO_NP * 0.999f); if (k != CO_VOLUME) v[k] = w[k]; dsp_set(ENG_COIL, v, 0); }
             if (u() < 0.2f) dsp_midi(u() < 0.6f ? 0x90 : 0x80, 12 + (int)(u() * 110), (int)(u() * 127));
             if (u() < 0.05f) dsp_midi(0xE0, 0, (int)(u() * 127));
@@ -87,6 +88,29 @@ int main(void)
         v[CO_VOICES] = 2; dsp_set(ENG_COIL, v, 0); run(2, &bad); dsp_midi(0xB0, 120, 0); run(1, &bad);
         for (k = 0; k < COIL_VOICES; k++) n += cvv[k].active;
         printf("COIL, the wobble's range %.2f; ringing after all sound off: %d\n", hi - lo, n); off += n + (hi - lo < 0.3f);
+    }
+    {   /* ACID: anything, in every model: finite, bounded, silent after the keys, and overlapping notes slide */
+        double pk = 0, tail = 0; int m;
+        dsp_panic(); for (k = 0; k < FX_NP; k++) dsp_fx[k] = 0;
+        for (it = 0; it < 600; it++) {
+            for (k = 0; k < AC_NP; k++) { const pspec_t *s = &AC_SPEC[k]; v[k] = s->scale == 1 ? s->lo * powf(s->hi / s->lo, u()) : s->lo + (s->hi - s->lo) * u(); if (s->isint) v[k] = floorf(v[k] + 0.5f); }
+            v[AC_VOLUME] = 0; v[AC_RELEASE] = 1 + 60 * u(); dsp_set(ENG_ACID, v, it % 5 == 0);
+            for (m = 0; m < 6; m++) { dsp_midi(u() < 0.7f ? 0x90 : 0x80, 12 + (int)(u() * 110), 1 + (int)(u() * 126)); if (u() < 0.2f) dsp_midi(0xE0, 0, (int)(u() * 127)); pk = fmax(pk, run(12, &bad)); }
+            dsp_midi(0xB0, 123, 0); run(60, &bad); tail = fmax(tail, run(2, &bad));
+        }
+        dsp_midi(0xE0, 0, 64); dsp_set(ENG_ACID, AC_PRESET[0].v, 1); run(3, &bad); dsp_midi(0x90, 36, 80); run(20, &bad); dsp_midi(0x90, 48, 80); run(1, &bad);
+        m = ac.pitch > 36.5f && ac.pitch < 47.5f; run(60, &bad); m += fabsf(ac.pitch - 48) < 0.1f; dsp_midi(0x80, 48, 0); run(60, &bad); m += fabsf(ac.pitch - 36) < 0.1f; dsp_midi(0x80, 36, 0); run(40, &bad); m += !ac.vst;
+        printf("ACID: peak %.2f, after the keys %.5f, slides %d of 4\n", pk, tail, m); off += m != 4 || tail > 1e-3 || pk > 1.01;
+    }
+    {   /* a lock's number never moves: it is in what people saved */
+        int i, n = 0; static int seen[LOCK_IDS];
+        for (k = 0; k < 5; k++) for (i = 0; i < NPS[k]; i++) n += LOCK_ENG(k, i) != k * 56 + i;
+        for (i = 0; i < 12; i++) n += LOCK_FX(i) != 280 + i;
+        for (i = 0; i < LF_NP; i++) n += LOCK_LFO(i) != 292 + i;
+        for (k = 0; k < NENG; k++) for (i = 0; i < NPS[k]; i++) { int j, e = lock_what(LOCK_ENG(k, i), &j); n += e != k || j != i || seen[LOCK_ENG(k, i)]++; }
+        for (i = 0; i < FX_NP; i++) { int j; n += lock_what(LOCK_FX(i), &j) != LK_FX || j != i || seen[LOCK_FX(i)]++; }
+        for (i = 0; i < LF_NP; i++) { int j; n += lock_what(LOCK_LFO(i), &j) != LK_LFO || j != i || seen[LOCK_LFO(i)]++; }
+        printf("numbers of locks that moved or meet: %d\n", n); off += n;
     }
     if (off) printf("FAILED: %d\n", off);
     return bad || grew || off;

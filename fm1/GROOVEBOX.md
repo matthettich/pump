@@ -1,11 +1,11 @@
 # A groovebox: drums beside the synth
 
-A plan, not built yet. The FM-1 plays one engine at a time; this adds a drum section that plays along with it, on its own lanes of the same patterns.
+Built in r20 (README, Drums); this was the plan, with what was measured before the FM-1's second core was used. The FM-1 plays one engine at a time; this adds a drum section that plays along with it, on its own lanes of the same patterns.
 
 ## What it is
 
 - Four drum lanes: **kick, snare, hat, perc**. Each is synthesised: no samples, so nearly no memory. Snare covers clap, hat has closed and open, perc goes from tom to blip.
-- Four kits to start from (deep, sharp, dusty, broken), and four knobs a lane: TUNE, DECAY, TONE, LEVEL.
+- Four kits (DEEP; SHARP, clicks but for its kick; SPLINTER; STATIC), and four knobs a lane: TUNE, DECAY, TONE, LEVEL.
 - Every pattern gets its own drums, so song mode, copy and paste, SWING and RATE work on both. Steps have three levels (soft, normal, accent), a chance and up to 4 hits.
 - **Pump:** the kick ducks the synth by a set amount. It costs next to nothing and does a lot.
 
