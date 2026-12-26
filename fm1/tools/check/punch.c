@@ -90,6 +90,23 @@ int main(void)
         ok(w < 5e-4, "1/4, then 1/32 of the same", w);
         dsp_punch = 0; for (n = 0; n < 40; n++) for (i = 0; i < 256; i += CH) punch_run(A + i, B + i);
     }
+    {                                    /* added before the shorter slice is all in: still from the first key on */
+        double w = 0; int s = 2756;
+        for (n = 0; n < 100; n++) { int c; dsp_punch = n < 10 ? 0 : n < 14 ? 1u << PU_STUT : 1u << PU_STUT | 1u << (PU_STUT + 3); memcpy(A, x + n * 256, sizeof A); memcpy(B, A, sizeof A); for (c = 0; c < 256; c += CH) punch_run(A + c, B + c); memcpy(y + n * 256, A, sizeof A); }
+        for (i = AT; i < 100 * 256; i++) { int j = (i - AT) % s; if (i - AT < s || FAR(j)) w = fmax(w, fabs(y[i] - x[AT + j])); }
+        ok(w < 5e-4, "1/4, and 1/32 a moment later: from the first key on", w);
+        dsp_punch = 0; for (n = 0; n < 40; n++) for (i = 0; i < 256; i += CH) punch_run(A + i, B + i);
+        /* the newest key counts, and after it the one before */
+        dsp_punch = 1u << PU_HALF; punch_run(A, B); dsp_punch |= 1u << PU_STUT; punch_run(A, B); dsp_punch |= 1u << PU_REV; punch_run(A, B); k = pl.what == PU_REV;
+        dsp_punch &= ~(1u << PU_REV); punch_run(A, B); k += pl.what == PU_STUT; dsp_punch &= ~(1u << PU_STUT); punch_run(A, B); k += pl.what == PU_HALF;
+        ok(k == 3, "the newest key counts, then the one before it", k);
+        dsp_punch = 0; for (n = 0; n < 40; n++) for (i = 0; i < 256; i += CH) punch_run(A + i, B + i);
+        /* the right side done twice, as when the second core gives up: as once */
+        for (i = 0; i < CH; i++) A[i] = B[i] = 0.3f * sinf(0.1f * i);
+        dsp_punch = 63u; for (n = 0; n < 50; n++) { for (i = 0; i < CH; i++) A[i] = B[i] = 0.3f * sinf(0.1f * (i + n * CH)); punch_run(A, B); punch_half(1); for (i = 0; i < CH; i++) if (A[i] != B[i]) k = 0; }
+        ok(k == 3, "the right side again, from what it was", k);
+        dsp_punch = 0; for (n = 0; n < 40; n++) for (i = 0; i < 256; i += CH) punch_run(A + i, B + i);
+    }
     {                                    /* echoes: none while the line is lent, the old ones not back after, new ones from then on */
         double during = 0, after = 0, later = 0;
         dsp_init(); dsp_fx[FX_MIX] = 100; dsp_fx[FX_FEEDBACK] = 60; dsp_fx[FX_VERB] = 0;
