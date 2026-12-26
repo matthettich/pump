@@ -1,4 +1,4 @@
-# the drums' page: SEQ twice. White keys are steps, the first black four pick and play a drum, the next four mute
+# the drums' page: SEQ twice. White keys are steps, the first four black ones pick and play a drum, the fifth the bass, the next five mute
 wait 900
 tap SEQ
 wait 60
@@ -88,15 +88,15 @@ tap OCT+
 wait 60
 expect dcur 20
 expect octave 0
-# mute the kick: the fifth black key
-key 10 down
+# mute the kick: the sixth black key
+key 13 down
 wait 60
-key 10 up
+key 13 up
 wait 60
 expect mute 1
-key 10 down
+key 13 down
 wait 60
-key 10 up
+key 13 up
 wait 60
 expect mute 0
 # recorded as it plays

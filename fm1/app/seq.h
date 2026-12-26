@@ -34,6 +34,7 @@ static struct {
 static void drums_begin(void);
 static void drums_step(int pat, float beat);
 static void drums_more(float beat);
+static void bass_stop(void);
 static void locks_step(int pat, int step);
 static int locks_on(int pat, int step);
 static float seq_start(const pat_t *p, int k) { return (float)k + ((k & 1) ? 0.01f * (float)p->swing : 0.0f); }
@@ -92,7 +93,20 @@ static int seq_may(const pat_t *p, int k)            /* step k, of the next time
 {
     const step_t *s = &p->s[k % p->steps];
     int w = step_when(s->play);
-    return s->n[0] && s->len && (w ? seq_when(w, sq.pass + k / p->steps) : step_chance(s->play) > 0);
+    return s->n[0] && s->len && (w >= WH_FILL || (w ? seq_when(w, sq.pass + k / p->steps) : step_chance(s->play) > 0));       /* (a fill may begin or end until then) */
+}
+static float seq_tie(const pat_t *p, int k)          /* the next step after k that may be played slides: when it begins, else -1 */
+{
+    int i;
+    for (i = 1; i <= p->steps && !seq_may(p, k + i); i++) { }
+    if (i > p->steps || !p->s[(k + i) % p->steps].slide) return -1.0f;
+    return k + i < p->steps ? seq_start(p, k + i) : (float)p->steps + seq_start(p, k + i - p->steps);
+}
+static void seq_retie(const pat_t *p, int k)         /* step k, in or out of a fill, wasn't played after all: what was tied to it goes on to the next */
+{
+    float at = seq_start(p, k) + 0.1f, to = seq_tie(p, k);
+    int i;
+    if (to >= 0.0f) for (i = 0; i < sq.sn; i++) if (fm_fabsf(sq.s[i].off - at) < 0.01f) sq.s[i].off = to + 0.1f;
 }
 static void seq_hit(const pat_t *p, int k, float at, float most, int last)          /* last: of the step's hits */
 {
@@ -104,11 +118,8 @@ static void seq_hit(const pat_t *p, int k, float at, float most, int last)      
         if (rng_uni(&sq.rng) < 0.35f) up = rng_bi(&sq.rng) > 0.0f ? 12 : -12;
     }
     if (last) {                          /* the next note slides: this one lasts until then */
-        for (i = 1; i <= p->steps && !seq_may(p, k + i); i++) { }
-        if (i <= p->steps && p->s[(k + i) % p->steps].slide) {
-            float to = k + i < p->steps ? seq_start(p, k + i) : (float)p->steps + seq_start(p, k + i - p->steps);
-            len = to - at + 0.1f;
-        }
+        float to = seq_tie(p, k);
+        if (to >= 0.0f) len = to - at + 0.1f;
     }
     {
         uint8_t was[4]; int nwas = sq.nwas;
@@ -171,6 +182,7 @@ static void seq_tick(void)               /* a chunk */
         while (sq.rn > 0) rec_end(0);    /* (keys still down: recorded as far as here) */
         seq_quiet(); sq.on = 0; sq.ext = 0;
         ck.stops++;
+        bass_stop();
         locks_step(0, -1);
     }
     dsp_view.step = sq.on ? sq.k : -1;
@@ -201,7 +213,7 @@ static void seq_tick(void)               /* a chunk */
             sq.rdt = seq_len(p, sq.k) / (float)(sq.reps + 1); sq.rk = sq.k; sq.rt = seq_start(p, sq.k) + sq.rdt;
             seq_hit(p, sq.k, seq_start(p, sq.k), sq.reps ? 0.8f * sq.rdt : 64.0f, !sq.reps);
             }
-        }
+        } else if (step_when(s->play) >= WH_FILL && s->slide) seq_retie(p, sq.k);
     }
     if (sq.reps > 0 && sq.t >= sq.rt) { int n = step_hits(p->s[sq.rk].play); sq.loud = seq_ramp(p, clampi(n - sq.reps, 0, n - 1), n); seq_hit(p, sq.rk, sq.rt, 0.8f * sq.rdt, sq.reps == 1); sq.rt += sq.rdt; sq.reps--; }
     if (vm.mode != M_POLY) seq_offs();

@@ -165,7 +165,55 @@ key 11 up
 key 12 up
 wait 1500
 expect voices 0
+# GLOSS: its default, then DIGI's glass and a super-saw chord
 turn PRESET 24
+wait 400
+expect eng 7
+expect preset 0
+wav gloss.wav
+key 0 down
+key 2 down
+key 4 down
+key 5 down
+key 7 down
+key 9 down
+wait 200
+expect voices 6
+shot gloss1.png
+wait 200
+key 0 up
+key 2 up
+key 4 up
+key 5 up
+key 7 up
+key 9 up
+wait 900
+expect voices 0
+wavstop
+expect peak_db_min -14
+turn PRESET 14
+wait 60
+key 4 down
+key 8 down
+wait 300
+shot gloss2.png
+key 4 up
+key 8 up
+wait 900
+turn PRESET 5
+wait 60
+key 4 down
+wait 60
+shot gloss3.png
+key 4 up
+tap SEL
+wait 60
+shot gloss4.png
+tap SEL
+tap SEL
+tap SEL
+wait 900
+turn PRESET 6
 wait 50
 expect eng 0
 expect preset 0

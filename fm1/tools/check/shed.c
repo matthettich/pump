@@ -8,8 +8,8 @@ static float A[256], B[256], x[256 * 400];
 static double top(int a, int b) { double m = 0; int i; for (i = a; i < b; i++) { double d = fabs((double)x[i] - 4.0 * x[i - 1] + 6.0 * x[i - 2] - 4.0 * x[i - 3] + x[i - 4]); if (d > m) m = d; } return m; }
 int main(void)
 {
-    static const struct { int e, p; } S[] = {{ENG_ORBIT, 7}, {ENG_ORBIT, 0}, {ENG_MODAL, 12}, {ENG_MODAL, 0}, {ENG_ZIP, 6}, {ENG_COIL, 7}, {ENG_COIL, 16}, {ENG_OPL, 0}, {ENG_OPL, 16}};
-    static const preset_t *const T[NENG] = {OR_PRESET, MO_PRESET, WO_PRESET, ZI_PRESET, CO_PRESET, AC_PRESET, OL_PRESET};
+    static const struct { int e, p; } S[] = {{ENG_ORBIT, 7}, {ENG_ORBIT, 0}, {ENG_MODAL, 12}, {ENG_MODAL, 0}, {ENG_ZIP, 6}, {ENG_COIL, 7}, {ENG_COIL, 16}, {ENG_OPL, 0}, {ENG_OPL, 16}, {ENG_GLOSS, 0}, {ENG_GLOSS, 14}, {ENG_GLOSS, 19}};
+    static const preset_t *const T[NENG] = {OR_PRESET, MO_PRESET, WO_PRESET, ZI_PRESET, CO_PRESET, AC_PRESET, OL_PRESET, GS_PRESET};
     int s, i, k, n, bad = 0;
     for (s = 0; s < (int)(sizeof S / sizeof *S); s++) for (k = 0; k < 2; k++) {
         int v0, v1, at; double was, now;

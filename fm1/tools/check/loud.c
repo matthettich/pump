@@ -44,9 +44,9 @@ static double lufs(int e, const preset_t *p, const int *note, int nn, float *pea
 #define TARGET -14.0                     /* of notes and chords together */
 #define PEAK_ONE 2.0                     /* dBFS, before the limiter: what a sharp attack may ask for at most, of a note */
 #define PEAK_CHORD 9.0                   /* and of a chord */
-static const preset_t *const T[NENG] = {OR_PRESET, MO_PRESET, WO_PRESET, ZI_PRESET, CO_PRESET, AC_PRESET, OL_PRESET};
-static const int N[NENG] = {OR_NPRESET, MO_NPRESET, WO_NPRESET, ZI_NPRESET, CO_NPRESET, AC_NPRESET, OL_NPRESET}, VOL[NENG] = {OR_VOLUME, MO_VOLUME, WO_VOLUME, ZI_VOLUME, CO_VOLUME, AC_VOLUME, OL_VOLUME};
-static const char *const EN[NENG] = {"ORBIT", "MODAL", "WOB", "ZIP", "COIL", "ACID", "OPL"};
+static const preset_t *const T[NENG] = {OR_PRESET, MO_PRESET, WO_PRESET, ZI_PRESET, CO_PRESET, AC_PRESET, OL_PRESET, GS_PRESET};
+static const int N[NENG] = {OR_NPRESET, MO_NPRESET, WO_NPRESET, ZI_NPRESET, CO_NPRESET, AC_NPRESET, OL_NPRESET, GS_NPRESET}, VOL[NENG] = {OR_VOLUME, MO_VOLUME, WO_VOLUME, ZI_VOLUME, CO_VOLUME, AC_VOLUME, OL_VOLUME, GS_VOLUME};
+static const char *const EN[NENG] = {"ORBIT", "MODAL", "WOB", "ZIP", "COIL", "ACID", "OPL", "GLOSS"};
 static int cmpd(const void *a, const void *b) { double x = *(const double *)a, y = *(const double *)b; return x < y ? -1 : x > y; }
 int main(int c, char **v)
 {
@@ -56,11 +56,11 @@ int main(int c, char **v)
     for (e = 0; e < NENG; e++) {
         double all[64], lo = 0;
         for (p = 0; p < N[e]; p++) {
-            preset_t q = T[e][p];
+            static float qv[MAXP]; preset_t q = {T[e][p].name, qv}; memcpy(qv, T[e][p].v, sizeof(float) * (size_t)NPS[e]);
             int low = e == ENG_WOB || e == ENG_ACID || strstr(q.name, "BASS") || strstr(q.name, "SUB") ? 12 : 0, n[4];
             double one = 0, ch = 0, p1 = -99, p4 = -99, m, need, vol = T[e][p].v[VOL[e]];
             float pk;
-            q.v[VOL[e]] = -30.0f;
+            qv[VOL[e]] = -30.0f;
             for (k = 0; k < 5; k++) { n[0] = AT[k] - low; one += (lufs(e, &q, n, 1, &pk) + 30.0) / 5; p1 = fmax(p1, 20 * log10(pk + 1e-9) + 30.0); }
             for (k = 0; k < 5; k += 2) { for (i = 0; i < 4; i++) n[i] = AT[k] - low + CHORD[i]; ch += (lufs(e, &q, n, 4, &pk) + 30.0) / 3; p4 = fmax(p4, 20 * log10(pk + 1e-9) + 30.0); }
             m = 0.5 * (one + ch);
@@ -68,7 +68,7 @@ int main(int c, char **v)
             all[p] = m + vol;
             if (fit) printf("{\"%s\", \"%s\", %.0f},\n", EN[e], q.name, floor(fmin(12.0, need) + 0.5));
             else printf("%-6s %-22s %+5.1f  %6.1f  note %6.1f peak %5.1f  chord %6.1f peak %5.1f  needs %+5.1f%s\n", EN[e], q.name, vol, m + vol, one + vol, p1 + vol, ch + vol, p4 + vol, need - vol, need < TARGET - m ? " (peak)" : "");
-            if (check && fabs(need - vol) > 2.0) { bad++; printf("FAIL %s %s\n", EN[e], q.name); }
+            if (check && fabs(need - vol) > 2.0 && !(vol >= SPECS[e][VOL[e]].hi && need > vol)) {       /* (nor where VOLUME goes no higher) */ bad++; printf("FAIL %s %s\n", EN[e], q.name); }
         }
         qsort(all, N[e], sizeof *all, cmpd);
         if (!fit) printf("== %s: median %.1f, %.1f to %.1f\n", EN[e], all[N[e] / 2], all[0], all[N[e] - 1]);

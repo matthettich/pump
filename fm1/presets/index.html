@@ -27,8 +27,10 @@ li label { display: flex; gap: 12px; align-items: center; flex: 1 1 260px; min-h
 input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--go); flex: none; }
 .file input { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .eng { font-weight: 700; width: 4.5em; flex: none; }
-.e0 { color: #be8cff; } .e1 { color: #ffb45a; } .e2 { color: #ff7ab8; } .e3 { color: #f6f05a; } .e4 { color: #5cebd0; } .e5 { color: #7cff5a; } .e6 { color: #6aaeff; }
+.e0 { color: #be8cff; } .e1 { color: #ffb45a; } .e2 { color: #ff7ab8; } .e3 { color: #f6f05a; } .e4 { color: #5cebd0; } .e5 { color: #7cff5a; } .e6 { color: #6aaeff; } .e7 { color: #ff8ed2; }
 .note { flex: 1 0 100%; max-width: none; color: var(--dim); font-size: .9rem; margin: 0; }
+select { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--dim); min-height: 44px; padding: 0 8px; max-width: 100%; }
+.lanes { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 12px 0; } .lanes label { display: grid; gap: 4px; font-weight: 600; } .lanes select { width: 100%; }
 #status { font-weight: 600; margin: 12px 0 0; min-height: 1.5em; color: var(--ink); } #status.bad { color: var(--bad); }
 </style>
 </head>
@@ -48,21 +50,43 @@ input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--go); flex:
       <button class="main" id="export" disabled>Save a file for Thunder Plus</button>
       <button id="keep" disabled>Store what’s playing</button>
     </div>
-    <p class="note" style="margin-top:12px">In Thunder Plus, open the file with File → Import → Presets and FM patches… The sounds show up under “This song” in the Orbit, pump Modal, Wob, Zip, Coil, Acid and Phase engines, and their live versions. OPL sounds go to Phase, as its PC card with two operators.</p>
+    <p class="note" style="margin-top:12px">In Thunder Plus, open the file with File → Import → Presets and FM patches… The sounds show up under “This song” in the Orbit, pump Modal, Wob, Zip, Coil, Acid, Phase and Gloss engines, and their live versions. OPL sounds go to Phase, as its PC card with two operators.</p>
+  </section>
+  <section aria-labelledby="h3">
+    <h2 id="h3">Beats and drums</h2>
+    <p>The FM-1’s eight beats, with the bass, and its drum sounds. This needs pump r29 or later.</p>
+    <div class="row">
+      <button class="main" id="drproj" disabled>Save the beats as a Thunder Plus project</button>
+      <button id="drkit" disabled>Save only the drum kit</button>
+    </div>
+    <p class="note" style="margin-top:12px">Open the project in Thunder Plus with File → Open: it is a song of its own, so save yours first. The kit goes in with File → Import → Presets and FM patches…, and choosing it there replaces all the pads.</p>
+    <div id="dr" hidden>
+      <h2 style="margin-top:24px">From <span id="drname"></span></h2>
+      <p id="drhelp"></p>
+      <div class="lanes" id="lanes"></div>
+      <div class="row">
+        <label id="partl">Part <select id="part"></select></label>
+        <label id="intol">Into beat <select id="into"></select></label>
+        <button class="main" id="sendbeat" disabled>Send the beat</button>
+        <button id="sendkit" disabled>Send the drum sounds</button>
+      </div>
+    </div>
   </section>
   <section aria-labelledby="h2">
     <h2 id="h2">From Thunder Plus</h2>
-    <p>Open a presets file or a song. Every pad and preset that uses one of the seven engines (of Phase, the PC card with two operators) is listed.</p>
-    <span class="file" id="drop"><label>Open a file<input type="file" id="file" accept=".json,application/json"></label></span>
+    <p>Open a presets file or a song. Every pad and preset that uses one of the eight engines (of Phase, the PC card with two operators) is listed. A song’s beats and a kit’s drums show up above.</p>
+    <span class="file" id="drop"><label>Open a file<input type="file" id="file" accept=".json,.thunder,application/json"></label></span>
     <ul id="tp"></ul>
     <div class="row"><button class="main" id="storeall" disabled>Store the ticked ones on the FM-1</button></div>
   </section>
 </main>
 <script src="spec.js"></script>
+<script src="kits.js"></script>
+<script src="drums.js"></script>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
-const TP = ["porbit", "pmodal", "pwob", "pzip", "pcoil", "pacid", "pphase"];          // Thunder Plus's names; with an l at the end the live ones
+const TP = ["porbit", "pmodal", "pwob", "pzip", "pcoil", "pacid", "pphase", "pgloss"];          // Thunder Plus's names; with an l at the end the live ones
 const WITH = { 6: { engine: 2, chip: 1 } };                                                 // OPL is one of the engines in pump PHASE there: its PC card with two operators
 const NAME = 16, NOW = 127, FREE = 126, WHY = ["", "there is no room left (56 presets)", "the FM-1 didn’t understand it", "the FM-1 couldn’t save it", "there is nothing there", "that place has another preset now. Connect again to see it"];
 let dev = null, waiting = null, queue = Promise.resolve(), places = 0, safe = false, list = [], found = [];
@@ -120,7 +144,7 @@ async function find() {                                               // (in the
     if (!got) continue;
     const b = got.b;
     if (b[5] !== 2) return say(b[5] < 2 ? "This FM-1 has pump r" + b[6] + ". Update it to r12 or later." : "This FM-1’s pump is newer than this page. Reload the page.", true);
-    dev = { out: o, inp: got.from }; places = b[8]; safe = b[6] >= 13;
+    dev = { out: o, inp: got.from }; places = b[8]; safe = b[6] >= 13; dev.drums = b[6] >= 29;
     say("Connected: pump r" + b[6] + ".");
     buttons();
     return;
@@ -136,7 +160,7 @@ async function refresh() {
   if (newer) $("fmhelp").textContent += " " + newer + (newer > 1 ? " more use engines" : " more uses an engine") + " this page doesn’t know: reload it.";
   drawFm(); buttons();
 }
-function buttons() { $("export").disabled = !dev; $("keep").disabled = !dev; $("storeall").disabled = !dev || !found.length; for (const b of document.querySelectorAll("li button")) b.disabled = !dev; }
+function buttons() { for (const i of ["drproj", "drkit", "sendkit"]) $(i).disabled = !dev || !dev.drums; $("sendbeat").disabled = !dev || !dev.drums || !tpSong || !tpSong.parts.length; $("export").disabled = !dev; $("keep").disabled = !dev; $("storeall").disabled = !dev || !found.length; for (const b of document.querySelectorAll("li button")) b.disabled = !dev; }
 function line(ul, s, i, ticked, note) {
   const li = document.createElement("li"), l = document.createElement("label"), c = document.createElement("input"), e = document.createElement("span"), n = document.createElement("span");
   c.type = "checkbox"; c.checked = ticked; c.dataset.i = i; e.className = "eng e" + s.eng; e.textContent = SPEC[s.eng].name; n.textContent = s.name;
@@ -156,6 +180,56 @@ function drawFm() {
     li.button("Delete", async () => { if (!confirm("Delete “" + s.name + "” from the FM-1?")) return; const b = await ask(4, s.at, ...s.check); if (b[1]) throw new Error("Not deleted: " + WHY[b[1]] + "."); await refresh(); say("Deleted “" + s.name + "”."); });
   });
 }
+/* ---- beats and drums (drums.js) */
+let tpSong = null;
+function saveAs(o, name) { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(o)], { type: "application/json" })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000); }
+function one() {                                                    // everything of a transfer with the FM-1 it began with
+  const d = dev; return (...a) => { if (dev !== d) throw new Error("The connection changed, so this stopped."); return ask(...a); };
+}
+const sounds = async (q = ask) => DR.soundsFrom((await q(6, 16)).slice(1));
+async function put(what, bytes, q = ask) { const b = await q(7, what, ...bytes); if (b[1]) throw new Error(b[1] === 5 ? "The beat was changed by another edit on the FM-1 while it was being sent. Send it again." : "The FM-1 didn’t take it: " + (WHY[b[1]] || "unknown") + "."); }
+async function saveBeats() {
+  const q = one(), s = await sounds(q), beats = [];
+  for (let p = 0; p < 8; p++) {
+    let a, l, z, n = 0;
+    do { if (n++ > 4) throw new Error("Beat " + (p + 1) + " kept changing while it was read. Leave the FM-1 alone for a moment and try again."); a = await q(6, p); l = await q(6, 8 + p); z = await q(6, p); } while (a.join() !== z.join());
+    const t = DR.beatFrom(a.slice(1), l.slice(1)); beats.push(t.lanes.some(l => l.slice(0, t.len).some(Boolean)) ? t : null);
+  }
+  const n = beats.filter(Boolean).length;
+  if (!n) return say("There are no beats on the FM-1 yet.", true);
+  const { file, left, late } = DR.project(beats, s);
+  saveAs(file, "FM-1 beats.thunder");
+  say("Saved " + n + " beat" + (n > 1 ? "s" : "") + " and the kit to a file." + (left ? " Locks other than TUNE and LEVEL stay behind (" + left + " step" + (left > 1 ? "s" : "") + ")." : "") + (late ? " Thunder Plus has one swing for the whole song, up to 75%, so some beats swing differently there." : ""));
+}
+async function saveKit() { saveAs({ app: "thunder-presets", v: 1, voices: [], layers: [], kits: [{ name: "FM-1 kit", kit: DR.kitTo(await sounds(one()), "FM-1 kit", 125) }] }, "FM-1 kit.json"); say("Saved the drum kit to a file."); }
+const take = () => [...document.querySelectorAll("#lanes select")].map(e => +e.value);
+function option(s, v, t) { const o = document.createElement("option"); o.value = v; o.textContent = t; s.append(o); }
+function drawPart() {                                               // the pads that play in this part first, and a guess at who is who
+  const part = tpSong.parts[+$("part").value], used = part ? Object.keys(part.hits).map(Number) : [], pads = tpSong.pads, all = [...new Set([...used, ...pads.keys()])], got = Array(5).fill(-1);
+  for (const i of all) { const g = DR.guess(pads[i] && pads[i].name); if (g >= 0 && got[g] < 0) got[g] = i; }
+  $("lanes").replaceChildren(...DR.LANES.map((n, k) => { const l = document.createElement("label"), s = document.createElement("select"); l.append(n, s); option(s, -1, "Nothing"); for (const i of all) option(s, i, (pads[i] ? pads[i].name : "Pad " + (i + 1)) + (part && part.hits[i] ? " (" + Object.keys(part.hits[i]).length + ")" : "")); s.value = got[k]; return l; }));
+}
+function showSong(j) {
+  tpSong = DR.songOf(j); $("dr").hidden = !tpSong; if (!tpSong) return;
+  $("drname").textContent = "“" + tpSong.name + "”"; const n = tpSong.parts.length;
+  $("drhelp").textContent = n ? "Choose which pad plays each of the FM-1’s drums (in brackets: its hits in this part), and which part of the song to take. The beat replaces the one that was there." : "There are no beats in this file. Choose which pads to turn into the FM-1’s drums.";
+  $("part").replaceChildren(); tpSong.parts.forEach((p, i) => option($("part"), i, "Row " + (p.y + 1) + ", " + p.len + " steps")); $("partl").hidden = $("intol").hidden = $("sendbeat").hidden = !n;
+  drawPart();
+}
+async function sendBeat() {
+  const q = one(), part = tpSong.parts[+$("part").value], t = DR.beatOf(part, take(), tpSong.pads, await sounds(q)), p = +$("into").value;
+  if (!t.lanes.some(l => l.some(Boolean))) return say("Those pads don’t play in this part. Choose others.", true);
+  const b = DR.beatTo(t);
+  await put(p, b.steps, q); await put(8 + p, b.locks, q);
+  const now = DR.unpack((await q(6, p)).slice(1)), kept = now[1] !== t.rate || now[2] !== t.swing;
+  say("Beat " + (p + 1) + " is on the FM-1." + (b.lost ? " " + b.lost + " settings of its steps didn’t fit." : "") + (kept ? " It keeps the RATE and SWING of that pattern’s notes." : "") + " Press SAVE there to keep it.");
+}
+async function sendKit() {
+  const q = one(), r = DR.soundsOf(take(), tpSong.pads, await sounds(q));
+  if (!r.done.length) return say("The FM-1 can’t play anything like those pads: they are samples or other engines.", true);
+  await put(16, DR.soundsTo(r.sounds), q);
+  say("On the FM-1, as near as it comes: " + r.done.join(", ") + "." + (r.not.length ? " Not " + r.not.join(", ") + ": a sample or another engine." : "") + (tpSong.parts.length ? " If you sent the beat before, send it again: its tuned steps go by these sounds." : "") + " Press SAVE there to keep it.");
+}
 const ticked = (ul, from) => [...ul.querySelectorAll("input:checked")].map(c => from[+c.dataset.i]);
 
 /* ---- to Thunder Plus: its presets file, an engine preset for the rendered engine and one for the live */
@@ -173,7 +247,7 @@ async function exportFile() {
   say(picked.length ? "Saved " + sounds.length + " preset" + (sounds.length > 1 ? "s" : "") + " to a file." : "Nothing ticked, so the file has what’s playing now.");
 }
 
-/* ---- from Thunder Plus: engine presets, and pads (in presets, in a song's kit) that play one of the seven */
+/* ---- from Thunder Plus: engine presets, and pads (in presets, in a song's kit) that play one of the eight */
 function fromFile(j) {
   const all = [], seen = new Set();
   const add = (name, engine, p, drive) => {
@@ -202,19 +276,21 @@ function fromFile(j) {
 async function openFile(f) {
   let j;
   try { j = JSON.parse(await f.text()); } catch { return say("That file isn’t a Thunder Plus presets file or song.", true); }
-  found = fromFile(j);
+  found = fromFile(j); showSong(j);
   $("tp").replaceChildren();
   found.forEach((s, i) => { const li = line($("tp"), s, i, true, s.note);
     li.button("Play", async () => { await store(s, NOW); say("Playing “" + s.name + "” on the FM-1. It isn’t stored yet."); });
     li.button("Store", async () => { await store(s, FREE); await refresh(); say("Stored “" + s.name + "”."); }); });
   buttons();
-  say(found.length ? "Found " + found.length + " sound" + (found.length > 1 ? "s" : "") + " for the FM-1 in “" + f.name + "”." : "Nothing in “" + f.name + "” uses Orbit, pump Modal, Wob, Zip, Coil, Acid or Phase’s PC card.", !found.length);
+  say(found.length ? "Found " + found.length + " sound" + (found.length > 1 ? "s" : "") + " for the FM-1 in “" + f.name + "”." : tpSong ? "No synth sounds for the FM-1 in “" + f.name + "”, but its " + (tpSong.parts.length ? "beats and drums" : "drums") + " are under Beats and drums." : "Nothing in “" + f.name + "” uses Orbit, pump Modal, Wob, Zip, Coil, Acid, Gloss or Phase’s PC card.", !found.length && !tpSong);
 }
 $("connect").onclick = () => { $("connect").disabled = true; queue = queue.then(() => act(find)).then(() => { $("connect").disabled = false; }); queue.then(() => { if (dev) act(refresh); }); };
 $("export").onclick = () => act(exportFile);
 $("keep").onclick = () => act(async () => { const s = decode(await ask(2, NOW), 1); const at = await store(s, FREE); await refresh(); say("Stored “" + s.name + "” in place " + (at + 1) + "."); });
 $("storeall").onclick = () => act(async () => { let n = 0; const l = ticked($("tp"), found); try { for (const s of l) { await store(s, FREE); n++; say("Stored " + n + " of " + l.length + "…"); } } finally { await refresh(); } say("Stored " + n + " preset" + (n === 1 ? "" : "s") + " on the FM-1."); });
 $("file").onchange = e => { if (e.target.files[0]) openFile(e.target.files[0]); e.target.value = ""; };
+for (let i = 0; i < 8; i++) option($("into"), i, i + 1);
+$("part").onchange = drawPart; $("drproj").onclick = () => act(saveBeats); $("drkit").onclick = () => act(saveKit); $("sendbeat").onclick = () => act(sendBeat); $("sendkit").onclick = () => act(sendKit);
 buttons();
 </script>
 </body>

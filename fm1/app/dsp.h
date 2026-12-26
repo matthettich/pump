@@ -1,9 +1,9 @@
-/* pump on the FM-1: ORBIT, MODAL, WOB, ZIP, COIL, ACID and OPL in single precision. Copyright (c) 2026 wake. */
+/* pump on the FM-1: ORBIT, MODAL, WOB, ZIP, COIL, ACID, OPL and GLOSS in single precision. Copyright (c) 2026 wake. */
 #pragma once
 #include <stdint.h>
 #include "presets.h"
 
-enum { ENG_ORBIT, ENG_MODAL, ENG_WOB, ENG_ZIP, ENG_COIL, ENG_ACID, ENG_OPL, NENG };
+enum { ENG_ORBIT, ENG_MODAL, ENG_WOB, ENG_ZIP, ENG_COIL, ENG_ACID, ENG_OPL, ENG_GLOSS, NENG };
 #define DSP_CHUNK 32                     /* the control tick, as in the plugins */
 #define ORBIT_VOICES 6                   /* the plugins have 8; these are what one core carries */
 #define MODAL_VOICES 6
@@ -13,6 +13,7 @@ enum { ENG_ORBIT, ENG_MODAL, ENG_WOB, ENG_ZIP, ENG_COIL, ENG_ACID, ENG_OPL, NENG
 #define ZIP_WAVE 116                     /* points of its picture */
 #define COIL_VOICES 4
 #define OPL_VOICES 8
+#define GLOSS_VOICES 6
 #define TRAIL 512                        /* points of ORBIT's path (a power of two) */
 
 /* the LFO and the arpeggiator: written by the main loop a float at a time, read by the render */
@@ -37,27 +38,44 @@ static inline uint8_t step_play(int chance, int when, int hits) { return (uint8_
 enum { WH_ALWAYS, WH_12, WH_22, WH_13, WH_23, WH_33, WH_14, WH_24, WH_34, WH_44, WH_18, WH_88, WH_FIRST, WH_LATER, WH_FILL, WH_NOFILL };        /* a:b, the a-th of every b times round */
 typedef struct { uint8_t steps, rate, swing, mutate; int8_t transpose; uint8_t snd_eng : 4, ramp : 4, snd_pre, spare; step_t s[NSTEP]; } pat_t;     /* ramp: a step's several hits, 1 louder and louder, 2 softer and softer; snd_eng: the engine + 1 of the pattern's own sound, 0 none; snd_pre: its preset, spare: a user preset's fingerprint */
 /* the drums (drums.h): a byte a step, so an empty one is 0: how hard | (hits - 1) << 2 | (8 - chance in eighths) << 5 */
-enum { DR_KICK, DR_SNARE, DR_HAT, DR_PERC, NLANE };
-enum { DK_TUNE, DK_DECAY, DK_TONE, DK_LEVEL, DK_NP };    /* a lane's knobs, -100 .. 100, 0 as the kit has it */
+enum { DR_KICK, DR_SNARE, DR_HAT, DR_PERC, DR_BASS, NLANE, NDRUM = DR_BASS };      /* the bass: a lane as theirs, a voice of its own (bass_set_t), and each step its note */
+/* a drum's knobs, -100 .. 100, 0 as the kit has it: what a lock calls them (so none may move), and after them what else a step may have of its own */
+enum { DK_TUNE, DK_DECAY, DK_TONE, DK_LEVEL, DK_SWEEP, DK_FALL, DK_FM, DK_RATIO, DK_MIX, DK_CUT, DK_RES, DK_TYPE, DK_DRIVE, DK_CRUSH, DK_BURST, DK_PAN, DK_NP,
+       DL_KIT = DK_NP, DL_WHEN, DL_BDRIVE, DL_HOLD, DL_PUNCH, DL_BFALL, DL_NP };
 enum { DS_NONE, DS_SOFT, DS_HIT, DS_ACCENT };
 #define DS_HITS(s) (((s) >> 2 & 7u) + 1u)
 #define DS_CHANCE(s) (8u - ((s) >> 5 & 7u))
-#define NKIT 4
+#define NKIT 8
 extern const char *const KIT_NAME[NKIT];
-typedef struct { uint8_t len, spare[3], s[NLANE][NSTEP]; } drum_pat_t;
-typedef struct { uint8_t kit, pump, level, mute; int8_t knob[NLANE][DK_NP]; } drum_set_t;
-/* kit: the kick's in the low two bits, then for each other lane how its own differs from that (XOR), so 0 .. 3 is one kit for all, as it was saved before r26 */
+#define NDLOCK 96                        /* the drums' locks, a pattern: 1 << 31 | lane << 19 | which << 14 | step << 8 | value */
+typedef struct { uint8_t len, spare[3], s[NLANE][NSTEP], note[NSTEP]; uint32_t lock[NDLOCK]; } drum_pat_t;      /* note: the bass's in each step, 0: PITCH's */
+static inline uint32_t drum_lock(int lane, int which, int step, int v) { return 1u << 31 | (uint32_t)lane << 19 | (uint32_t)which << 14 | (uint32_t)step << 8 | (uint32_t)(v & 255); }
+static inline int drum_lock_at(const drum_pat_t *p, int lane, int which, int step)      /* its place, -1 none */
+{
+    int i;
+    for (i = 0; i < NDLOCK; i++) if (p->lock[i] >> 8 == drum_lock(lane, which, step, 0) >> 8) return i;
+    return -1;
+}
+typedef struct { uint8_t kit[NDRUM], pump, level, mute; int8_t knob[NDRUM][DK_NP]; } drum_set_t;
+#define BASS_LO 17                       /* F0 .. G4: the keyboard's 27 keys, an octave down and up */
+#define BASS_HI 67
+typedef struct { uint8_t pitch, drive, hold, punch, fall, mute; int8_t decay, level; } bass_set_t;       /* pitch: the note of steps without one; hold: quarters of a step at full level; mute: only as saved */
+#define BASS_DEFAULTS {36, 45, 2, 45, 30, 0, 0, 0}
+/* as r26 saves them. The kick's in the low two bits, then for each other lane how its own differs from that (XOR), so 0 .. 3 is one kit for all, as it was saved before r26 */
 static inline int drum_kit(uint8_t kit, int n) { return (kit ^ (n ? kit >> 2 * n : 0)) & 3; }
 static inline uint8_t drum_kit_set(uint8_t kit, int n, int to)
 {
-    int i, k[NLANE], b;
-    for (i = 0; i < NLANE; i++) k[i] = i == n ? to : drum_kit(kit, i);
-    for (b = k[0], i = 1; i < NLANE; i++) b |= (k[i] ^ k[0]) << 2 * i;
+    int i, k[NDRUM], b;
+    for (i = 0; i < NDRUM; i++) k[i] = i == n ? to : drum_kit(kit, i);
+    for (b = k[0], i = 1; i < NDRUM; i++) b |= (k[i] ^ k[0]) << 2 * i;
     return (uint8_t)b;
 }
 extern drum_pat_t dsp_drum[NPAT];
 extern drum_set_t dsp_kit;
+extern bass_set_t dsp_bass;
 void dsp_drum_key(int lane, int vel);    /* main loop */
+void dsp_bass_key(int note, int vel);    /* note 0: PITCH's */
+void dsp_drum_step(int lane, int pat, int step, int vel);       /* as that step has it, locks and all */
 #define NSONG 31
 typedef struct { uint8_t n, on; struct { uint8_t pat, times; } e[NSONG]; } song_t;        /* on: PLAY goes through it */
 extern pat_t dsp_pat[NPAT];
@@ -77,11 +95,11 @@ void dsp_clock(int st);                                  /* render context: MIDI
 /* parameter locks (locks.h) */
 #define NLOCK 116                        /* a pattern */
 /* a setting's number, as it stands in what is saved, so none may move: the first five engines' settings, MAXP each; the first
- * twelve of the effects'; the LFO's four; ACID's; the later effects'; OPL's; and on from LOCK_IDS what comes after */
+ * twelve of the effects'; the LFO's four; ACID's; the later effects'; OPL's; GLOSS's; and on from LOCK_IDS what comes after */
 #define LOCK_FX(i) ((i) < 12 ? 280 + (i) : 340 + (i))
 #define LOCK_LFO(i) (292 + (i))
-#define LOCK_ENG(e, i) (((e) < 5 ? (e) * MAXP : (e) == ENG_ACID ? 296 : 368) + (i))
-#define LOCK_IDS (368 + MAXP)
+#define LOCK_ENG(e, i) (((e) < 5 ? (e) * MAXP : (e) == ENG_ACID ? 296 : (e) == ENG_OPL ? 368 : 424) + (i))
+#define LOCK_IDS (424 + MAXP)
 enum { LK_FX = -2, LK_LFO = -3, LK_NONE = -1 };
 static inline int lock_what(int id, int *i)      /* whose it is: an engine, LK_FX, LK_LFO; and *i which of theirs */
 {
@@ -91,6 +109,7 @@ static inline int lock_what(int id, int *i)      /* whose it is: an engine, LK_F
     if (id < 292) { *i = id - 280; return LK_FX; }
     if (id < 296) { *i = id - 292; return LK_LFO; }
     if (id < 296 + MAXP) { *i = id - 296; return ENG_ACID; }
+    if (id >= 424) { *i = id - 424; return ENG_GLOSS; }
     if (id >= 368) { *i = id - 368; return ENG_OPL; }
     *i = id - 340; return id < 340 + FX_NP ? LK_FX : LK_NONE;
 }

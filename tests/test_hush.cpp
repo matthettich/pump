@@ -12,6 +12,18 @@
 #include <cstdio>
 #include <random>
 
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+static constexpr bool kSanitized = true;
+#elif defined(__has_feature)
+#  if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer)
+static constexpr bool kSanitized = true;
+#  else
+static constexpr bool kSanitized = false;
+#  endif
+#else
+static constexpr bool kSanitized = false;
+#endif
+
 using namespace pump;
 using namespace pump::hush;
 static int fails = 0;
@@ -456,7 +468,8 @@ int main()
             }
             const double load = total / 5.0, blockMs = 64.0 / kSr * 1000.0;
             printf("  FFT %5d: %.2f %% of real time, worst 64-sample block %.2f ms (the block lasts %.2f ms)\n", sizeFor(kSr, sz), 100.0 * load, worst * 1000.0, blockMs);
-            CHECK(load < 0.25, "FFT %d: under 25 %% of one core at every creative stage on", sizeFor(kSr, sz));
+            if (!kSanitized)   // (a sanitizer runs the code several times slower: reported above, not judged)
+                CHECK(load < 0.25, "FFT %d: under 25 %% of one core at every creative stage on", sizeFor(kSr, sz));
         }
     }
 

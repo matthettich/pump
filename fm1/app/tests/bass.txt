@@ -1,0 +1,148 @@
+# the bass: the fifth black key on the drums' page (D#: key 10)
+wait 900
+tap SEQ
+wait 60
+tap SEQ
+wait 60
+expect view 7
+key 10 down
+wait 60
+key 10 up
+wait 60
+expect lane 4
+tap EDIT
+wait 40
+expect sub 4
+expect pages 1
+tap EDIT
+wait 40
+expect sub 0
+expect pages 4
+expect bpitch 36
+# PITCH in semitones, for all steps without a note of their own
+turn K1 -3
+wait 60
+expect bpitch 33
+# F: step 1, a hit; it follows PITCH
+key 0 down
+wait 60
+key 0 up
+wait 60
+expect bass 1
+expect bnote 0
+# a step's key held and PITCH turned: its own note, and it stays a hit
+key 4 down
+wait 60
+turn K1 5
+wait 60
+key 4 up
+wait 60
+expect bass 2
+expect bnote 38
+expect bpitch 33
+key 4 down
+wait 60
+turn K1 -1
+wait 60
+key 4 up
+wait 60
+expect bass 2
+expect bnote 37
+# SEQ held: the same, picked without a change; HOME clears it
+press SEQ
+wait 400
+key 7 down
+wait 60
+key 7 up
+wait 60
+turn K1 7
+wait 60
+expect bnote 40
+expect lock 0
+shot bass0.png
+tap HOME
+wait 60
+expect bnote 0
+turn K1 7
+wait 60
+release SEQ
+wait 60
+expect view 7
+expect lane 4
+expect bass 3
+# the keys, a step at a time
+tap REC
+wait 60
+key 0 down
+wait 60
+key 0 up
+wait 60
+key 12 down
+wait 60
+key 12 up
+wait 60
+key 26 down
+wait 60
+key 26 up
+wait 60
+expect lane 4
+expect bass 5
+shot bass1.png
+tap REC
+wait 60
+wav bass.wav
+tap PLAY
+wait 2100
+shot bass2.png
+tap PLAY
+wavstop
+expect voices 0
+# live
+tap REC
+tap PLAY
+wait 300
+key 5 down
+wait 60
+key 5 up
+wait 200
+expect bass 6
+tap PLAY
+tap REC
+# DICE is the bass's own there, and back
+tap SEL
+wait 40
+tap SEL
+wait 40
+tap SEL
+wait 40
+expect sub 3
+turn K1 1
+wait 60
+shot bass3.png
+turn K1 -1
+wait 60
+expect bass 6
+expect drums 0
+tap SAVE
+wait 1500
+expect pdirty 0
+reboot
+wait 900
+expect bass 6
+expect bpitch 33
+expect view 7
+key 10 down
+wait 60
+key 10 up
+wait 60
+# muted: the tenth black key; and REC held empties the bass
+key 22 down
+wait 60
+key 22 up
+wait 60
+expect mute 16
+press REC
+wait 1200
+release REC
+wait 60
+expect bass 0

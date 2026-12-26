@@ -9,16 +9,17 @@
 #include "dsp.h"
 #include "fastmath.h"
 
-static const char *const ENG_NAME[NENG] = {"ORBIT", "MODAL", "WOB", "ZIP", "COIL", "ACID", "OPL"};
-static const pspec_t *const SPEC[NENG] = {OR_SPEC, MO_SPEC, WO_SPEC, ZI_SPEC, CO_SPEC, AC_SPEC, OL_SPEC};
-static const preset_t *const PRE[NENG] = {OR_PRESET, MO_PRESET, WO_PRESET, ZI_PRESET, CO_PRESET, AC_PRESET, OL_PRESET};
-static const int NPRE[NENG] = {OR_NPRESET, MO_NPRESET, WO_NPRESET, ZI_NPRESET, CO_NPRESET, AC_NPRESET, OL_NPRESET};
+static const char *const ENG_NAME[NENG] = {"ORBIT", "MODAL", "WOB", "ZIP", "COIL", "ACID", "OPL", "GLOSS"};
+static const pspec_t *const SPEC[NENG] = {OR_SPEC, MO_SPEC, WO_SPEC, ZI_SPEC, CO_SPEC, AC_SPEC, OL_SPEC, GS_SPEC};
+static const preset_t *const PRE[NENG] = {OR_PRESET, MO_PRESET, WO_PRESET, ZI_PRESET, CO_PRESET, AC_PRESET, OL_PRESET, GS_PRESET};
+static const int NPRE[NENG] = {OR_NPRESET, MO_NPRESET, WO_NPRESET, ZI_NPRESET, CO_NPRESET, AC_NPRESET, OL_NPRESET, GS_NPRESET};
 #define NPAGE 4
 static const char *const PAGE_NAME[NENG][NPAGE] = {
     {"MAIN", "SHAPE", "MOTION", "ENVELOPE"}, {"MAIN", "OBJECT", "EXCITER", "OUT"}, {"MAIN", "SPECTRUM", "WOBBLE", "ENVELOPE"},
     {"MAIN", "FRAME", "LOOP", "ENVELOPE"}, {"MAIN", "SPRING", "KICK", "RING"},
     {"MAIN", "ACCENT", "VOICE", "ENVELOPE"},
-    {"MAIN", "OP 1", "OP 2", "ENVELOPE"}};
+    {"MAIN", "OP 1", "OP 2", "ENVELOPE"},
+    {"MAIN", "PITCH", "DIRT", "ENVELOPE"}};
 static const uint8_t PAGE[NENG][NPAGE][4] = {
     {{OR_CHAOS, OR_SYNC, OR_CUTOFF, OR_RESO}, {OR_SYSTEM, OR_AXIS, OR_WIDTH, OR_DRIVE},
      {OR_ENV_CHAOS, OR_ENV_CUT, OR_MOD_DECAY, OR_DRIFT_CHAOS}, {OR_ATTACK, OR_DECAY, OR_SUSTAIN, OR_RELEASE}},
@@ -33,7 +34,12 @@ static const uint8_t PAGE[NENG][NPAGE][4] = {
     {{AC_CUTOFF, AC_RES, AC_ENV_MOD, AC_DECAY}, {AC_ACCENT, AC_SLIDE, AC_WAVE, AC_DRIVE},
      {AC_MODEL, AC_SUB, AC_OSC2, AC_DETUNE}, {AC_ATTACK, AC_SUSTAIN, AC_RELEASE, AC_VOLUME}},
     {{OL_OP1_LEVEL, OL_FEEDBACK, OL_OP1_RATIO, OL_OP1_DECAY}, {OL_OP1_WAVE, OL_OP1_ATTACK, OL_OP1_SUSTAIN, OL_OP1_FINE},
-     {OL_OP2_WAVE, OL_OP2_RATIO, OL_ALGORITHM, OL_VOLUME}, {OL_OP2_ATTACK, OL_OP2_DECAY, OL_OP2_SUSTAIN, OL_OP2_RELEASE}}};
+     {OL_OP2_WAVE, OL_OP2_RATIO, OL_ALGORITHM, OL_VOLUME}, {OL_OP2_ATTACK, OL_OP2_DECAY, OL_OP2_SUSTAIN, OL_OP2_RELEASE}},
+    {{GS_CTL_A, GS_CTL_B, GS_CTL_C, GS_CTL_D}, {GS_MACHINE, GS_PITCH_ENV, GS_PITCH_TIME, GS_CUTOFF},
+     {GS_DRIVE, GS_CRUSH_BITS, GS_CRUSH_RATE, GS_WIDTH}, {GS_ATTACK, GS_DECAY, GS_SUSTAIN, GS_RELEASE}}};
+/* GLOSS's four controls are other ones in each machine */
+static const char *const GLOSS_CTL[7][4] = {{"RATIO", "INDEX", "FEEDBACK", "BOUNCE"}, {"WAVE", "PULSE W", "SYNC", "RING"}, {"VOWEL", "SIZE", "BREATH", "MOVE"}, {"DETUNE", "MIX", "SHAPE", "OCTAVE"},
+    {"WAVE", "BITS", "FOLD", "WARP"}, {"DAMP", "BRIGHT", "STRETCH", "BODY"}, {"CHIRP", "TIME", "WET", "FIZZ"}};
 
 /* the other pages, by their button: every setting of the engine in turn (EDIT), the LFO, the arpeggiator ... */
 enum { V_SOUND, V_EDIT, V_LFO, V_ARP, V_FX, V_GLO, V_SEQ, V_DRUM };
@@ -61,15 +67,24 @@ static const pspec_t SQ_SPEC[SQ_NP] = {{"STEP", 1.0f, NSTEP, 1.0f, 0, 1, 0, 0}, 
     {"POS", 1.0f, NSONG, 1.0f, 0, 1, 0, 0}, {"PATTERN", 0.0f, NPAT, 1.0f, 0, 1, 0, 0}, {"TIMES", 1.0f, 16.0f, 1.0f, 0, 1, 0, 0}, {"PLAY", 0.0f, 1.0f, 1.0f, 0, 1, 0, SQ_PLAY},
     {"SOUND", 0.0f, 1.0f, 1.0f, 0, 1, 0, 0}, {"ACID", -1.0f, 1.0f, 1.0f, 0, 1, 0, 0}, {"EUCLID", 0.0f, NSTEP, 1.0f, 0, 1, 0, 0}, {"ROOT", 24.0f, 60.0f, 1.0f, 0, 1, 0, 0}};
 /* the drums' */
-enum { DG_TUNE, DG_DECAY, DG_TONE, DG_LEVEL, DG_STEP, DG_HITS, DG_CHANCE, DG_SHIFT, DG_KIT, DG_PUMP, DG_VOLUME, DG_SOUND, DG_DICE, DG_EUCLID, DG_MUTE, DG_LENGTH, DG_NP };
+enum { DG_TUNE, DG_DECAY, DG_TONE, DG_LEVEL, DG_STEP, DG_HITS, DG_CHANCE, DG_SHIFT, DG_KIT, DG_PUMP, DG_VOLUME, DG_SOUND, DG_DICE, DG_EUCLID, DG_MUTE, DG_LENGTH, DG_PITCH, DG_DRIVE, DG_OWN, DG_HOLD, DG_PUNCH, DG_BFALL,
+    DG_SWEEP, DG_FALL, DG_FM, DG_RATIO, DG_MIX, DG_CUT, DG_RES, DG_TYPE, DG_GRIT, DG_CRUSH, DG_BURST, DG_PAN, DG_NP };        /* (from SWEEP on in the order of DK_SWEEP) */
 static const pspec_t DG_SPEC[DG_NP] = {{"TUNE", -100.0f, 100.0f, 1.0f, 0, 1, 1, 0}, {"DECAY", -100.0f, 100.0f, 1.0f, 0, 1, 1, 0}, {"TONE", -100.0f, 100.0f, 1.0f, 0, 1, 1, 0}, {"LEVEL", -100.0f, 100.0f, 1.0f, 0, 1, 1, 0},
-    {"STEP", 1.0f, NSTEP, 1.0f, 0, 1, 0, 0}, {"HITS", 1.0f, 8.0f, 1.0f, 0, 1, 0, 0}, {"CHANCE", 1.0f, 8.0f, 1.0f, 0, 1, 0, 0}, {"SHIFT", -1.0f, 1.0f, 1.0f, 0, 1, 0, 0},
+    {"STEP", 1.0f, NSTEP, 1.0f, 0, 1, 0, 0}, {"HITS", 1.0f, 8.0f, 1.0f, 0, 1, 0, 0}, {"CHANCE", 1.0f, 23.0f, 1.0f, 0, 1, 0, 0}, {"SHIFT", -1.0f, 1.0f, 1.0f, 0, 1, 0, 0},
     {"KIT", 0.0f, NKIT - 1, 1.0f, 0, 1, 0, KIT_NAME}, {"PUMP", 0.0f, 100.0f, 1.0f, 0, 1, 1, 0}, {"VOLUME", 0.0f, 100.0f, 1.0f, 0, 1, 1, 0}, {"SOUND", 0.0f, NKIT - 1, 1.0f, 0, 1, 0, KIT_NAME},
-    {"DICE", -1.0f, 1.0f, 1.0f, 0, 1, 0, 0}, {"EUCLID", 0.0f, NSTEP, 1.0f, 0, 1, 0, 0}, {"MUTE", 0.0f, 1.0f, 1.0f, 0, 1, 0, OFF_ON}, {"LENGTH", 1.0f, NSTEP, 1.0f, 0, 1, 0, 0}};
-static const char *const LANE_NAME[NLANE] = {"KICK", "SNARE", "HAT", "PERC"};
+    {"DICE", -1.0f, 1.0f, 1.0f, 0, 1, 0, 0}, {"EUCLID", 0.0f, NSTEP, 1.0f, 0, 1, 0, 0}, {"MUTE", 0.0f, 1.0f, 1.0f, 0, 1, 0, OFF_ON}, {"LENGTH", 1.0f, NSTEP, 1.0f, 0, 1, 0, 0},
+    {"PITCH", BASS_LO, BASS_HI, 1.0f, 0, 1, 0, 0}, {"DRIVE", 0.0f, 100.0f, 1.0f, 0, 1, 1, 0}, {"NOTE", BASS_LO, BASS_HI, 1.0f, 0, 1, 0, 0},
+    {"HOLD", 0.0f, 64.0f, 1.0f, 0, 1, 0, 0}, {"PUNCH", 0.0f, 100.0f, 1.0f, 0, 1, 1, 0}, {"FALL", 0.0f, 100.0f, 1.0f, 0, 1, 1, 0},
+#define DG_K(n) {n, -100.0f, 100.0f, 1.0f, 0, 1, 1, 0}
+    DG_K("SWEEP"), DG_K("FALL"), DG_K("FM"), DG_K("RATIO"), DG_K("MIX"), DG_K("CUT"), DG_K("RES"), DG_K("TYPE"), DG_K("DRIVE"), DG_K("CRUSH"), DG_K("BURST"), DG_K("PAN")};
+static const char *const LANE_NAME[NLANE] = {"KICK", "SNARE", "HAT", "PERC", "BASS"};
+/* the pages, four a page: a drum's, the bass's */
+static const int8_t DRUM_PAGE[28] = {DG_TUNE, DG_DECAY, DG_TONE, DG_LEVEL, DG_STEP, DG_HITS, DG_CHANCE, DG_SHIFT, DG_KIT, DG_PUMP, DG_VOLUME, DG_SOUND, DG_DICE, DG_EUCLID, DG_MUTE, DG_LENGTH,
+    DG_SWEEP, DG_FALL, DG_FM, DG_RATIO, DG_MIX, DG_CUT, DG_RES, DG_TYPE, DG_GRIT, DG_CRUSH, DG_BURST, DG_PAN};
+static const int8_t BASS_PAGE[20] = {DG_PITCH, DG_DECAY, DG_DRIVE, DG_LEVEL, DG_STEP, DG_OWN, DG_HITS, DG_CHANCE, DG_KIT, DG_PUMP, DG_VOLUME, DG_SHIFT, DG_DICE, DG_EUCLID, DG_MUTE, DG_LENGTH, DG_HOLD, DG_PUNCH, DG_BFALL, -1};
 static const pspec_t SPEED_SPEC = {"SPEED", 0.0f, 1.0f, 1.0f, 0, 1, 0, OFF_ON};       /* (as wide as the page has room for) */
 static const pspec_t CLOCK_SPEC = {"CLK OUT", 0.0f, 1.0f, 1.0f, 0, 1, 0, OFF_ON};
-static const int NPS[NENG] = {OR_NP, MO_NP, WO_NP, ZI_NP, CO_NP, AC_NP, OL_NP};
+static const int NPS[NENG] = {OR_NP, MO_NP, WO_NP, ZI_NP, CO_NP, AC_NP, OL_NP, GS_NP};
 
 #define SET_MAGIC 0x504D5035u            /* "PMP5" */
 #define SET_MAGIC4 0x504D5034u           /* "PMP4": without fx2[] */
@@ -109,10 +124,35 @@ static int edit_at(int n)                /* the engine's nth setting that does s
     for (i = 0; i < NPS[set.eng]; i++) if (!unused(set.eng, i) && n-- == 0) return i;
     return -1;
 }
+static struct {
+    char msg[2][24];
+    uint32_t save_t, home_t;             /* SAVE and HOME went down then */
+    int home_p;                          /* and HOME on this preset */
+    uint8_t sel;                         /* SEL is down: 1, and 2 when K1 was turned meanwhile */
+    uint32_t step_t;                     /* and when SEL + K1 did */
+    uint32_t rec_t, edits, bars_t;       /* rec_t: REC went down then */
+    int32_t step;
+    uint8_t pdirty;                      /* the patterns are not saved */
+    uint8_t lock, was, wassub;           /* SEQ held: the knobs set the step's locks; and the page to go back to */
+    uint8_t dlock;                       /* SEQ held on the drums' page: the knobs set the chosen drum's locks */
+    uint32_t seq_t;                      /* SEQ went down then, 0 not or done with */
+    int live;                            /* a setting being recorded as it is turned: its lock number + 1, where it is, and since when */
+    float live_v;
+    uint32_t live_t;
+    uint32_t msg_until, keys, btn, view_t, turned[4], cap_t, arp_t;     /* arp_t: ARP went down then, 0 not or done with */
+    int8_t down[NKEYS];                  /* the note each held key plays (an octave change must not strand it), -1 none */
+    uint8_t say;                         /* for a screen reader: 1..4 that knob's setting, 5 the page */
+    uint8_t bar, back;                   /* bar: draw the header, knobs and footer; back: the page ENV came from */
+    float spin, glow;                    /* ORBIT's turn, and how lit its path is */
+    int cap, last_pct;
+    uint32_t late0, late;
+} ui;
+static int lane, dcur;                   /* the drum the page is about, and the step */
+static int page_lo(void) { return pg.view == V_DRUM && pg.sub >= 4 ? 4 : 0; }      /* the drums' pages are two rounds: SEL's, and EDIT's */
 static int pages(void)
 {
     int n = 0;
-    if (pg.view != V_EDIT) return pg.view == V_SEQ ? 7 : pg.view == V_DRUM ? 4 : pg.view == V_SOUND ? 4 : pg.view == V_FX ? 4 : pg.view == V_ARP || pg.view == V_GLO ? 2 : 1;
+    if (pg.view != V_EDIT) return pg.view == V_SEQ ? 7 : pg.view == V_DRUM ? pg.sub < 4 ? 4 : lane == DR_BASS ? 1 : 3 : pg.view == V_SOUND ? 4 : pg.view == V_FX ? 4 : pg.view == V_ARP || pg.view == V_GLO ? 2 : 1;
     while (edit_at(n) >= 0) n++;
     return (n + 3) / 4;
 }
@@ -147,19 +187,68 @@ static void seq_read(void)
         sqv[SQ_SOUND] = p->snd_eng != 0; sqv[SQ_ACID] = 0.0f; sqv[SQ_EUCLID] = (float)n; sqv[SQ_ROOT] = (float)root;
     }
 }
-static int lane, dcur;                   /* the drum the page is about, and the step */
 static drum_pat_t *cur_drum(void) { return &dsp_drum[clamp(dsp_patn, 0, NPAT - 1)]; }
+static int dg_at(int k) { k += pg.sub * 4; return lane == DR_BASS ? k < 20 ? BASS_PAGE[k] : -1 : k < 28 ? DRUM_PAGE[k] : -1; }      /* what K1..K4 is on the drums' page */
 static float dgv[DG_NP];
+static uint8_t dgo[DG_NP];               /* 1: that is the step's own, a lock */
+static int bkey = -1, bstep, bpat, blane, bgone;      /* the step's key that is down, and which step that is; bgone: the tap has emptied it, its locks go when the key does */
+static int step_held(void) { return bkey >= 0 && dcur == bstep && dsp_patn == bpat && lane == blane; }
+static int dl_which(int i)               /* what a lock calls it, -1 if it can't be locked (HITS, CHANCE and NOTE are a step's own as it is) */
+{
+    if (i < 0) return -1;
+    if (lane == DR_BASS) return i == DG_DECAY || i == DG_LEVEL ? i : i == DG_DRIVE ? DL_BDRIVE : i == DG_HOLD ? DL_HOLD : i == DG_PUNCH ? DL_PUNCH : i == DG_BFALL ? DL_BFALL : -1;
+    return i < 4 ? i : i >= DG_SWEEP ? DK_SWEEP + i - DG_SWEEP : i == DG_SOUND ? DL_KIT : -1;
+}
+static int dl_put(drum_pat_t *p, int ln, int which, int step, int v)
+{
+    int i = drum_lock_at(p, ln, which, step);
+    if (i < 0) for (i = 0; i < NDLOCK && p->lock[i]; i++) { }
+    if (i == NDLOCK) { app_say("LOCKS", "FULL"); return 0; }
+    p->lock[i] = drum_lock(ln, which, step, v);
+    return 1;
+}
+static int dl_clear(drum_pat_t *p, int ln, int step, int keep)      /* a step's locks (-1: all of the lane's) gone, but for one kind; how many */
+{
+    int i, n = 0;
+    for (i = 0; i < NDLOCK; i++) { uint32_t w = p->lock[i]; if (w && (int)(w >> 19 & 7u) == ln && (step < 0 || (int)(w >> 8 & 63u) == step) && (int)(w >> 14 & 31u) != keep) { p->lock[i] = 0u; n++; } }
+    return n;
+}
+static void key_done(void)               /* the step's key is let go */
+{
+    drum_pat_t *p = &dsp_drum[bpat];
+    if (bkey >= 0 && bgone && !(p->s[blane][bstep] & 3u)) { dl_clear(p, blane, bstep, -1); if (blane == DR_BASS) p->note[bstep] = 0; ui.pdirty = 1; }
+    bkey = -1; bgone = 0;
+}
+static int dl_ok(uint32_t w)             /* a lock from elsewhere: is it one, its value in its range */
+{
+    int which = (int)(w >> 14 & 31u), v = (int8_t)(w & 255u);
+    if (!(w >> 31) || w >> 22 & 511u || (w >> 19 & 7u) >= NLANE) return 0;
+    return which < DK_NP ? v >= -100 && v <= 100 : which == DL_KIT ? v >= 0 && v < NKIT : which == DL_WHEN ? v >= 1 && v <= 15 : which == DL_HOLD ? v >= 0 && v <= 64 : which < DL_NP && v >= 0 && v <= 100;
+}
+static int dl_any(const drum_pat_t *p, int ln, int step) { int i; for (i = 0; i < NDLOCK; i++) if ((p->lock[i] & (31u << 19 | 63u << 8)) == (drum_lock(ln, 0, step, 0) & (31u << 19 | 63u << 8)) && p->lock[i] && (p->lock[i] >> 14 & 31u) != DL_WHEN) return 1; return 0; }
+static int dl_when(const drum_pat_t *p, int ln, int step) { int i = drum_lock_at(p, ln, DL_WHEN, step); return i < 0 ? 0 : (int)(p->lock[i] & 15u); }
+static int kits_same(void) { return dsp_kit.kit[0] == dsp_kit.kit[1] && dsp_kit.kit[0] == dsp_kit.kit[2] && dsp_kit.kit[0] == dsp_kit.kit[3]; }
+static uint8_t kits_byte(void) { uint8_t b = 0; int i; for (i = 0; i < NDRUM; i++) b = drum_kit_set(b, i, dsp_kit.kit[i] & 3); return b; }        /* as r26 and r27 have it: the new ones as one of the first four */
 static void drum_read(void)
 {
     const drum_pat_t *d = cur_drum();
     int i, n = 0;
     uint32_t s;
     dcur = clamp(dcur, 0, d->len - 1); s = d->s[lane][dcur];
-    for (i = 0; i < 4; i++) dgv[i] = dsp_kit.knob[lane][i];
+    if (lane < NDRUM) { for (i = 0; i < 4; i++) dgv[i] = dsp_kit.knob[lane][i]; for (i = DG_SWEEP; i < DG_NP; i++) dgv[i] = dsp_kit.knob[lane][DK_SWEEP + i - DG_SWEEP]; }
+    else {
+        dgv[DG_DECAY] = dsp_bass.decay; dgv[DG_LEVEL] = dsp_bass.level;
+        dgv[DG_PITCH] = dsp_bass.pitch; dgv[DG_DRIVE] = dsp_bass.drive; dgv[DG_HOLD] = dsp_bass.hold; dgv[DG_PUNCH] = dsp_bass.punch; dgv[DG_BFALL] = dsp_bass.fall;
+        dgv[DG_OWN] = d->note[dcur] ? d->note[dcur] : dsp_bass.pitch;
+    }
     for (i = 0; i < d->len; i++) n += (d->s[lane][i] & 3) != 0;
-    dgv[DG_STEP] = (float)(dcur + 1); dgv[DG_HITS] = (float)DS_HITS(s); dgv[DG_CHANCE] = (float)DS_CHANCE(s); dgv[DG_SHIFT] = dgv[DG_DICE] = 0.0f;
-    dgv[DG_KIT] = dgv[DG_SOUND] = (float)drum_kit(dsp_kit.kit, lane); dgv[DG_PUMP] = dsp_kit.pump; dgv[DG_VOLUME] = dsp_kit.level; dgv[DG_LENGTH] = d->len; dgv[DG_EUCLID] = (float)n; dgv[DG_MUTE] = (float)(dsp_kit.mute >> lane & 1);
+    dgv[DG_STEP] = (float)(dcur + 1); dgv[DG_HITS] = (float)DS_HITS(s); dgv[DG_CHANCE] = (float)(dl_when(d, lane, dcur) ? 8 + dl_when(d, lane, dcur) : (int)DS_CHANCE(s)); dgv[DG_SHIFT] = dgv[DG_DICE] = 0.0f;
+    dgv[DG_KIT] = dsp_kit.kit[0]; dgv[DG_SOUND] = dsp_kit.kit[lane < NDRUM ? lane : 0]; dgv[DG_PUMP] = dsp_kit.pump; dgv[DG_VOLUME] = dsp_kit.level; dgv[DG_LENGTH] = d->len; dgv[DG_EUCLID] = (float)n; dgv[DG_MUTE] = (float)(dsp_kit.mute >> lane & 1);
+    for (i = 0; i < DG_NP; i++) dgo[i] = 0;
+    if (ui.dlock || step_held()) {         /* SEQ or the step's key held: the step's */
+        if (lane == DR_BASS && d->note[dcur]) { dgv[DG_PITCH] = d->note[dcur]; dgo[DG_PITCH] = 1; }
+        for (i = 0; i < DG_NP; i++) { int w = dl_which(i), at = w < 0 ? -1 : drum_lock_at(d, lane, w, dcur); if (at >= 0) { dgv[i] = (float)(int8_t)(d->lock[at] & 255u); dgo[i] = 1; } }
+    } else if (ui.live < 0 && dsp_rec && dsp_play && plat_ms() - ui.live_t < 1500u) { i = -1 - ui.live - lane * 64; if (i >= 0 && i < DG_NP) { dgv[i] = ui.live_v; dgo[i] = 1; } }
 }
 static const pspec_t *knob_of(int k, float **v)     /* what K1..K4 turns: its spec and its value, or none */
 {
@@ -170,7 +259,7 @@ static const pspec_t *knob_of(int k, float **v)     /* what K1..K4 turns: its sp
     if (pg.view == V_GLO && pg.sub) { *v = k == 3 ? &speed_on : &set.more[k]; return k == MORE_CLOCK ? &CLOCK_SPEC : k == 3 ? &SPEED_SPEC : 0; }
     if (pg.view == V_GLO) { *v = k == GL_TEMPO ? &set.arp[AR_TEMPO] : &set.glo[k]; return &GL_SPEC[k]; }
     if (pg.view == V_SEQ) { seq_read(); *v = &sqv[pg.sub * 4 + k]; return &SQ_SPEC[pg.sub * 4 + k]; }
-    if (pg.view == V_DRUM) { if (pg.sub * 4 + k >= DG_NP) return 0; drum_read(); *v = &dgv[pg.sub * 4 + k]; return &DG_SPEC[pg.sub * 4 + k]; }
+    if (pg.view == V_DRUM) { if ((k = dg_at(k)) < 0) return 0; drum_read(); *v = &dgv[k]; return &DG_SPEC[k]; }
     if (i < 0) return 0;
     *v = &set.v[i];
     return &SPEC[set.eng][i];
@@ -217,10 +306,15 @@ static void pat_clear(pat_t *p)
 #define UNAME 16
 typedef struct { uint8_t eng1; char name[UNAME + 1]; uint8_t rsv[2]; uint16_t v[MAXP]; } user_t;       /* eng1: engine + 1, 0 a free place; v as locks keep theirs */
 typedef struct { uint32_t magic; user_t u[UPER]; } users_t;
+/* the drums, as r20 on have them, the bass (r27) and the rest (r28) in objects of their own, so that each version reads what another saves */
 #define DRUM_MAGIC 0x314D5244u           /* "DRM1" */
-typedef struct { uint32_t magic; drum_set_t k; drum_pat_t p[NPAT]; } drums_t;
-_Static_assert(sizeof(drums_t) <= PLAT_STORE_MAX, "the drums fit one object");
-static union { patterns_t s; locks_t l; users_t u; drums_t d; } pats PLAT_SPARE;       /* the patterns, and the user presets, on their way to and from the flash */
+typedef struct { uint32_t magic; struct { uint8_t kit, pump, level, mute; int8_t knob[NDRUM][4]; } k; struct { uint8_t len, spare[3], s[NDRUM][NSTEP]; } p[NPAT]; } drums_t;
+#define BASS_MAGIC 0x31534142u           /* "BAS1" */
+typedef struct { uint32_t magic; bass_set_t k; struct { uint8_t s[NSTEP], note[NSTEP]; } p[NPAT]; } bass_t;
+#define DRUMX_MAGIC 0x31585244u          /* "DRX1" */
+typedef struct { uint32_t magic; uint8_t kit[NDRUM], was, spare[3]; int8_t knob[NDRUM][DK_NP - DK_SWEEP]; uint32_t sum[NPAT], lock[NPAT][NDLOCK]; } drumx_t;     /* was: drums_t's kit then, sum: of each pattern's steps: another version may have changed them since */
+_Static_assert(sizeof(drums_t) == 2104 && sizeof(bass_t) == 1036 && sizeof(drumx_t) <= PLAT_STORE_MAX, "the drums fit their objects, and are as r26's and r27's");
+static union { patterns_t s; locks_t l; users_t u; drums_t d; bass_t b; drumx_t x; } pats PLAT_SPARE;       /* the patterns, and the user presets, on their way to and from the flash */
 static uint32_t pat_sum(const pat_t *p)
 {
     const uint8_t *b = (const uint8_t *)p;
@@ -228,27 +322,68 @@ static uint32_t pat_sum(const pat_t *p)
     for (i = 0; i < sizeof *p; i++) h = (h ^ b[i]) * 16777619u;
     return h;
 }
-static void drum_clear(drum_pat_t *p) { int i, k; for (k = 0; k < NLANE; k++) for (i = 0; i < NSTEP; i++) p->s[k][i] = 0; }
+static void drum_clear(drum_pat_t *p, int from, int to) { int i, k; for (k = from; k < to; k++) { for (i = 0; i < NSTEP; i++) { p->s[k][i] = 0; if (k == DR_BASS) p->note[i] = 0; } dl_clear(p, k, -1, -1); } }      /* some lanes emptied */
+static uint32_t drum_sum(const drum_pat_t *p) { const uint8_t *b = p->s[0]; uint32_t h = 2166136261u ^ p->len, i; for (i = 0; i < NLANE * NSTEP; i++) h = (h ^ b[i]) * 16777619u; return h; }
 static void drums_load(void)
 {
-    int i, k, n = plat_store_load(OBJ_DRUM, &pats, sizeof(drums_t)), ok = n == (int)sizeof(drums_t) && pats.d.magic == DRUM_MAGIC;
-    if (ok) dsp_kit = pats.d.k;
-    if (!ok || dsp_kit.pump > 100 || dsp_kit.level > 100) {
-        dsp_kit.kit = 0; dsp_kit.pump = 40; dsp_kit.level = 75; dsp_kit.mute = 0;
-        for (i = 0; i < NLANE; i++) for (k = 0; k < DK_NP; k++) dsp_kit.knob[i][k] = 0;
+    static const bass_set_t B = BASS_DEFAULTS;
+    bass_set_t *b = &pats.b.k;
+    int i, j, k, n = plat_store_load(OBJ_DRUM, &pats, sizeof(drums_t)), ok = n == (int)sizeof(drums_t) && pats.d.magic == DRUM_MAGIC, set_ = ok && pats.d.k.pump <= 100 && pats.d.k.level <= 100;
+    uint8_t byte = set_ ? pats.d.k.kit : 0;
+    dsp_kit.pump = set_ ? pats.d.k.pump : 40; dsp_kit.level = set_ ? pats.d.k.level : 75; dsp_kit.mute = set_ ? pats.d.k.mute & ((1u << NDRUM) - 1u) : 0;
+    for (i = 0; i < NDRUM; i++) {
+        dsp_kit.kit[i] = (uint8_t)drum_kit(byte, i);
+        for (k = 0; k < DK_NP; k++) dsp_kit.knob[i][k] = (int8_t)(set_ && k < 4 ? clamp(pats.d.k.knob[i][k], -100, 100) : 0);
     }
-    for (i = 0; i < NLANE; i++) for (k = 0; k < DK_NP; k++) dsp_kit.knob[i][k] = (int8_t)clamp(dsp_kit.knob[i][k], -100, 100);
     for (i = 0; i < NPAT; i++) {
-        if (ok && pats.d.p[i].len >= 1 && pats.d.p[i].len <= NSTEP) dsp_drum[i] = pats.d.p[i];
-        else { drum_clear(&dsp_drum[i]); dsp_drum[i].len = 16; }
+        for (j = 0; j < NDLOCK; j++) dsp_drum[i].lock[j] = 0u;
+        drum_clear(&dsp_drum[i], 0, NLANE);
+        dsp_drum[i].len = 16;
+        if (ok && pats.d.p[i].len >= 1 && pats.d.p[i].len <= NSTEP) {
+            dsp_drum[i].len = pats.d.p[i].len;
+            for (k = 0; k < NDRUM; k++) for (j = 0; j < NSTEP; j++) dsp_drum[i].s[k][j] = pats.d.p[i].s[k][j];
+        }
+    }
+    n = plat_store_load(OBJ_BASS, &pats, sizeof(bass_t));
+    ok = n == (int)sizeof(bass_t) && pats.b.magic == BASS_MAGIC && b->pitch >= BASS_LO && b->pitch <= BASS_HI && b->drive <= 100 && b->hold <= 64 && b->punch <= 100 && b->fall <= 100;
+    dsp_bass = ok ? *b : B;
+    dsp_bass.decay = (int8_t)clamp(dsp_bass.decay, -100, 100); dsp_bass.level = (int8_t)clamp(dsp_bass.level, -100, 100);
+    if (dsp_bass.mute) dsp_kit.mute |= 1u << DR_BASS;
+    for (i = 0; ok && i < NPAT; i++) for (j = 0; j < NSTEP; j++) {
+        uint8_t q = pats.b.p[i].note[j];
+        dsp_drum[i].s[DR_BASS][j] = pats.b.p[i].s[j];
+        dsp_drum[i].note[j] = q >= BASS_LO && q <= BASS_HI ? q : 0;
+    }
+    n = plat_store_load(OBJ_DRUMX, &pats, sizeof(drumx_t));
+    if (n != (int)sizeof(drumx_t) || pats.x.magic != DRUMX_MAGIC) return;
+    for (i = 0; i < NDRUM; i++) {
+        if (pats.x.was == byte && pats.x.kit[i] < NKIT) dsp_kit.kit[i] = pats.x.kit[i];
+        for (k = DK_SWEEP; k < DK_NP; k++) dsp_kit.knob[i][k] = (int8_t)clamp(pats.x.knob[i][k - DK_SWEEP], -100, 100);
+    }
+    for (i = 0; i < NPAT; i++) if (pats.x.sum[i] == drum_sum(&dsp_drum[i])) for (j = 0; j < NDLOCK; j++) {
+        uint32_t w = pats.x.lock[i][j];
+        if (dl_ok(w)) dsp_drum[i].lock[j] = w;
     }
 }
 static int drums_save(void)
 {
-    int i;
-    pats.d.magic = DRUM_MAGIC; pats.d.k = dsp_kit;
-    for (i = 0; i < NPAT; i++) pats.d.p[i] = dsp_drum[i];
-    return plat_store_save(OBJ_DRUM, &pats, sizeof(drums_t));
+    static uint32_t sum[NPAT];
+    int i, j, k;
+    pats.d.magic = DRUM_MAGIC; pats.d.k.kit = kits_byte(); pats.d.k.pump = dsp_kit.pump; pats.d.k.level = dsp_kit.level; pats.d.k.mute = dsp_kit.mute & ((1u << NDRUM) - 1u);
+    for (i = 0; i < NDRUM; i++) for (k = 0; k < 4; k++) pats.d.k.knob[i][k] = dsp_kit.knob[i][k];
+    for (i = 0; i < NPAT; i++) {
+        pats.d.p[i].len = dsp_drum[i].len; pats.d.p[i].spare[0] = pats.d.p[i].spare[1] = pats.d.p[i].spare[2] = 0;
+        for (k = 0; k < NDRUM; k++) for (j = 0; j < NSTEP; j++) pats.d.p[i].s[k][j] = dsp_drum[i].s[k][j];
+        sum[i] = drum_sum(&dsp_drum[i]);
+    }
+    if (plat_store_save(OBJ_DRUM, &pats, sizeof(drums_t)) != 0) return -1;
+    pats.b.magic = BASS_MAGIC; pats.b.k = dsp_bass; pats.b.k.mute = dsp_kit.mute >> DR_BASS & 1u;
+    for (i = 0; i < NPAT; i++) for (j = 0; j < NSTEP; j++) { pats.b.p[i].s[j] = dsp_drum[i].s[DR_BASS][j]; pats.b.p[i].note[j] = dsp_drum[i].note[j]; }
+    if (plat_store_save(OBJ_BASS, &pats, sizeof(bass_t)) != 0) return -1;
+    pats.x.magic = DRUMX_MAGIC; pats.x.was = kits_byte(); pats.x.spare[0] = pats.x.spare[1] = pats.x.spare[2] = 0;
+    for (i = 0; i < NDRUM; i++) { pats.x.kit[i] = dsp_kit.kit[i]; for (k = DK_SWEEP; k < DK_NP; k++) pats.x.knob[i][k - DK_SWEEP] = dsp_kit.knob[i][k]; }
+    for (i = 0; i < NPAT; i++) { pats.x.sum[i] = sum[i]; for (j = 0; j < NDLOCK; j++) pats.x.lock[i][j] = dsp_drum[i].lock[j]; }
+    return plat_store_save(OBJ_DRUMX, &pats, sizeof(drumx_t));
 }
 static void patterns_load(void)
 {
@@ -281,6 +416,7 @@ static int patterns_save(void)
 {
     static uint32_t sum[NPAT];
     int i;
+    key_done();                          /* (a step being tapped away goes whole) */
     pats.s.magic = PAT_MAGIC;
     for (i = 0; i < NPAT; i++) pats.s.p[i] = dsp_pat[i];
     pats.s.song = dsp_song;
@@ -403,7 +539,7 @@ static void load_preset(int e, int p)    /* p: one of the engine's, or USER0 + a
     set.eng = (uint8_t)e;
     set.preset = (uint8_t)p;
     for (i = 0; i < MAXP; i++)
-        set.v[i] = PRE[e][p].v[i];
+        set.v[i] = i < NPS[e] ? PRE[e][p].v[i] : 0.0f;
     dsp_set(e, set.v, 1);
 }
 void app_init(void)
@@ -469,30 +605,16 @@ void app_init(void)
 }
 
 /* ------------------------------------------------------------------- UI --- */
-static struct {
-    char msg[2][24];
-    uint32_t save_t, home_t;             /* SAVE and HOME went down then */
-    int home_p;                          /* and HOME on this preset */
-    uint8_t sel;                         /* SEL is down: 1, and 2 when K1 was turned meanwhile */
-    uint32_t step_t;                     /* and when SEL + K1 did */
-    uint32_t rec_t, edits, bars_t;       /* rec_t: REC went down then */
-    int32_t step;
-    uint8_t pdirty;                      /* the patterns are not saved */
-    uint8_t lock, was, wassub;           /* SEQ held: the knobs set the step's locks; and the page to go back to */
-    uint32_t seq_t;                      /* SEQ went down then, 0 not or done with */
-    int live;                            /* a setting being recorded as it is turned: its lock number + 1, where it is, and since when */
-    float live_v;
-    uint32_t live_t;
-    uint32_t msg_until, keys, btn, view_t, turned[4], cap_t, arp_t;     /* arp_t: ARP went down then, 0 not or done with */
-    int8_t down[NKEYS];                  /* the note each held key plays (an octave change must not strand it), -1 none */
-    uint8_t say;                         /* for a screen reader: 1..4 that knob's setting, 5 the page */
-    uint8_t bar, back;                   /* bar: draw the header, knobs and footer; back: the page ENV came from */
-    float spin, glow;                    /* ORBIT's turn, and how lit its path is */
-    int cap, last_pct;
-    uint32_t late0, late;
-} ui;
 
 static void cat(char *d, const char *s) { while (*d) d++; while (*s) *d++ = *s++; *d = 0; }
+static void num(char *b, int32_t v);
+static void note_text(int n, char *t)
+{
+    static const char *const NAME[] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+    cat(t, NAME[n % 12]);
+    num(t, n / 12 - 1);
+}
+static void quarters(int n, char *t) { num(t, n / 4); cat(t, (n & 3) == 1 ? ".25" : (n & 3) == 2 ? ".5" : (n & 3) == 3 ? ".75" : ""); }
 static void num(char *b, int32_t v)
 {
     char t[12];
@@ -559,7 +681,7 @@ static int lock_id(int k)                /* the lock number of what K1..K4 turns
     if (pg.view == V_LFO) return k == LF_TO ? -1 : LOCK_LFO(k);
     if ((pg.view != V_SOUND && pg.view != V_EDIT) || i < 0) return -1;
     if ((e == ENG_ORBIT && (i == OR_VOICES || i == OR_VOICE_MODE)) || (e == ENG_MODAL && (i == MO_VOICES || i == MO_VOICE_MODE)) || (e == ENG_WOB && i == WO_LEGATO)
-        || (e == ENG_ZIP && (i == ZI_VOICES || i == ZI_VOICE_MODE)) || (e == ENG_COIL && i == CO_VOICES) || (e == ENG_OPL && (i == OL_VOICES || i == OL_VOICE_MODE))) return -1;       /* (these let go of what sounds) */
+        || (e == ENG_ZIP && (i == ZI_VOICES || i == ZI_VOICE_MODE)) || (e == ENG_COIL && i == CO_VOICES) || (e == ENG_OPL && (i == OL_VOICES || i == OL_VOICE_MODE)) || (e == ENG_GLOSS && i == GS_MODE)) return -1;       /* (these let go of what sounds) */
     return LOCK_ENG(e, i);
 }
 static int lock_at(int id, int step)     /* its place, -1 none */
@@ -602,6 +724,7 @@ static const pspec_t *knob_see(int k, float **v, int *own)
     const pspec_t *s = knob_of(k, v);
     int id = lock_id(k), i;
     *own = 0;
+    if (s && pg.view == V_DRUM) { *own = dgo[dg_at(k)]; return s; }
     if (!s || id < 0) return s;
     if (ui.lock) {
         if ((i = lock_at(id, clamp(dsp_cur, 0, cur_pat()->steps - 1))) < 0) return s;
@@ -613,7 +736,8 @@ static const pspec_t *knob_see(int k, float **v, int *own)
 }
 static void lock_begin(void)             /* SEQ is being held: the knobs of the page before it, or the sound's */
 {
-    if (ui.lock) return;
+    if (ui.lock || ui.dlock) return;
+    if (pg.view == V_DRUM) { ui.dlock = 1; ui.bar = 1; app_say(LANE_NAME[lane], "PICK A STEP"); return; }      /* the chosen drum's own */
     ui.lock = 1;
     ui.was = pg.view; ui.wassub = pg.sub;
     if (pg.view == V_SEQ || pg.view == V_DRUM || pg.view == V_GLO || pg.view == V_ARP) { pg.view = V_SOUND; pg.sub = 0; }
@@ -656,9 +780,9 @@ static uint32_t dice(uint32_t n)         /* 0 .. n - 1 */
     r ^= r << 13; r ^= r >> 17; r ^= r << 5;
     return n ? r % n : 0u;
 }
-static pat_t undo PLAT_SPARE;
+static pat_t undo;
 static int undo_of = -1;                 /* the pattern undo holds, -1 none */
-static uint32_t undo_lock[NLOCK] PLAT_SPARE;
+static uint32_t undo_lock[NLOCK];
 static void keep(void)                   /* the pattern as it is, for DICE to the left */
 {
     int i;
@@ -671,7 +795,8 @@ static void dkeep(void) { if (dundo_of != dsp_patn) { dundo = *cur_drum(); dundo
 static void beat(drum_pat_t *p)          /* a new beat: a kick on the one, a backbeat, hats, and something odd; its later bars the same but for a step or two */
 {
     int i, k, dense = (int)dice(3), back = (int)dice(5), ev = 3 + (int)dice(4), off = (int)dice(4), four = dice(3) == 0;
-    for (i = 0; i < p->len; i++) for (k = 0; k < NLANE; k++) {
+    for (k = 0; k < NDRUM; k++) dl_clear(p, k, -1, -1);
+    for (i = 0; i < p->len; i++) for (k = 0; k < NDRUM; k++) {
         uint32_t b = (uint32_t)i & 15u, c = 0, s = 0;
         if (i >= 16 && dice(100) >= 10u) { p->s[k][i] = p->s[k][i - 16]; continue; }
         if (k == DR_KICK) c = b == 0u ? 100u : four ? (b & 3u ? 6u : 96u) : b == 8u ? 45u : b == 10u || b == 6u || b == 3u ? 34u : b & 1u ? 8u : b == 4u || b == 12u ? 4u : 16u;
@@ -686,67 +811,168 @@ static void beat(drum_pat_t *p)          /* a new beat: a kick on the one, a bac
         p->s[k][i] = (uint8_t)s;
     }
 }
+static void step_text(int at, char *t) { cat(t, "STEP "); num(t, at + 1); }
+static void bassline(drum_pat_t *p)      /* a new one for the bass: around PITCH, mostly out of the kick's way; its later bars the same but for a step or two */
+{
+    static const uint8_t SCALE[8] = {0, 0, 0, 3, 5, 7, 10, 12};
+    int i, busy = 25 + (int)dice(30), root_ = dsp_bass.pitch;
+    dl_clear(p, DR_BASS, -1, -1);
+    for (i = 0; i < p->len; i++) {
+        uint32_t s = 0;
+        int kick = (p->s[DR_KICK][i] & 3) != 0;
+        if (i >= 16 && dice(100) >= 10u) { p->s[DR_BASS][i] = p->s[DR_BASS][i - 16]; p->note[i] = p->note[i - 16]; continue; }
+        if ((int)dice(100) < (kick ? 12 : i & 1 ? busy : busy + 20)) s = dice(4) ? DS_HIT : dice(2) ? DS_ACCENT : DS_SOFT;
+        p->s[DR_BASS][i] = (uint8_t)s;
+        p->note[i] = s ? (uint8_t)clamp(root_ + SCALE[dice(8)], BASS_LO, BASS_HI) : 0;
+    }
+}
+static int boct;                         /* the keyboard's octave for the bass */
+static int bwas;                         /* what the step whose key is down was before it, -1: put back already */
+static int bass_keys(void) { return pg.view == V_DRUM && lane == DR_BASS && dsp_rec; }       /* the keys play the bass */
+static void lane_play(int vel)           /* the chosen drum, or the bass at the chosen step's note: to hear a change while nothing plays */
+{
+    if (dsp_play) return;
+    if (lane == DR_BASS) dsp_bass_key(cur_drum()->s[DR_BASS][dcur] & 3 ? cur_drum()->note[dcur] : 0, vel); else dsp_drum_key(lane, vel);
+}
+static void bass_own(int at, int note)   /* a step's own note; an empty one becomes a hit */
+{
+    drum_pat_t *p = cur_drum();
+    char t[12] = "STEP ", x[8] = "";
+    p->note[at] = (uint8_t)clamp(note, BASS_LO, BASS_HI);
+    if (!(p->s[DR_BASS][at] & 3u)) p->s[DR_BASS][at] = DS_HIT;
+    ui.pdirty = 1;
+    num(t, at + 1); note_text(p->note[at], x);
+    app_say(t, x);
+}
+static void lane_strike(int vel)         /* as the chosen step plays: with its locks, so to hear one being set */
+{
+    if (dsp_play) return;
+    dsp_drum_step(lane, dsp_patn, dcur, vel);
+}
 static void turn_drum(int i, int32_t e)
 {
     drum_pat_t *p = cur_drum();
     uint8_t *s;
+    int8_t *kn;
     const pspec_t *q;
-    int n, k;
-    if (i >= DG_NP) return;
+    int n, k, which = dl_which(i), own = ui.dlock || step_held();
+    if (i < 0 || i >= DG_NP) return;
     q = &DG_SPEC[i];
     drum_read();
     s = &p->s[lane][dcur];
     n = (int)fm_clampf(dgv[i] + (float)e, q->lo, q->hi);
     if (i == DG_STEP) { dcur = clamp(n - 1, 0, p->len - 1); return; }
+    if ((which >= 0 || i == DG_PITCH) && dsp_rec && dsp_play && !own) {     /* recorded as it is turned: into the steps playing */
+        ui.live = -1 - i - lane * 64; ui.live_v = (float)n; ui.live_t = plat_ms();
+        k = dsp_view.dstep;
+        if (k < 0 || k >= p->len || dsp_view.pat != dsp_patn || !(p->s[lane][k] & 3u)) return;
+        if (i == DG_PITCH) bass_own(k, n); else if (!dl_put(p, lane, which, k, n)) { ui.live = 0; return; }
+        ui.pdirty = 1;
+        return;
+    }
+    if (own && step_held() && bwas >= 0) { *s = bwas & 3 ? (uint8_t)bwas : DS_HIT; bwas = -1; bgone = 0; }    /* (a step's key held: it was to pick the step, not to change it) */
+    if (i == DG_OWN || (own && i == DG_PITCH)) { bass_own(dcur, n); lane_strike(100); return; }
+    if (own && which >= 0) {
+        if (!dl_put(p, lane, which, dcur, n)) return;
+        if (!(*s & 3u)) *s = DS_HIT;
+        ui.pdirty = 1;
+        lane_strike(100);
+        return;
+    }
+    if (own && i != DG_HITS && i != DG_CHANCE) { app_say("NO LOCK", "FOR THIS ONE"); return; }
     ui.pdirty = 1;
-    if (i < 4) { dsp_kit.knob[lane][i] = (int8_t)n; if (!dsp_play) dsp_drum_key(lane, 100); }
-    else if (i == DG_HITS) *s = (uint8_t)((*s & 0xE3u) | (uint32_t)(n - 1) << 2);
-    else if (i == DG_CHANCE) *s = (uint8_t)((*s & 0x1Fu) | (uint32_t)(8 - n) << 5);
+    kn = lane == DR_BASS ? i == DG_DECAY ? &dsp_bass.decay : &dsp_bass.level : &dsp_kit.knob[lane][which >= 0 && which < DK_NP ? which : 0];
+    if (i < 4 || i >= DG_SWEEP) { *kn = (int8_t)n; lane_play(100); }
+    else if (i == DG_PITCH) { dsp_bass.pitch = (uint8_t)n; if (!dsp_play) dsp_bass_key(n, 100); }
+    else if (i == DG_DRIVE || i == DG_HOLD || i == DG_PUNCH || i == DG_BFALL) {
+        *(i == DG_DRIVE ? &dsp_bass.drive : i == DG_HOLD ? &dsp_bass.hold : i == DG_PUNCH ? &dsp_bass.punch : &dsp_bass.fall) = (uint8_t)n;
+        lane_play(100);
+    } else if (i == DG_HITS) *s = (uint8_t)((*s & 0xE3u) | (uint32_t)(n - 1) << 2);
+    else if (i == DG_CHANCE) {           /* past always: only some times round, or in fills */
+        if (n > 8) { if (!dl_put(p, lane, DL_WHEN, dcur, n - 8)) return; } else if ((k = drum_lock_at(p, lane, DL_WHEN, dcur)) >= 0) p->lock[k] = 0u;
+        *s = (uint8_t)((*s & 0x1Fu) | (uint32_t)(n > 8 ? 0 : 8 - n) << 5);
+    }
     else if (i == DG_SHIFT) {
-        for (; e; e += e > 0 ? -1 : 1) {
-            uint8_t *b = p->s[lane], t = b[e > 0 ? p->len - 1 : 0];
+        for (; e; e += e > 0 ? -1 : 1) for (n = 0; n < (lane == DR_BASS ? 2 : 1); n++) {      /* (the bass's notes too) */
+            uint8_t *b = n ? p->note : p->s[lane], t = b[e > 0 ? p->len - 1 : 0];
             if (e > 0) { for (k = p->len - 1; k > 0; k--) b[k] = b[k - 1]; b[0] = t; }
             else { for (k = 0; k < p->len - 1; k++) b[k] = b[k + 1]; b[p->len - 1] = t; }
+            if (!n) for (k = 0; k < NDLOCK; k++) { uint32_t w = p->lock[k]; int at = (int)(w >> 8 & 63u); if (w && (int)(w >> 19 & 7u) == lane && at < p->len) p->lock[k] = (w & ~(63u << 8)) | (uint32_t)((at + (e > 0 ? 1 : p->len - 1)) % p->len) << 8; }
         }
     } else if (i == DG_KIT || i == DG_SOUND) {       /* all four drums, or the chosen one */
-        dsp_kit.kit = i == DG_KIT ? (uint8_t)n : drum_kit_set(dsp_kit.kit, lane, n);
-        app_say(i == DG_KIT ? "KIT" : LANE_NAME[lane], KIT_NAME[n]); if (!dsp_play) dsp_drum_key(lane, 100); }
+        if (i == DG_KIT) for (k = 0; k < NDRUM; k++) dsp_kit.kit[k] = (uint8_t)n; else dsp_kit.kit[lane] = (uint8_t)n;
+        app_say(i == DG_KIT ? "KIT" : LANE_NAME[lane], KIT_NAME[n]); if (!dsp_play) dsp_drum_key(lane < NDRUM ? lane : DR_KICK, 100); }
     else if (i == DG_PUMP) dsp_kit.pump = (uint8_t)n;
     else if (i == DG_VOLUME) dsp_kit.level = (uint8_t)n;
     else if (i == DG_LENGTH) {           /* longer: an empty step past the first bar is as the one a bar before */
-        for (k = p->len > 16 ? p->len : 16; k < n; k++) if (!(p->s[0][k] | p->s[1][k] | p->s[2][k] | p->s[3][k])) { int j; for (j = 0; j < NLANE; j++) p->s[j][k] = p->s[j][k - 16]; }
+        for (k = p->len > 16 ? p->len : 16; k < n; k++) {
+            int j, any = 0;
+            for (j = 0; j < NLANE; j++) any |= p->s[j][k];
+            if (!any) { for (j = 0; j < NLANE; j++) p->s[j][k] = p->s[j][k - 16]; p->note[k] = p->note[k - 16]; for (j = 0; j < NDLOCK; j++) { uint32_t w = p->lock[j]; if (w && (int)(w >> 8 & 63u) == k - 16) dl_put(p, (int)(w >> 19 & 7u), (int)(w >> 14 & 31u), k, (int)(w & 255u)); } }
+        }
         p->len = (uint8_t)n; dcur = clamp(dcur, 0, n - 1);
     } else if (i == DG_MUTE) dsp_kit.mute = (uint8_t)((dsp_kit.mute & ~(1 << lane)) | n << lane);
     else if (i == DG_EUCLID) { dkeep(); for (k = 0; k < p->len; k++) p->s[lane][k] = k * n % p->len < n ? k ? DS_HIT : DS_ACCENT : 0; }
-    else if (e > 0) { dkeep(); beat(p); app_say("DICE", "NEW BEAT"); }
+    else if (e > 0) { dkeep(); if (lane == DR_BASS) bassline(p); else beat(p); app_say("DICE", lane == DR_BASS ? "NEW BASS LINE" : "NEW BEAT"); }
     else if (dundo_of == dsp_patn) { *p = dundo; dundo_of = -1; app_say("DICE", "UNDONE"); }
 }
-static int drum_key(int k, uint32_t vel) /* a key on the drums' page: white ones are steps, the first four black ones play a drum, the next four mute it */
+static void drum_pick(int k)             /* SEQ held on the drums' page: a white key picks a step, a black one the bar */
 {
-    static const uint8_t NOTE[NLANE] = {36, 38, 42, 45}, AFTER[4] = {DS_HIT, DS_NONE, DS_ACCENT, DS_SOFT};     /* a tap: a hit, an accent, a soft one, none */
+    int w = white(k), n = w >= 0 ? (dcur & ~15) + w : (-1 - w) * 16 + (dcur & 15);
+    char t[12] = "STEP ", x[8] = "";
+    if (n >= cur_drum()->len) return;
+    dcur = n;
+    num(t, n + 1);
+    if (lane == DR_BASS && cur_drum()->s[DR_BASS][n] & 3u) note_text(cur_drum()->note[n] ? cur_drum()->note[n] : dsp_bass.pitch, x);
+    app_say(t, x);
+    ui.bar = 1;
+}
+static void bass_key(int k, uint32_t vel)        /* a note by hand, recorded: by the render as it plays, else into the step picked, and on to the next */
+{
+    int note = 29 + k + 12 * boct;
+    char x[8] = "";
+    dsp_bass_key(note, (int)vel);
+    ui.bar = 1;
+    if (!dsp_play) {
+        bass_own(dcur, note);
+        cur_drum()->s[DR_BASS][dcur] = vel > 108u ? DS_ACCENT : vel < 64u ? DS_SOFT : DS_HIT;
+        dcur = (dcur + 1) % cur_drum()->len;
+    } else { note_text(note, x); app_say("BASS", x); }
+}
+static int drum_key(int k, uint32_t vel) /* a key on the drums' page: white ones are steps, the first five black ones play a drum or the bass, the next five mute it */
+{
+    static const uint8_t NOTE[NDRUM] = {36, 38, 42, 45}, AFTER[4] = {DS_HIT, DS_NONE, DS_ACCENT, DS_SOFT};     /* a tap: a hit, an accent, a soft one, none */
     drum_pat_t *p = cur_drum();
     int w = white(k), n;
     ui.bar = 1;
     if (w >= 0) {
         n = (dcur & ~15) + w;
         if (n >= p->len) return 0;
-        dcur = n;
+        key_done();
+        dcur = bstep = n; bkey = k; bpat = clamp(dsp_patn, 0, NPAT - 1); blane = lane; bwas = p->s[lane][n];
         p->s[lane][n] = p->s[lane][n] & 3u ? (uint8_t)((p->s[lane][n] & ~3u) | AFTER[p->s[lane][n] & 3u]) : DS_HIT;
-        if (!(p->s[lane][n] & 3u)) p->s[lane][n] = 0;
-        else if (!dsp_play) dsp_drum_key(lane, (p->s[lane][n] & 3u) == DS_SOFT ? 57 : (p->s[lane][n] & 3u) == DS_HIT ? 99 : 127);
+        if (!(p->s[lane][n] & 3u)) { p->s[lane][n] = 0; bgone = 1; }
+        else lane_strike((p->s[lane][n] & 3u) == DS_SOFT ? 57 : (p->s[lane][n] & 3u) == DS_HIT ? 99 : 127);
         ui.pdirty = 1;
         return 1;
     }
     n = -1 - w;
     if (n < NLANE) {
-        lane = n;
+        lane = n; pg.sub = (uint8_t)clamp(pg.sub, 0, page_lo() + pages() - 1);
+        if (n == DR_BASS) {
+            char x[8] = "";
+            note_text(dsp_bass.pitch, x);
+            if (!dsp_rec) dsp_bass_key(0, (int)vel);
+            app_say("BASS", dsp_rec ? "THE KEYS PLAY IT" : x);
+            return 1;
+        }
         dsp_drum_key(n, (int)vel);
         plat_midi_send(0x09u | 0x99u << 8 | (uint32_t)NOTE[n] << 16 | vel << 24, TO_USB);
         plat_midi_send(0x08u | 0x89u << 8 | (uint32_t)NOTE[n] << 16, TO_USB);
         if (dsp_rec && !dsp_play) {      /* stopped: a step at a time */
             p->s[n][dcur] = vel > 108u ? DS_ACCENT : vel < 64u ? DS_SOFT : DS_HIT;
             dcur = (dcur + 1) % p->len; ui.pdirty = 1;
-        } else app_say(LANE_NAME[n], KIT_NAME[drum_kit(dsp_kit.kit, n)]);
+        } else app_say(LANE_NAME[n], KIT_NAME[dsp_kit.kit[n]]);
         return 1;
     }
     if (n < 2 * NLANE) {
@@ -756,14 +982,19 @@ static int drum_key(int k, uint32_t vel) /* a key on the drums' page: white ones
     }
     return 1;
 }
-static uint32_t drum_lights(void)
+static uint32_t drum_lights(uint32_t keys)
 {
     const drum_pat_t *p = cur_drum();
-    int k;
+    int k, at = dsp_play && dsp_view.pat == dsp_patn ? dsp_view.dstep : -1;
     uint32_t m = 0;
+    if (bass_keys() && !ui.dlock) {      /* the keys down, and the note playing */
+        if (at >= 0 && at < p->len && p->s[DR_BASS][at] & 3u) { k = (p->note[at] ? p->note[at] : dsp_bass.pitch) - 29 - 12 * boct; if (k >= 0 && k < NKEYS) keys ^= 1u << k; }
+        return keys;
+    }
     for (k = 0; k < NKEYS; k++) {
         int w = white(k), n = (dcur & ~15) + w, b = -1 - w;
-        if (w >= 0 ? n < p->len && ((p->s[lane][n] & 3u) != 0) != (dsp_play && dsp_view.dstep == n) : b < NLANE ? b == lane : b < 2 * NLANE && !(dsp_kit.mute >> (b - NLANE) & 1u)) m |= 1u << k;
+        if (ui.dlock && w < 0) { if (b == dcur / 16) m |= 1u << k; continue; }
+        if (w >= 0 ? n < p->len && (ui.dlock && (dl_any(p, lane, n) || (lane == DR_BASS && p->note[n])) ? blink() : (p->s[lane][n] & 3u) != 0) != (dsp_play && dsp_view.dstep == n) : b < NLANE ? b == lane : b < 2 * NLANE && !(dsp_kit.mute >> (b - NLANE) & 1u)) m |= 1u << k;
     }
     return m;
 }
@@ -931,7 +1162,7 @@ static void turn_k(int k, int32_t e)
     ui.bar = 1;
     ui.say = (uint8_t)(k + 1);
     if (pg.view == V_SEQ) { turn_seq(pg.sub * 4 + k, e); return; }
-    if (pg.view == V_DRUM) { turn_drum(pg.sub * 4 + k, e); return; }
+    if (pg.view == V_DRUM) { turn_drum(dg_at(k), e); return; }
     {   /* a step's own: SEQ held, for the step picked; REC while it plays, for the one playing */
         int id = lock_id(k), own, st = ui.lock ? clamp(dsp_cur, 0, cur_pat()->steps - 1) : dsp_view.step;
         if (ui.lock && id < 0) { app_say("NO LOCK", "FOR THIS ONE"); return; }
@@ -965,6 +1196,7 @@ static void turn_k(int k, int32_t e)
     else if (set.eng == ENG_MODAL) again = i == MO_VOICES;
     else if (set.eng == ENG_ZIP) again = i == ZI_VOICES || i == ZI_VOICE_MODE;
     else if (set.eng == ENG_OPL) again = i == OL_VOICES || i == OL_VOICE_MODE;
+    else if (set.eng == ENG_GLOSS) again = i == GS_MODE;
     dsp_set(set.eng, set.v, again);
 }
 static void show(int view)               /* a page's button: there, or back from it */
@@ -976,8 +1208,8 @@ static void show(int view)               /* a page's button: there, or back from
 }
 static void step_page(int d, int wrap)
 {
-    int n = pages(), p = (pg.view == V_SOUND ? set.page : pg.sub) + d;
-    p = wrap ? (p + n) % n : (int)clamp(p, 0, n - 1);
+    int n = pages(), lo = page_lo(), p = (pg.view == V_SOUND ? set.page : pg.sub - lo) + d;
+    p = lo + (wrap ? (p + n) % n : (int)clamp(p, 0, n - 1));
     if (pg.view == V_SOUND) set.page = (uint8_t)p; else pg.sub = (uint8_t)p;
     ui.bar = 1;
     ui.say = 5;
@@ -1013,7 +1245,7 @@ static int sound_of(int n, float *v)     /* the settings pattern n brings, 1; 0:
     const pat_t *p = &dsp_pat[clamp(n, 0, NPAT - 1)];
     int e = p->snd_eng - 1, i;
     if (e < 0 || (e == set.eng && p->snd_pre == set.preset)) return 0;
-    if (p->snd_pre < USER0) { for (i = 0; i < MAXP; i++) v[i] = p->snd_pre < NPRE[e] ? PRE[e][p->snd_pre].v[i] : PRE[e][0].v[i]; return 1; }
+    if (p->snd_pre < USER0) { for (i = 0; i < MAXP; i++) v[i] = i >= NPS[e] ? 0.0f : p->snd_pre < NPRE[e] ? PRE[e][p->snd_pre].v[i] : PRE[e][0].v[i]; return 1; }
     i = p->snd_pre - USER0;
     if (i >= NUSER || user_eng[i] != e + 1 || p->spare != pat_check(p->snd_pre)) return 0;       /* (deleted since, or another's place now) */
     {
@@ -1146,13 +1378,15 @@ static void input(void)
         if (held_for(ui.seq_t, 250) || (hit & ~(1u << B_SEQ)) || (keys & ~ui.keys)) lock_begin();
     } else if (ui.seq_t) {
         ui.seq_t = 0;
-        if (ui.lock) {
+        if (ui.dlock) { ui.dlock = 0; ui.msg_until = 0; ui.bar = 1; }
+        else if (ui.lock) {
             ui.lock = 0;
             if (ui.was == V_SEQ || ui.was == V_DRUM || ui.was == V_GLO || ui.was == V_ARP) { pg.view = ui.was; pg.sub = ui.wassub; }
             ui.msg_until = 0;
             ui.bar = 1;
         } else show(pg.view == V_SEQ || pg.view == V_DRUM ? V_DRUM : V_SEQ);          /* the notes, the drums, and back to the sound */
     }
+    if (bkey >= 0 && (!(keys >> bkey & 1u) || pg.view != V_DRUM)) key_done();
     for (k = 0; k < NKEYS; k++) {
         uint32_t bit = 1u << k;
         if (ui.lock && (keys & bit) && !(ui.keys & bit)) {
@@ -1167,7 +1401,9 @@ static void input(void)
             }
         } else if (pg.view == V_DRUM && (keys & bit) && !(ui.keys & bit)) {
             uint32_t v = touch_vel(k);
-            drum_key((int)k, v < 1u ? 1u : v);
+            if (ui.dlock) drum_pick((int)k);
+            else if (bass_keys()) bass_key((int)k, v < 1u ? 1u : v);
+            else drum_key((int)k, v < 1u ? 1u : v);
         } else if ((keys & bit) && !(ui.keys & bit)) {
             int32_t note = 53 + (int32_t)k + 12 * set.octave;
             uint32_t v = touch_vel(k);
@@ -1183,8 +1419,13 @@ static void input(void)
             ui.down[k] = -1;
         }
     }
-    if (ui.lock && (hit >> B_OCTDN & 1u || hit >> B_OCTUP & 1u)) { if (hit >> B_OCTDN & 1u) copy_pattern(); else paste_pattern(); }     /* SEQ held */
-    else if (pg.view == V_DRUM && (hit >> B_OCTDN & 1u || hit >> B_OCTUP & 1u)) {          /* on the drums' page: the bar before or after */
+    if ((ui.lock || ui.dlock) && (hit >> B_OCTDN & 1u || hit >> B_OCTUP & 1u)) { if (hit >> B_OCTDN & 1u) copy_pattern(); else paste_pattern(); }     /* SEQ held */
+    else if (bass_keys() && (hit >> B_OCTDN & 1u || hit >> B_OCTUP & 1u)) {
+        char t[6] = "";
+        boct = clamp(boct + (hit >> B_OCTUP & 1u ? 1 : -1), -1, 1);
+        num(t, boct);
+        app_say("BASS OCTAVE", t);
+    } else if (pg.view == V_DRUM && (hit >> B_OCTDN & 1u || hit >> B_OCTUP & 1u)) {          /* on the drums' page: the bar before or after */
         int n = dcur + (hit >> B_OCTUP & 1u ? 16 : -16);
         char t[8] = "";
         if (n >= 0 && (n & ~15) < cur_drum()->len) dcur = clamp(n, 0, cur_drum()->len - 1);
@@ -1197,6 +1438,7 @@ static void input(void)
         num(t, set.octave);
         app_say("OCTAVE", t);
     }
+    if (ui.dlock) hit &= ~(1u << B_ENV | 1u << B_LFO | 1u << B_FX | 1u << B_GLO | 1u << B_ARP);      /* (they have nothing for the drums) */
     if (hit >> B_ENV & 1u) {
         if (pg.view == V_SOUND && set.page == 3) set.page = ui.back;
         else { if (set.page != 3) ui.back = set.page; set.page = 3; }
@@ -1206,12 +1448,13 @@ static void input(void)
     }
     if (hit >> B_SEL & 1u) ui.sel = 1;
     if (ui.sel && !(btn >> B_SEL & 1u)) { if (ui.sel == 1) step_page(1, 1); ui.sel = 0; }      /* (let go: it may have been held for K1) */
-    if (hit >> B_EDIT & 1u) show(V_EDIT);
+    if (hit >> B_EDIT & 1u && pg.view == V_DRUM) { pg.sub = pg.sub < 4 ? 4 : 0; ui.bar = 1; ui.say = 5; }        /* all there is to the drum's sound, and back */
+    else if (hit >> B_EDIT & 1u) show(V_EDIT);
     if (hit >> B_LFO & 1u) show(V_LFO);
     if (hit >> B_FX & 1u) show(V_FX);
     if (hit >> B_GLO & 1u) show(V_GLO);
-    if (!ui.lock || !(btn >> B_PLAY & 1u)) dsp_fill = 0;
-    if (hit >> B_PLAY & 1u && ui.lock && dsp_play) { dsp_fill = 1; app_say("FILL", ""); }            /* SEQ held: a fill, as long as PLAY is */
+    if (!(ui.lock || ui.dlock) || !(btn >> B_PLAY & 1u)) dsp_fill = 0;
+    if (hit >> B_PLAY & 1u && (ui.lock || ui.dlock) && dsp_play) { dsp_fill = 1; app_say("FILL", ""); }            /* SEQ held: a fill, as long as PLAY is */
     else if (hit >> B_PLAY & 1u) {
         dsp_play = dsp_play ? 0 : 1;
         app_say(dsp_play ? "PLAY" : "STOP", "");
@@ -1224,7 +1467,7 @@ static void input(void)
         app_say("RECORD", OFF_ON[dsp_rec]);
     } else if (ui.rec_t && held_for(ui.rec_t, 1000)) {     /* held: the pattern emptied */
         ui.rec_t = 0;
-        if (pg.view == V_DRUM) { dkeep(); drum_clear(cur_drum()); dcur = 0; ui.pdirty = 1; app_say("DRUMS", "CLEARED"); }
+        if (pg.view == V_DRUM) { int b = lane == DR_BASS; dkeep(); drum_clear(cur_drum(), b ? DR_BASS : 0, b ? NLANE : NDRUM); dcur = 0; ui.pdirty = 1; app_say(b ? "BASS" : "DRUMS", "CLEARED"); }
         else {
         keep();
         dsp_seq_moves[clamp(dsp_patn, 0, NPAT - 1)]++;
@@ -1251,7 +1494,13 @@ static void input(void)
         ui.arp_t = 0;
         show(V_ARP);
     }
-    if (hit >> B_HOME & 1u && ui.lock) {             /* the step without its locks */
+    if (hit >> B_HOME & 1u && ui.dlock) {
+        int n = dl_clear(cur_drum(), lane, dcur, DL_WHEN);
+        if (lane == DR_BASS && cur_drum()->note[dcur]) { cur_drum()->note[dcur] = 0; n++; }
+        if (n) ui.pdirty = 1;
+        app_say(n ? "LOCKS CLEARED" : "NO LOCKS", ""); ui.bar = 1;
+    }
+    else if (hit >> B_HOME & 1u && ui.lock) {             /* the step without its locks */
         app_say(lock_clear(clamp(dsp_cur, 0, cur_pat()->steps - 1)) ? "LOCKS CLEARED" : "NO LOCKS", "");
         ui.bar = 1;
     } else if (hit >> B_HOME & 1u && pg.view != V_SOUND) {  /* from another page: back to the sound's own first */
@@ -1302,17 +1551,17 @@ static void input(void)
     if (ui.edits != dsp_seq_edits) { ui.edits = dsp_seq_edits; ui.pdirty = 1; if (undo_of == dsp_patn) undo_of = -1; if (dundo_of == dsp_patn) dundo_of = -1; if (pg.view == V_SEQ || pg.view == V_DRUM) ui.bar = 1; }
     k = btn | (dirty || ui.pdirty ? 1u << B_SAVE : 0u) | (pg.view == V_FX || dsp_view.fx ? 1u << B_FX : 0u) | (pg.view == V_GLO ? 1u << B_GLO : 0u)
               | (pg.view == V_SEQ || (pg.view == V_DRUM && blink()) ? 1u << B_SEQ : 0u) | (dsp_play && (dsp_view.step & 3) <= 1 ? 1u << B_PLAY : 0u) | (dsp_rec ? 1u << B_REC : 0u) | (pg.view == V_SOUND && set.page == 3 ? 1u << B_ENV : 0u)
-              | (pg.view == V_EDIT ? 1u << B_EDIT : 0u) | (set.arp[AR_ON] >= 0.5f || pg.view == V_ARP ? 1u << B_ARP : 0u)
+              | (pg.view == V_EDIT || (pg.view == V_DRUM && pg.sub >= 4) ? 1u << B_EDIT : 0u) | (set.arp[AR_ON] >= 0.5f || pg.view == V_ARP ? 1u << B_ARP : 0u)
               | (pg.view == V_LFO || (set.lfo[LF_TO] >= 0.5f && set.lfo[LF_DEPTH] != 0.0f && dsp_view.lfo > 0.0f) ? 1u << B_LFO : 0u);
-    plat_leds(ui.lock ? lock_pages(k) : k, ui.lock ? lock_lights() : pg.view == V_DRUM ? drum_lights() : keys);     /* (LFO blinks with it) */
+    plat_leds(ui.lock ? lock_pages(k) : k, ui.lock ? lock_lights() : pg.view == V_DRUM ? drum_lights(keys) : keys);     /* (LFO blinks with it) */
 }
 void app_input_only(void) { input(); }
 
 /* ---- drawing: colours add on the black, so the paths glow where they cross */
-static const uint8_t HUE[NENG + 1 + COIL_VOICES + 4][3] = {{0xBE, 0x8C, 0xFF}, {0xFF, 0xC1, 0x5E}, {0xA3, 0x6B, 0xFF}, {0xF2, 0xFF, 0x3D}, {0x4D, 0xE8, 0xD0}, {0x7C, 0xFF, 0x5A}, {0x4A, 0x9C, 0xFF},
+static const uint8_t HUE[NENG + 1 + COIL_VOICES + 5][3] = {{0xBE, 0x8C, 0xFF}, {0xFF, 0xC1, 0x5E}, {0xA3, 0x6B, 0xFF}, {0xF2, 0xFF, 0x3D}, {0x4D, 0xE8, 0xD0}, {0x7C, 0xFF, 0x5A}, {0x4A, 0x9C, 0xFF}, {0xFF, 0x6E, 0xC7},
     {0xFF, 0x3D, 0xA8}, {0x4D, 0xE8, 0xD0}, {0xFF, 0x8A, 0x4A}, {0x9B, 0x8C, 0xFF}, {0xE8, 0xF0, 0x5A},
-    {0x2C, 0xD2, 0xC0}, {0xFF, 0x5C, 0xA6}, {0xA8, 0x7A, 0xFF}, {0xE2, 0xAC, 0x2E}};
-enum { H_LOOP = NENG, H_SPRING, H_SEQ = H_SPRING + COIL_VOICES };         /* past the engines' own: ZIP's loop, COIL's four springs, the sequencer's teal, pink, purple and mustard */
+    {0x2C, 0xD2, 0xC0}, {0xFF, 0x5C, 0xA6}, {0xA8, 0x7A, 0xFF}, {0xE2, 0xAC, 0x2E}, {0x5A, 0xB0, 0xFF}};
+enum { H_LOOP = NENG, H_SPRING, H_SEQ = H_SPRING + COIL_VOICES };         /* past the engines' own: ZIP's loop, COIL's four springs, the sequencer's teal, pink, purple and mustard, and the bass's blue */
 static uint16_t shade(int e, float a, float white)
 {
     float r = (float)HUE[e][0], g = (float)HUE[e][1], b = (float)HUE[e][2];
@@ -1545,6 +1794,30 @@ static void view_opl(float dt)           /* two cycles in fat pixels, as a card 
     else { cv_rect(214, 106, 12, 1, C_GRAY); cv_rect(226, 106, 1, 18, C_GRAY); cv_rect(214, 124, 13, 1, C_GRAY); cv_rect(215, 123, 1, 3, C_GRAY); cv_rect(216, 122, 1, 5, C_GRAY); }
     if (!on && !seen) cv_text((VW - text_w(&FONT_XS, "PLAY A NOTE")) / 2, 72, &FONT_XS, "PLAY A NOTE", C_GRAY);
 }
+static void view_gloss(float dt)         /* a ribbon of the wave: pink over blue over white, thrown up by the pitch envelope and let fall */
+{
+    static float cur[ZIP_WAVE], hop, spin;
+    static uint32_t seen;
+    static const char *const M[7] = {"RUBBER", "CHIP", "VOICE", "SUPER", "DIGI", "PLUCK", "BUBBLE"};
+    float top = 0.05f, on = dsp_view.voices ? 1.0f : 0.0f;
+    int i, k;
+    if (dsp_view.zgrab != seen) { seen = dsp_view.zgrab; for (i = 0; i < ZIP_WAVE; i++) cur[i] = dsp_view.zw[i]; }
+    else if (on == 0.0f) for (i = 0; i < ZIP_WAVE; i++) cur[i] *= fm_maxf(0.0f, 1.0f - 6.0f * dt);
+    for (i = 0; i < ZIP_WAVE; i++) top = fm_maxf(top, fm_fabsf(cur[i]));
+    top = 34.0f * fm_minf(1.0f, 0.35f + 1.6f * top) / top;
+    hop += (dsp_view.clev[0] * 26.0f - hop) * fm_minf(1.0f, 30.0f * dt); spin += dt * (0.1f + 0.5f * on); spin -= fm_floorf(spin);
+    for (k = 2; k >= 0; k--) {
+        int32_t py = 0, dy = (int32_t)((float)k * (5.0f + 0.4f * hop) + 0.5f);
+        for (i = 0; i < ZIP_WAVE; i++) {
+            int32_t y = clamp(74 - (int32_t)(cur[i] * top + (k ? -hop : hop) * 0.5f) + dy - 6, 14, 138), lo = i && py < y ? py : y, hi = i && py > y ? py : y;
+            float sh = 0.5f + 0.5f * fm_sin_turns(fm_fabsf((float)i * (1.0f / 58.0f) + spin) - fm_floorf(fm_fabsf((float)i * (1.0f / 58.0f) + spin)));
+            cv_rect(4 + i * 2, lo, 2, hi - lo + 5, shade(k == 2 ? H_SEQ + 4 : k == 1 ? H_SEQ + 2 : ENG_GLOSS, (0.45f + 0.55f * on) * (k ? 0.8f : 1.0f), k ? 0.0f : 0.55f * sh * sh));      /* (a highlight wanders along it) */
+            py = y;
+        }
+    }
+    cv_text(4, 1, &FONT_XS, M[clamp((int)set.v[GS_MACHINE], 0, 6)], C_GRAY);
+    if (!on && !seen) cv_text(236 - text_w(&FONT_XS, "PLAY A NOTE"), 1, &FONT_XS, "PLAY A NOTE", C_GRAY);
+}
 static void view_coil(float dt)
 {
     /* the tank: a spring a voice, each its colour. A kick runs up and down it (its fast ripples ahead of the slow ones, as in the
@@ -1624,36 +1897,44 @@ static void view_seq(uint32_t now)
     }
     for (i = 0; i < bars && bars > 1; i++) cv_rect(120 - bars * 8 + i * 16, 130, 13, 5, i == bar ? shade(H_SEQ + (i & 3), 1.0f, 0.1f) : i == here / 16 && here >= 0 ? C_GRAY : C_DIM);
 }
-static void view_drums(void)             /* the four drums' bar: a block a hit, as high as it is hard, cut in as many as it strikes, dim by its chance */
+static void view_drums(void)             /* the drums' bar: a block a hit, as high as it is hard, cut in as many as it strikes, dim by its chance */
 {
     static uint32_t was[NLANE];
     static float lit[NLANE];
     const drum_pat_t *p = cur_drum();
-    int n, i, h, bar = dcur / 16, bars = (p->len + 15) / 16, here = dsp_play && dsp_view.pat == dsp_patn ? dsp_view.dstep : -1;
-    char t[20] = "DRUMS ";
+    int n, i, h, bar = dcur / 16, bars = (p->len + 15) / 16, here = dsp_play && dsp_view.pat == dsp_patn ? dsp_view.dstep : -1, roll_ = lane == DR_BASS, lo = BASS_HI, hi = BASS_LO;
+    char t[28] = "DRUMS ";
     num(t, dsp_patn + 1);
     cv_text(4, 1, &FONT_XS, t, C_GRAY);
     t[0] = 0;
-    cat(t, dsp_rec ? dsp_play ? "REC" : "STEP REC" : KIT_NAME[drum_kit(dsp_kit.kit, lane)]);
-    cv_text(236 - text_w(&FONT_XS, t), 1, &FONT_XS, t, dsp_rec ? RGB(255, 60, 60) : C_WHITE);
+    cat(t, ui.dlock ? "LOCKS" : dsp_rec ? dsp_play ? "REC" : "STEP REC" : lane == DR_BASS ? "" : KIT_NAME[dsp_kit.kit[lane]]);
+    if (lane == DR_BASS && !dsp_rec && !ui.dlock) note_text(p->note[dcur] && p->s[DR_BASS][dcur] & 3u ? p->note[dcur] : dsp_bass.pitch, t);
+    if (bass_keys() && !ui.dlock) cat(t, ", KEYS PLAY");
+    cv_text(236 - text_w(&FONT_XS, t), 1, &FONT_XS, t, dsp_rec || ui.dlock ? RGB(255, 60, 60) : C_WHITE);
+    for (i = 0; i < p->len; i++) if (p->s[DR_BASS][i] & 3u) { int q = p->note[i] ? p->note[i] : dsp_bass.pitch; lo = q < lo ? q : lo; hi = q > hi ? q : hi; }
+    if (lo > hi) lo = hi = dsp_bass.pitch;
+    while (hi - lo < 12) { hi++; lo--; }
     for (n = 0; n < NLANE; n++) {
-        int32_t y = 19 + n * 28;
+        int32_t y = roll_ ? 18 + n * 11 : 18 + n * 23, H = !roll_ ? 21 : n == DR_BASS ? 68 : 9;      /* (the bass chosen: the drums small, its notes large) */
         int off = dsp_kit.mute >> n & 1;
         if (was[n] != dsp_view.dhit[n]) { was[n] = dsp_view.dhit[n]; lit[n] = 1.0f; } else lit[n] *= 0.8f;
-        cv_rect(0, y, 4, 25, n == lane ? C_WHITE : shade(H_SEQ + n, 0.25f + 0.75f * lit[n], 0.0f));
+        cv_rect(0, y, 4, H, n == lane ? C_WHITE : shade(H_SEQ + n, 0.25f + 0.75f * lit[n], 0.0f));
         for (i = 0; i < 16; i++) {
             int k = bar * 16 + i, hard, hits;
             int32_t x = 8 + i * 14 + (i >> 2);
             uint32_t s;
             if (k >= p->len) break;
             s = p->s[n][k]; hard = (int)(s & 3u); hits = (int)DS_HITS(s);
-            cv_rect(x, y, 13, 25, shade(H_SEQ + n, k == here ? 0.34f : (i & 3) == 0 ? 0.17f : 0.08f, 0.0f));
+            cv_rect(x, y, 13, H, shade(H_SEQ + n, k == here ? 0.34f : (i & 3) == 0 ? 0.17f : 0.08f, 0.0f));
             if (hard) {
-                int32_t w = (12 - hits) / hits, hh = 7 * hard + 2;
+                int32_t w = (12 - hits) / hits, hh = (H - 1) * hard / 3, top = y + H - 1 - hh;
                 uint16_t c = off ? RGB(60, 60, 66) : shade(H_SEQ + n, (0.35f + 0.65f * (float)DS_CHANCE(s) / 8.0f) * (n == lane ? 1.0f : 0.7f), k == here ? 0.6f : 0.0f);
-                for (h = 0; h < hits; h++) cv_rect(x + 1 + h * 12 / hits, y + 24 - hh, w > 1 ? w : 1, hh, c);
+                if (n == DR_BASS) { int q = p->note[k] ? p->note[k] : dsp_bass.pitch; hh = 1 + hard * (roll_ ? 2 : 1); top = y + H - 5 - hh - (q - lo) * (H - 9 - hh) / (hi - lo); }      /* a note: as high as its pitch, thick as it is hard */
+                for (h = 0; h < hits; h++) cv_rect(x + 1 + h * 12 / hits, top, w > 1 ? w : 1, hh, c);
+                if (n == lane && ((n == DR_BASS && p->note[k]) || dl_any(p, n, k))) cv_rect(x + 5, y + H - 3, 3, 1, C_WHITE);         /* (something of its own) */
+                if (dl_when(p, n, k)) { cv_rect(x + 3, y + 1, 2, 2, C_WHITE); cv_rect(x + 8, y + 1, 2, 2, C_WHITE); }
             }
-            if (n == lane && k == dcur) { cv_rect(x, y, 13, 1, C_WHITE); cv_rect(x, y + 24, 13, 1, C_WHITE); cv_rect(x, y, 1, 25, C_WHITE); cv_rect(x + 12, y, 1, 25, C_WHITE); }
+            if (n == lane && k == dcur) { cv_rect(x, y, 13, 1, C_WHITE); cv_rect(x, y + H - 1, 13, 1, C_WHITE); cv_rect(x, y, 1, H, C_WHITE); cv_rect(x + 12, y, 1, H, C_WHITE); }
         }
     }
     for (i = 0; i < bars && bars > 1; i++) cv_rect(120 - bars * 8 + i * 16, 134, 13, 5, i == bar ? shade(H_SEQ + (i & 3), 1.0f, 0.1f) : here >= 0 && i == here / 16 ? C_GRAY : C_DIM);
@@ -1756,6 +2037,7 @@ static void draw_view(uint32_t now)
         else if (set.eng == ENG_ZIP) view_zip(dt);
         else if (set.eng == ENG_ACID) view_acid(dt);
         else if (set.eng == ENG_OPL) view_opl(dt);
+        else if (set.eng == ENG_GLOSS) view_gloss(dt);
         else view_coil(dt);
     }
     cv_blit(0, VY);
@@ -1764,30 +2046,33 @@ static const char *page_name(void)
 {
     return pg.view == V_FX ? pg.sub == 0 ? "FX DELAY" : pg.sub == 1 ? "FX REVERB" : pg.sub == 2 ? "FX DIRT" : "FX MOTION" : pg.view == V_GLO ? "GLOBAL"
         : pg.view == V_SEQ ? pg.sub == 0 ? "SEQ STEP" : pg.sub == 1 ? "SEQ PLAY" : pg.sub == 2 ? "SEQ WHEN" : pg.sub == 3 ? "SEQ PATT" : pg.sub == 4 ? "SEQ MORE" : pg.sub == 5 ? "SONG" : "SEQ MAKE"
-        : pg.view == V_DRUM ? pg.sub == 0 ? LANE_NAME[lane] : pg.sub == 1 ? "DR STEP" : pg.sub == 2 ? "DR KIT" : "DR MAKE"
+        : pg.view == V_DRUM ? pg.sub == 0 ? LANE_NAME[lane] : pg.sub == 1 ? lane == DR_BASS ? "BASS STEP" : "DR STEP" : pg.sub == 2 ? "DR KIT" : pg.sub == 3 ? "DR MAKE" : lane == DR_BASS ? "BASS TONE" : pg.sub == 4 ? "DR PITCH" : pg.sub == 5 ? "DR TONE" : "DR DIRT"
         : pg.view == V_EDIT ? "EDIT" : pg.view == V_LFO ? "LFO" : pg.view == V_ARP ? set.arp[AR_ON] >= 0.5f ? "ARP ON" : "ARP OFF" : PAGE_NAME[set.eng][set.page];
 }
 static void seq_text(int i, float v, char *t)
 {
-    static const char *const NAME[] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
     int n = (int)v, k, more = 0;
     const step_t *s = cur_step();
     if (i == SQ_NOTE) {
         if (!s->n[0]) { cat(t, "--"); return; }
-        cat(t, NAME[n % 12]);
-        num(t, n / 12 - 1);
+        note_text(n, t);
         for (k = 1; k < 4; k++) more += s->n[k] != 0;
         if (more) { cat(t, "+"); num(t, more); }
     } else if (i == SQ_LENGTH) {
         if (!n) cat(t, "REST");
-        else { num(t, n / 4); cat(t, (n & 3) == 1 ? ".25" : (n & 3) == 2 ? ".5" : (n & 3) == 3 ? ".75" : ""); }
+        else quarters(n, t);
     } else if (i == SQ_CHANCE) { num(t, n * 10); cat(t, "%"); }
     else if (i == SQ_SHIFT) cat(t, "< >");
     else if (i == SQ_DICE || i == SQ_ACID) cat(t, "< UNDO");
     else if (i == SQ_SPAT) { if (n) num(t, n); else cat(t, "--"); }
     else if (i == SQ_SOUND) cat(t, n ? ENG_NAME[cur_pat()->snd_eng - 1] : "KEEP");
-    else if (i == SQ_ROOT) { cat(t, NAME[n % 12]); num(t, n / 12 - 1); }
+    else if (i == SQ_ROOT) note_text(n, t);
     else value_text(&SQ_SPEC[i], v, t);
+}
+static const char *knob_name(int k, const pspec_t *s)
+{
+    int i = knob(k);
+    return set.eng == ENG_GLOSS && i >= GS_CTL_A && i <= GS_CTL_D ? GLOSS_CTL[clamp((int)set.v[GS_MACHINE], 0, 6)][i - GS_CTL_A] : s->name;
 }
 static void knob_text(int k, char *t)    /* what K1..K4 stands at */
 {
@@ -1798,10 +2083,13 @@ static void knob_text(int k, char *t)    /* what K1..K4 stands at */
     if (!s) return;
     if (pg.view == V_LFO && k == LF_TO) moves_text(t);
     else if (pg.view == V_SEQ) seq_text(pg.sub * 4 + k, *v, t);
-    else if (pg.view == V_DRUM && pg.sub * 4 + k == DG_SHIFT) cat(t, "< >");
-    else if (pg.view == V_DRUM && pg.sub * 4 + k == DG_DICE) cat(t, "< UNDO");
-    else if (pg.view == V_DRUM && pg.sub * 4 + k == DG_KIT && dsp_kit.kit >= NKIT) cat(t, "MIXED");
-    else if (pg.view == V_DRUM && pg.sub * 4 + k == DG_CHANCE) { num(t, ((int)*v * 25 + 1) / 2); cat(t, "%"); }
+    else if (pg.view == V_DRUM && (dg_at(k) == DG_PITCH || dg_at(k) == DG_OWN)) note_text((int)*v, t);
+    else if (pg.view == V_DRUM && dg_at(k) == DG_HOLD) quarters((int)*v, t);
+    else if (pg.view == V_DRUM && dg_at(k) == DG_SHIFT) cat(t, "< >");
+    else if (pg.view == V_DRUM && dg_at(k) == DG_DICE) cat(t, "< UNDO");
+    else if (pg.view == V_DRUM && dg_at(k) == DG_KIT && !kits_same()) cat(t, "MIXED");
+    else if (pg.view == V_DRUM && dg_at(k) == DG_CHANCE && *v > 8.5f) cat(t, SQ_WHENS[(int)*v - 8]);
+    else if (pg.view == V_DRUM && dg_at(k) == DG_CHANCE) { num(t, ((int)*v * 25 + 1) / 2); cat(t, "%"); }
     else if (set.eng == ENG_WOB && knob(k) == WO_WOB_RATE && set.v[WO_WOB_SYNC] >= 0.5f && !own) cat(t, WO_SPEC[WO_WOB_DIV].ch[(int)set.v[WO_WOB_DIV]]);
     else value_text(s, *v, t);
 }
@@ -1816,7 +2104,7 @@ static void tell(uint32_t now)           /* a screen reader: the knob being turn
         if (!(s = knob_of(k, &v))) continue;
         knob_text(k, x);
         cat(t, " ");
-        cat(t, s->name);
+        cat(t, knob_name(k, s));
         cat(t, " ");
         cat(t, x);
         if (!one) cat(t, ",");
@@ -1857,7 +2145,7 @@ static void draw_bars(uint32_t now)
         fit(t);
         cv_text(cx, 17, &FONT_XS, t, hot || own ? C_WHITE : hue);
         t[0] = 0;
-        cat(t, pg.view == V_SOUND && set.eng == ENG_WOB && i == WO_WOB_CUT ? "WOBBLE" : s->name);
+        cat(t, pg.view == V_SOUND && set.eng == ENG_WOB && i == WO_WOB_CUT ? "WOBBLE" : knob_name(k, s));
         fit(t);
         cv_text(cx, 2, &FONT_XS, t, hot || own ? C_WHITE : C_GRAY);
         if (own) cv_rect(cx, 40, 55, 2, C_WHITE);        /* locked: underlined */
@@ -1875,7 +2163,7 @@ static void draw_bars(uint32_t now)
         x = cv_text(4, 49, &FONT_XS, ui.msg[0], C_GRAY);
         cv_text(x + 7, 49, &FONT_XS, ui.msg[1], C_WHITE);
     } else {
-        int np = pages(), at = pg.view == V_SOUND ? set.page : pg.sub;
+        int np = pages(), at = pg.view == V_SOUND ? set.page : pg.sub - page_lo();
         cv_text(4, 49, &FONT_XS, page_name(), C_GRAY);
         if (np > 4) {
             t[0] = 0;
@@ -1964,9 +2252,18 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "dcur")) *got = dcur;
     else if (!strcmp(what, "dstep")) *got = dsp_view.dstep;
     else if (!strcmp(what, "dhits")) *got = (int)(dsp_view.dhit[0] + dsp_view.dhit[1] + dsp_view.dhit[2] + dsp_view.dhit[3]);
+    else if (!strcmp(what, "bhits")) *got = (int)dsp_view.dhit[DR_BASS];
+    else if (!strcmp(what, "bnote")) *got = cur_drum()->note[dcur];
+    else if (!strcmp(what, "bpitch")) *got = dsp_bass.pitch;
+    else if (!strcmp(what, "bass")) { int j, n = 0; for (j = 0; j < cur_drum()->len; j++) n += (cur_drum()->s[DR_BASS][j] & 3) != 0; *got = n; }
     else if (!strcmp(what, "mute")) *got = dsp_kit.mute;
-    else if (!strcmp(what, "kit")) *got = dsp_kit.kit;
-    else if (!strcmp(what, "drums")) { int i, j, n = 0; for (i = 0; i < NLANE; i++) for (j = 0; j < cur_drum()->len; j++) n += (cur_drum()->s[i][j] & 3) != 0; *got = n; }
+    else if (!strcmp(what, "kit")) *got = kits_byte();
+    else if (!strcmp(what, "sound")) *got = dsp_kit.kit[lane < NDRUM ? lane : 0];
+    else if (!strcmp(what, "dlocks")) { int i, n = 0; for (i = 0; i < NDLOCK; i++) n += cur_drum()->lock[i] != 0u; *got = n; }
+    else if (!strcmp(what, "dhitsat")) *got = (int)DS_HITS(cur_drum()->s[lane][dcur]);
+    else if (!strcmp(what, "dlock")) *got = ui.dlock;
+    else if (!strcmp(what, "dwhen")) *got = dl_when(cur_drum(), lane, dcur);
+    else if (!strcmp(what, "drums")) { int i, j, n = 0; for (i = 0; i < NDRUM; i++) for (j = 0; j < cur_drum()->len; j++) n += (cur_drum()->s[i][j] & 3) != 0; *got = n; }
     else if (!strcmp(what, "pat")) *got = dsp_patn;
     else if (!strcmp(what, "pdirty")) *got = ui.pdirty;
     else if (!strcmp(what, "note")) *got = cur_step()->n[0];

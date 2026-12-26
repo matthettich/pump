@@ -1,6 +1,6 @@
 #!/bin/bash
 # release.sh N: builds app/, for the browser and as firmware/pump-fm1-rN.fwsc with its checksum. A released file never changes.
-set -e; N=$1; H=$(cd "$(dirname "$0")/../.." && pwd); export FM1_BASE=${FM1_BASE:-/home/claude/ref/fm1-base}; . /home/claude/tc/env.sh
+set -e; N=$1; H=$(cd "$(dirname "$0")/../.." && pwd); export FM1_BASE=${FM1_BASE:-/home/claude/ref/fm1-base}; . "$(cd "$(dirname "$0")" && pwd)/env.sh"
 grep -q "^#define RELEASE $N\$" "$H/app/user.h" || { echo "RELEASE in app/user.h is not $N"; exit 1; }
 bash "$H/tools/dev/build_both.sh" one; cp "$FM1_BASE/pumpapp/build/pump.fwsc" /tmp/r$N.fwsc
 F=pump-fm1-r$N.fwsc; cd "$H/firmware"
