@@ -37,6 +37,7 @@ Install files, newest last. Back up the unit first.
 | `firmware/pump-fm1-r26.fwsc` | and a kit for each drum, and the sequencer in four colours | the same |
 | `firmware/pump-fm1-r27.fwsc` | and a bass beside the drums, each step with a note of its own | the same |
 | `firmware/pump-fm1-r28.fwsc` | and all of a drum's sound to edit, locks, fills and WHEN for the drums, four more kits | the same |
+| `firmware/pump-fm1-r29.fwsc` | the same, with a review's fixes, and beats and drum sounds to and from Thunder Plus | the same |
 
 r2: the limiter sees a peak coming and turns down for it (it cut the tops off when loud notes lined up); COIL fades a ringing spring before another note takes it, and is 3 dB lower and lighter; LATE and a count take the place of CPU on the screen if a block was ever not ready in time.
 
@@ -91,6 +92,8 @@ r26: each drum can come from a kit of its own: SOUND, on K4 of DR KIT. KIT still
 r27: BASS, a fifth lane (below). The mutes have moved: they are the sixth to the tenth black key. The bass is an object of its own in the flash (`OBJ_BASS`), the drums are saved as r26 saves them. A note that comes back in WOB or ACID when another ends is as soft as RAMP made it; a slide ties also if a fill was pressed after the note before it had begun.
 
 r28: EDIT on the drums' page, their locks, CHANCE past 100 %, and the kits NINE, TINY, LIQUID and RUST (below). BASS TONE is behind EDIT too. SEQ held on the drums' page sets the chosen drum's locks, no longer the synth's. What is new is saved in another object (`OBJ_DRUMX`), with a sum of each pattern's steps: locks whose steps an older version has changed are dropped. The RAM is one budget now (`ram_layout = "packed"`).
+
+r29: the presets page moves the beats and the drums' sounds to and from Thunder Plus (messages 06 and 07, `app/user.h`; `presets/drums.js`). Fixed: PITCH goes on from its own value once REC is off; another step picked while a step's key is held keeps its own hit; a bass note ringing while nothing plays stops when muted; a slide past a FILL step that isn't played ties. Every engine's presets are as wide as its settings, which gives 12 KB of flash back.
 
 **Going back to an older version:** save your own presets to a file with the presets page first. Before r19 the firmware doesn't know ACID, RING or FLANGE, before r22 not OPL, before r24 not SLIDE, WHEN and RAMP (it empties the steps with SLIDE or WHEN, notes and all, and a pattern with RAMP loses its sound and its locks; the presets page doesn't save patterns, so set these to OFF and ALWAYS, and SAVE, before going back), before r26 only one kit for all drums (with several, it starts from DEEP and the drums' knobs at 0; the beats stay), before r27 not the bass, before r28 not the drums' locks, edits and new kits (it leaves these alone, plays the new kits as one of the old ones, and they are there again after an update, except the locks of beats changed meanwhile). It leaves out presets, patterns' sounds and locks that use what it doesn't know, and once it saves, they are gone, the mixed kits, the drums' knobs and their mutes too. r15's paste leaves the drums behind. It also starts from its default sound.
 
@@ -172,7 +175,7 @@ KICK, SNARE, HAT, PERC and BASS, synthesised, beside whatever the synth plays an
 - `tools/check/fuzz.c`: COIL with random settings, bends and engine changes, for sanitizers.
 - `tools/check/play.c`: the LFO on everything it can move, and the arpeggiator, in all engines, for sanitizers.
 - `help/`: the help page. Keep it in step with the buttons and pages here.
-- `presets/`: the page that moves presets to and from Thunder Plus.
+- `presets/`: the page that moves presets, beats and drum sounds to and from Thunder Plus. `drums.js` is what turns one's drums into the other's, `kits.js` comes from `tools/gen_kits.c`: run it again when a kit changes.
 - `tools/check/cores.h`: the second core for the checks, as a thread with `-DTHREADS` (for the race detector).
 - `tools/check/bass.c`: the bass in tune on every note, without a click from one to the next.
 - `tools/check/shed.c`: a note taken away for want of time, in every engine, without a click.

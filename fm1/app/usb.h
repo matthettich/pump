@@ -36,6 +36,70 @@ static int sx_read(const uint8_t *p, uint32_t n, int *eng, char *name, float *v)
     }
     return 1;
 }
+/* ---- the drums: their bytes, on their way in pats */
+#define DX_STEPS (3 + (NLANE + 1) * NSTEP)
+#define DX_LOCKS (4 * NDLOCK)
+#define DX_KIT (NDRUM + 3 + NDRUM * DK_NP + 8)
+static int dx_size(int what) { return what < NPAT ? DX_STEPS : what < 2 * NPAT ? DX_LOCKS : what == 2 * NPAT ? DX_KIT : -1; }
+static uint8_t *dx_bass(int i) { uint8_t *const B[6] = {&dsp_bass.pitch, &dsp_bass.drive, &dsp_bass.hold, &dsp_bass.punch, &dsp_bass.fall, 0}; return B[i]; }
+static void dx_read(int what)
+{
+    uint8_t *b = (uint8_t *)&pats;
+    int i, k, n = dx_size(what);
+    if (what < NPAT) {
+        const drum_pat_t *p = &dsp_drum[what];
+        *b++ = p->len; *b++ = dsp_pat[what].rate; *b++ = dsp_pat[what].swing;
+        for (k = 0; k < NLANE; k++) for (i = 0; i < NSTEP; i++) *b++ = p->s[k][i];
+        for (i = 0; i < NSTEP; i++) *b++ = p->note[i];
+    } else if (what < 2 * NPAT) for (i = 0; i < NDLOCK; i++) { uint32_t w = dsp_drum[what - NPAT].lock[i]; for (k = 0; k < 4; k++) *b++ = (uint8_t)(w >> (8 * k)); }
+    else {
+        for (k = 0; k < NDRUM; k++) *b++ = dsp_kit.kit[k];
+        *b++ = dsp_kit.pump; *b++ = dsp_kit.level; *b++ = dsp_kit.mute;
+        for (k = 0; k < NDRUM; k++) for (i = 0; i < DK_NP; i++) *b++ = (uint8_t)dsp_kit.knob[k][i];
+        for (i = 0; i < 5; i++) *b++ = *dx_bass(i);
+        *b++ = (uint8_t)dsp_bass.decay; *b++ = (uint8_t)dsp_bass.level; *b++ = (uint8_t)set.arp[AR_TEMPO];
+    }
+    for (b = (uint8_t *)&pats, i = 0; i < n; i += 7) {
+        int m = n - i < 7 ? n - i : 7, hi = 0;
+        for (k = 0; k < m; k++) hi |= b[i + k] >> 7 << k;
+        sx_byte(hi);
+        for (k = 0; k < m; k++) sx_byte(b[i + k]);
+    }
+}
+static int dx_write(int what, const uint8_t *q, uint32_t n)
+{
+    static const uint8_t LO[5] = {BASS_LO, 0, 0, 0, 0}, HI[5] = {BASS_HI, 100, 64, 100, 100};
+    uint8_t *b = (uint8_t *)&pats;
+    int i, k, m = dx_size(what);
+    if (m < 0 || n != (uint32_t)(m + (m + 6) / 7)) return WHY_BAD;
+    for (i = 0; i < m; i++) b[i] = (uint8_t)(q[i / 7 * 8 + 1 + i % 7] | (q[i / 7 * 8] >> i % 7 & 1) << 7);
+    if (what < NPAT) {
+        drum_pat_t *p = &dsp_drum[what];
+        pat_t *y = &dsp_pat[what];
+        int notes = 0;
+        if (b[0] < 1 || b[0] > NSTEP || b[1] > 5 || b[2] > 60) return WHY_BAD;
+        if (what == dsp_patn) dkeep();
+        drum_clear(p, 0, NLANE);
+        for (i = 0; i < y->steps; i++) notes += y->s[i].n[0] != 0;
+        if (!notes) { y->rate = b[1]; y->swing = b[2]; }         /* (the notes' too: not where there are some) */
+        p->len = b[0];
+        for (k = 0; k < NLANE; k++) for (i = 0; i < NSTEP; i++) p->s[k][i] = b[3 + k * NSTEP + i];
+        for (i = 0; i < NSTEP; i++) { int v = b[3 + NLANE * NSTEP + i]; p->note[i] = (uint8_t)(v >= BASS_LO && v <= BASS_HI ? v : 0); }
+        dcur = 0;
+    } else if (what < 2 * NPAT) for (i = 0; i < NDLOCK; i++) {
+        uint32_t w = (uint32_t)b[4 * i] | (uint32_t)b[4 * i + 1] << 8 | (uint32_t)b[4 * i + 2] << 16 | (uint32_t)b[4 * i + 3] << 24;
+        dsp_drum[what - NPAT].lock[i] = w >> 31 && !(w >> 22 & 511u) && (w >> 19 & 7u) < NLANE && (w >> 14 & 31u) < DL_NP ? w : 0u;
+    } else {
+        for (k = 0; k < NDRUM; k++) dsp_kit.kit[k] = (uint8_t)clamp(b[k], 0, NKIT - 1);
+        b += NDRUM; dsp_kit.pump = (uint8_t)clamp(b[0], 0, 100); dsp_kit.level = (uint8_t)clamp(b[1], 0, 100); dsp_kit.mute = b[2] & 31u; b += 3;
+        for (k = 0; k < NDRUM; k++) for (i = 0; i < DK_NP; i++) dsp_kit.knob[k][i] = (int8_t)clamp((int8_t)*b++, -100, 100);
+        for (i = 0; i < 5; i++) *dx_bass(i) = (uint8_t)clamp(*b++, LO[i], HI[i]);
+        dsp_bass.decay = (int8_t)clamp((int8_t)b[0], -100, 100); dsp_bass.level = (int8_t)clamp((int8_t)b[1], -100, 100);
+    }
+    ui.pdirty = 1; ui.bar = 1;
+    if (what < NPAT || what == 2 * NPAT) { char t[12] = "BEAT "; num(t, what + 1); app_say("FROM USB", what < NPAT ? t : "DRUM SOUNDS"); }
+    return WHY_DONE;
+}
 int app_sysex(const uint8_t *p, uint32_t n)
 {
     static float v[MAXP];
@@ -45,6 +109,8 @@ int app_sysex(const uint8_t *p, uint32_t n)
     if (n < 4u || p[0] != 0x7Du || p[1] != 0x50u || p[2] != 0x4Du) return 0;
     cmd = p[3]; at = n > 4u ? p[4] : 0;
     if (n == 8u) check = p[5] | p[6] << 7 | (p[7] & 3) << 14;
+    if (cmd == 6 && n == 5u && dx_size(at) > 0) { sx_begin(0x46); sx_byte(at); dx_read(at); sx_end(); return 1; }
+    if (cmd == 7 && n > 5u) { why = dx_write(at, p + 5, n - 5u); sx_begin(0x47); sx_byte(at); sx_byte(why); sx_end(); return 1; }
     if (cmd < 1 || cmd > 5 || n < 5u || (cmd == 2 && n != 5u && n != 8u) || (cmd == 5 && n != 5u) || (cmd == 4 && n != 8u)) {      /* (a frame cut short must not act on place 0) */
         sx_begin(0x4F); sx_byte(cmd); sx_byte(WHY_BAD); sx_end();
         return 1;

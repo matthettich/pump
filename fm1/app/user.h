@@ -12,6 +12,11 @@
  *   03 place SOUND     write            -> 43 place why. An empty place; 7E: the first of them; 7F: play it, kept nowhere
  *   04 place CHECK     delete           -> 44 place why
  *   05 from            list             -> 45 from next (0: the end) { place engine 16 letters CHECK } ...
+ *   06 what            drums, read      -> 46 what DATA. what: a pattern's steps 0..7, its locks 8..15, the drums' sounds 16 (r29)
+ *   07 what DATA       and written      -> 47 what why. (Steps first: they take the locks there away)
+ * DATA: bytes, seven at a time: their highest bits in one (the first's lowest), then the lowest seven bits of each. Steps:
+ * length, RATE, SWING, 64 a lane from the kick to the bass, the bass's notes. Locks: 96 words (dsp.h), lowest byte first.
+ * Sounds: a kit a drum, PUMP, VOLUME, mutes, 16 knobs a drum (DK_), the bass's (bass_set_t), and to read only, TEMPO
  * why: 0 done, 1 no room, 2 not understood, 3 the flash didn't take it, 4 nothing there, 5 another is there */
 #pragma once
 #define RELEASE 29
