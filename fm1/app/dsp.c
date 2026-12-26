@@ -1965,6 +1965,7 @@ static const int NV[NENG] = {ORBIT_VOICES, MODAL_VOICES, 1, ZIP_VOICES, COIL_VOI
 #include "drums.h"
 #include "play.h"
 #include "fx.h"
+#include "punch.h"
 
 /* the main loop's side: one set of settings waiting (seq odd while it is written), and the keys */
 static float want[MAXP];
@@ -2208,6 +2209,7 @@ void dsp_render(float *l, float *r, int n)
         }
         fx_run(l + c, r + c);                            /* (chunk by chunk: a step's locks may change them within the block) */
         drums_run(l + c, r + c);                         /* (dry, and over a change of preset) */
+        punch_run(l + c, r + c);
         peak = fm_maxf(peak, limit(l + c, r + c));
     }
     dsp_view.level = fm_maxf(peak, dsp_view.level * 0.9f);

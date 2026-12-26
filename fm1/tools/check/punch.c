@@ -1,0 +1,67 @@
+/* the punch-ins: what each does to the sound, that they come and go without a click, and wild ones for sanitizers */
+#include "../../app/dsp.c"
+#include <stdio.h>
+#include <string.h>
+#include <math.h>
+#include <stdlib.h>
+#include "cores.h"
+#define N 512
+static float A[256], B[256], x[256 * N], y[256 * N];
+static int bad;
+static void ok(int c, const char *s, double v) { printf("%s %s (%.4f)\n", c ? "ok  " : "FAIL", s, v); if (!c) bad++; }
+/* a sine or noise through punch_run alone; the mask from block a to block b */
+static void through(float hz, uint32_t mask, int a, int b)
+{
+    int i, n, c; double p = 0; uint32_t r = 1;
+    memset(&pu, 0, sizeof pu); pu.gate = 1.0f; sq.on = 0; bpm = 120.0f;
+    for (n = 0; n < N; n++) {
+        dsp_punch = n >= a && n < b ? mask : 0;
+        for (i = 0; i < 256; i++) { float v; r = r * 1664525u + 1013904223u; v = hz > 0 ? 0.4f * (float)sin(p) : 0.3f * ((float)(r >> 8) / 8388608.0f - 1.0f); p += 2 * M_PI * hz / SR; x[n * 256 + i] = A[i] = B[i] = v; }
+        for (c = 0; c < 256; c += CH) punch_run(A + c, B + c);
+        for (i = 0; i < 256; i++) { if (!isfinite(A[i]) || A[i] != B[i]) bad++; y[n * 256 + i] = A[i]; }
+    }
+}
+static double rms(const float *q, int a, int b) { double s = 0; int i; for (i = a * 256; i < b * 256; i++) s += q[i] * q[i]; return sqrt(s / ((b - a) * 256)); }
+static double db(int a, int b) { return 20 * log10(rms(y, a, b) / rms(x, a, b) + 1e-9); }
+static double step(int a, int b) { double m = 0; int i; for (i = a * 256; i < b * 256; i++) { double d = fabs(y[i] - 2.0 * y[i - 1] + y[i - 2]); if (d > m) m = d; } return m; }
+int main(void)
+{
+    int i, n, k, last = 0;
+    float g;
+    dsp_init();
+    through(100, 1u << PU_LOW, 10, 400); ok(fabs(db(360, 400)) < 1.5, "low-pass, a bar on: 100 Hz passes", db(360, 400));
+    through(2000, 1u << PU_LOW, 10, 400); ok(fabs(db(12, 30)) < 1.5, "at first 2 kHz passes", db(12, 30)); ok(db(360, 400) < -60, "and is gone after a bar", db(360, 400));
+    through(8000, 1u << PU_HIGH, 10, 400); ok(fabs(db(360, 400)) < 1.5, "high-pass, a bar on: 8 kHz passes", db(360, 400));
+    through(200, 1u << PU_HIGH, 10, 400); ok(fabs(db(12, 30)) < 1.5, "at first 200 Hz passes", db(12, 30)); ok(db(360, 400) < -60, "and is gone after a bar", db(360, 400));
+    for (k = 0; k < 2; k++) {            /* the gates: 120 to the minute, so an eighth is 250 ms */
+        int edges = 0, was = 1, open = 0; double q = 0;
+        through(1000, 1u << (k ? PU_GATE16 : PU_GATE8), 10, 442);      /* 432 blocks: 5.0155 beats */
+        for (i = 10 * 256; i < 442 * 256; i++) { q += (fabs(y[i]) - q) * 0.01; n = q > (was ? 0.08 : 0.16); if (i > 10 * 256 + 2000) { edges += n && !was; open += n; } was = n; }
+        ok(abs(edges - (k ? 20 : 10)) <= 1, k ? "gate 1/16: four a beat" : "gate 1/8: two a beat", edges);
+        ok(fabs(open / (432.0 * 256) - 0.5) < 0.05, "open half the time", open / (432.0 * 256));
+    }
+    through(1000, 1u << PU_CRUSH, 10, 400);
+    for (i = 100 * 256, k = 0; i < 200 * 256; i++) if (fabsf(y[i] - y[i - 1]) > 1e-4f) { if (last && i - last < 12) k++; last = i; }
+    ok(k == 0, "crush: a new sample every 12 at most", k); ok(fabs(db(100, 200)) < 1.5, "as loud", db(100, 200));
+    through(1000, 1u << PU_RING, 10, 400); ok(fabs(db(100, 200)) < 1.5, "ring: as loud", db(100, 200));
+    {                                    /* 1000 +- 311, and nothing left at 1000 */
+        double re = 0, im = 0, re2 = 0, im2 = 0; for (i = 0; i < 44100; i++) { double v = y[100 * 256 + i], a = 2 * M_PI * i / 44100.0; re += v * cos(1000 * a); im += v * sin(1000 * a); re2 += v * cos(1311 * a); im2 += v * sin(1311 * a); }
+        ok(sqrt(re * re + im * im) < 0.02 * sqrt(re2 * re2 + im2 * im2), "nothing at the note itself", sqrt(re * re + im * im) / 22050);
+    }
+    for (k = 0; k < PU_N; k++) {         /* in and out on a low sine, 0.4 high: a cut would be a corner of 0.1 and more, a gate's edge is 0.004 */
+        through(80, 1u << k, 100, 300);
+        if (k == PU_CRUSH) ok(step(298, 512) < 0.08, "crush out", step(302, 512)); else ok(step(2, 512) < 0.01, "in and out, no click: effect", k + step(2, 512));
+        for (i = 304 * 256, g = 0; i < N * 256; i++) g = fmaxf(g, fabsf(y[i] - x[i]));
+        ok(g == 0.0f && !pu.on, "gone after it, to the bit", g);
+    }
+    srand(3);                            /* all at once with engines, sequencer and drums, at wild tempos */
+    for (n = 0; n < 6000; n++) {
+        if (n % 700 == 0) { static const preset_t *const T[NENG] = {OR_PRESET, MO_PRESET, WO_PRESET, ZI_PRESET, CO_PRESET, AC_PRESET, OL_PRESET, GS_PRESET}; dsp_set(n / 700 % NENG, T[n / 700 % NENG][0].v, 1); dsp_play = n / 700 & 1; }
+        if (n % 50 == 0) { dsp_midi(0x90, 40 + rand() % 40, 1 + rand() % 127); dsp_drum_key(rand() % NDRUM, 1 + rand() % 127); dsp_bpm(20 + rand() % 281); }
+        if (rand() % 6 == 0) dsp_punch = (uint32_t)rand() & ((1u << PU_N) - 1u);
+        dsp_render(A, B, 256);
+        for (i = 0; i < 256; i++) if (!isfinite(A[i]) || fabsf(A[i]) > 0.9f || fabsf(B[i]) > 0.9f) { bad++; if (bad < 5) printf("FAIL block %d: %f\n", n, A[i]); }
+    }
+    printf("failures: %d\n", bad);
+    return bad != 0;
+}

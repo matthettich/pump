@@ -42,6 +42,7 @@ Install files, newest last. Back up the unit first.
 | `firmware/pump-fm1-r31.fwsc` | the same, with a review's fixes | the same |
 | `firmware/pump-fm1-r32.fwsc` | the same, with another's | the same |
 | `firmware/pump-fm1-r33.fwsc` | the same, with one fix more | the same |
+| `firmware/pump-fm1-r34.fwsc` | and punch-in effects: FX held, a white key each | the same |
 
 r2: the limiter sees a peak coming and turns down for it (it cut the tops off when loud notes lined up); COIL fades a ringing spring before another note takes it, and is 3 dB lower and lighter; LATE and a count take the place of CPU on the screen if a block was ever not ready in time.
 
@@ -104,6 +105,8 @@ r30: GLOSS (`gloss.h`), pump GLOSS's hyperpop engine: seven machines (RUBBER, CH
 r31: a soft hit whose key is held to give it a lock keeps those it has, and several settings turned in one hold all stay; a lock from the computer with a value there isn't is left out. The presets page keeps the bass's PITCH in the kit, opens its own kit files, and tells parts of a song apart that differ only in length.
 
 r32: with all 96 of a pattern's drum locks taken, a further one no longer leaves a hit behind; SAVE while a step's key is down saves the step whole; a beat from the computer ends what a held key was doing, and its locks go only with the steps they came with. r33: a step being tapped empty in one beat still loses its locks while another beat comes from the computer.
+
+r34: punch-ins (`punch.h`). FX held, a white key is an effect over the synth and the drums for as long as it is down, whatever FX does meanwhile; several at once: F a low-pass that closes over a bar, G a high-pass that rises as slowly, A crush, B and C a gate in eighths and sixteenths (on the sequencer's beat, or from the key when nothing plays), D ring. FX opens its page when it is let go, not when it is pressed. Each side on a core of its own: one adds up to some 3 % to the longest block, five at once some 6 % (96 % on the heaviest sounds, none late).
 
 **Going back to an older version:** save your own presets to a file with the presets page first. Before r19 the firmware doesn't know ACID, RING or FLANGE, before r22 not OPL, before r24 not SLIDE, WHEN and RAMP (it empties the steps with SLIDE or WHEN, notes and all, and a pattern with RAMP loses its sound and its locks; the presets page doesn't save patterns, so set these to OFF and ALWAYS, and SAVE, before going back), before r26 only one kit for all drums (with several, it starts from DEEP and the drums' knobs at 0; the beats stay), before r30 not GLOSS, before r27 not the bass, before r28 not the drums' locks, edits and new kits (it leaves these alone, plays the new kits as one of the old ones, and they are there again after an update, except the locks of beats changed meanwhile). It leaves out presets, patterns' sounds and locks that use what it doesn't know, and once it saves, they are gone, the mixed kits, the drums' knobs and their mutes too. r15's paste leaves the drums behind. r26 and before paste and empty beats without the bass, r27 without the locks: the bass that was there is back after an update. (SAVE writes the drums, the bass and the locks one after the other: if the power goes in between, look that pattern's bass over.) It also starts from its default sound.
 
@@ -173,7 +176,7 @@ KICK, SNARE, HAT, PERC and BASS, synthesised, beside whatever the synth plays an
 
 ## Source
 
-- `app/dsp.c`: the engines, single precision. `app/play.h`: the LFO and the arpeggiator. `app/seq.h`: the sequencer. `app/locks.h`: parameter locks. `app/fx.h`: the effects. `app/user.h`: presets of one's own; `app/usb.h`: over USB. `app/app.c`: controls and screen.
+- `app/dsp.c`: the engines, single precision. `app/play.h`: the LFO and the arpeggiator. `app/seq.h`: the sequencer. `app/locks.h`: parameter locks. `app/fx.h`: the effects. `app/punch.h`: the punch-ins. `app/user.h`: presets of one's own; `app/usb.h`: over USB. `app/app.c`: controls and screen.
 - `app/presets.h`, `app/orbit_cal.h`, `presets/spec.js`: generated from the plugins' own tables by `tools/gen_presets.cpp`; `app/zip_frames.c` by `tools/gen_zip.cpp 4`. Run them again when a plugin's presets change.
 - `site/`: the browser version (without the page's optional built-in reading voice, whose files fm1-base doesn't include). Its page and worklet are fm1-base's (MPL-2.0); the fonts are OFL. `app.wasm` is built by `tools/build.py pumpapp --web`.
 
@@ -188,6 +191,7 @@ KICK, SNARE, HAT, PERC and BASS, synthesised, beside whatever the synth plays an
 - `presets/`: the page that moves presets, beats and drum sounds to and from Thunder Plus. `drums.js` is what turns one's drums into the other's, `kits.js` comes from `tools/gen_kits.c`: run it again when a kit changes.
 - `tools/check/cores.h`: the second core for the checks, as a thread with `-DTHREADS` (for the race detector).
 - `tools/check/bass.c`: the bass in tune on every note, without a click from one to the next.
+- `tools/check/punch.c`: what each punch-in does to the sound, that it comes and goes without a click, and wild ones for sanitizers.
 - `tools/check/share.c`: GLOSS works in the memory of ZIP and COIL: they play after it exactly what they play without it.
 - `tools/check/shed.c`: a note taken away for want of time, in every engine, without a click.
 - `tools/check/ocmp.cpp`, `gcmp.cpp`: each OPL preset through pump PHASE and through this one; each GLOSS preset through the plugin and through this one.

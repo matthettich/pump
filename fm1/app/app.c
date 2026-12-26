@@ -136,6 +136,8 @@ static struct {
     uint8_t lock, was, wassub;           /* SEQ held: the knobs set the step's locks; and the page to go back to */
     uint8_t dlock;                       /* SEQ held on the drums' page: the knobs set the chosen drum's locks */
     uint32_t seq_t;                      /* SEQ went down then, 0 not or done with */
+    uint32_t fx_t;                       /* FX too */
+    uint8_t punch;                       /* FX held: the white keys are punch-ins */
     int live;                            /* a setting being recorded as it is turned: its lock number + 1, where it is, and since when */
     float live_v;
     uint32_t live_t;
@@ -750,6 +752,8 @@ static int white(int k)                  /* a key's number among the white ones,
     int w = W[k % 12];
     return w >= 0 ? w + 7 * (k / 12) : w - 5 * (k / 12);
 }
+static uint32_t pkeys;                   /* the keys that hold a punch-in: each lasts as long as its key, whatever FX does meanwhile */
+static const char *const PUNCH[PU_N] = {"LOW-PASS", "HIGH-PASS", "CRUSH", "GATE 1/8", "GATE 1/16", "RING"};
 static int blink(void) { return plat_ms() % 320u < 200u; }
 static uint32_t lock_pages(uint32_t on)  /* SEQ held: EDIT, FX and LFO flash where the step picked has locks of theirs */
 {
@@ -771,6 +775,13 @@ static uint32_t lock_lights(void)        /* and the keys' lights then: the steps
         int w = white(k), n = bar + w;
         if (w >= 0 ? n < p->steps && (locked_step(n) ? blink() : p->s[n].n[0] && p->s[n].len) != (dsp_play && dsp_view.step == n) : -1 - w == bar / 16) m |= 1u << k;
     }
+    return m;
+}
+static uint32_t punch_lights(void)       /* FX held: the keys that do something, and flashing those that are */
+{
+    int k;
+    uint32_t m = 0;
+    for (k = 0; k < NKEYS; k++) if ((uint32_t)white(k) < PU_N && (!(pkeys >> k & 1u) || blink())) m |= 1u << k;
     return m;
 }
 static uint32_t dice(uint32_t n)         /* 0 .. n - 1 */
@@ -1386,10 +1397,20 @@ static void input(void)
             ui.bar = 1;
         } else show(pg.view == V_SEQ || pg.view == V_DRUM ? V_DRUM : V_SEQ);          /* the notes, the drums, and back to the sound */
     }
+    if (hit >> B_FX & 1u && ui.lock) show(V_FX);     /* (the step's own effects) */
+    else if (hit >> B_FX & 1u && !ui.dlock) ui.fx_t = plat_ms() | 1u;
+    if (ui.fx_t && hit >> B_SEQ & 1u) { if (!ui.punch) show(V_FX); ui.fx_t = ui.punch = 0; ui.bar = 1; }     /* (SEQ after it: locks) */
+    else if (ui.fx_t && btn >> B_FX & 1u) {          /* FX held: the white keys are punch-ins */
+        if (!ui.punch && (held_for(ui.fx_t, 350) || (keys & ~ui.keys))) { ui.punch = 1; ui.bar = 1; app_say("PUNCH IN", "HOLD A KEY"); }
+    } else if (ui.fx_t) { if (!ui.punch) show(V_FX); ui.fx_t = ui.punch = 0; ui.bar = 1; }                    /* a tap: its page, or back */
     if (bkey >= 0 && (!(keys >> bkey & 1u) || pg.view != V_DRUM)) key_done();
     for (k = 0; k < NKEYS; k++) {
         uint32_t bit = 1u << k;
-        if (ui.lock && (keys & bit) && !(ui.keys & bit)) {
+        if (pkeys & ~keys & bit) { pkeys &= ~bit; ui.bar = 1; }
+        else if (ui.punch && (keys & bit) && !(ui.keys & bit)) {
+            int w = white((int)k);
+            if ((uint32_t)w < PU_N) { pkeys |= bit; app_say("PUNCH IN", PUNCH[w]); ui.bar = 1; }
+        } else if (ui.lock && (keys & bit) && !(ui.keys & bit)) {
             int w = white((int)k), at = clamp(dsp_cur, 0, cur_pat()->steps - 1);
             at = w >= 0 ? (at & ~15) + w : (-1 - w) * 16 + (at & 15);
             if (at < cur_pat()->steps) {
@@ -1418,6 +1439,11 @@ static void input(void)
             keys_on[ui.down[k] >> 5 & 3] &= ~(1u << (ui.down[k] & 31));
             ui.down[k] = -1;
         }
+    }
+    {
+        uint32_t m = 0;
+        for (k = 0; k < NKEYS; k++) if (pkeys >> k & 1u) m |= 1u << white((int)k);
+        dsp_punch = m;
     }
     if ((ui.lock || ui.dlock) && (hit >> B_OCTDN & 1u || hit >> B_OCTUP & 1u)) { if (hit >> B_OCTDN & 1u) copy_pattern(); else paste_pattern(); }     /* SEQ held */
     else if (bass_keys() && (hit >> B_OCTDN & 1u || hit >> B_OCTUP & 1u)) {
@@ -1451,7 +1477,6 @@ static void input(void)
     if (hit >> B_EDIT & 1u && pg.view == V_DRUM) { pg.sub = pg.sub < 4 ? 4 : 0; ui.bar = 1; ui.say = 5; }        /* all there is to the drum's sound, and back */
     else if (hit >> B_EDIT & 1u) show(V_EDIT);
     if (hit >> B_LFO & 1u) show(V_LFO);
-    if (hit >> B_FX & 1u) show(V_FX);
     if (hit >> B_GLO & 1u) show(V_GLO);
     if (!(ui.lock || ui.dlock) || !(btn >> B_PLAY & 1u)) dsp_fill = 0;
     if (hit >> B_PLAY & 1u && (ui.lock || ui.dlock) && dsp_play) { dsp_fill = 1; app_say("FILL", ""); }            /* SEQ held: a fill, as long as PLAY is */
@@ -1553,7 +1578,7 @@ static void input(void)
               | (pg.view == V_SEQ || (pg.view == V_DRUM && blink()) ? 1u << B_SEQ : 0u) | (dsp_play && (dsp_view.step & 3) <= 1 ? 1u << B_PLAY : 0u) | (dsp_rec ? 1u << B_REC : 0u) | (pg.view == V_SOUND && set.page == 3 ? 1u << B_ENV : 0u)
               | (pg.view == V_EDIT || (pg.view == V_DRUM && pg.sub >= 4) ? 1u << B_EDIT : 0u) | (set.arp[AR_ON] >= 0.5f || pg.view == V_ARP ? 1u << B_ARP : 0u)
               | (pg.view == V_LFO || (set.lfo[LF_TO] >= 0.5f && set.lfo[LF_DEPTH] != 0.0f && dsp_view.lfo > 0.0f) ? 1u << B_LFO : 0u);
-    plat_leds(ui.lock ? lock_pages(k) : k, ui.lock ? lock_lights() : pg.view == V_DRUM ? drum_lights(keys) : keys);     /* (LFO blinks with it) */
+    plat_leds(ui.lock ? lock_pages(k) : k, ui.punch || pkeys ? punch_lights() : ui.lock ? lock_lights() : pg.view == V_DRUM ? drum_lights(keys) : keys);     /* (LFO blinks with it) */
 }
 void app_input_only(void) { input(); }
 
@@ -2021,12 +2046,26 @@ static void view_speed(void)
         if (plat_cpu2_on()) { cat(t, "2 CORES"); } else { cat(t, "1 CORE "); num(t, plat_cpu2_gave_up()); }     /* (why it is off: plat.h) */
         cv_text(4, 2 + SPN * 15, &FONT_XS, t, C_WHITE); }
 }
+static void view_punch(void)             /* the punch-ins, by the names of their keys */
+{
+    int i;
+    char t[2] = " ";
+    for (i = 0; i < PU_N; i++) {
+        int32_t x = 8 + i / 7 * 118, y = 6 + i % 7 * 19;
+        int on = dsp_punch >> i & 1u;
+        t[0] = "FGABCDE"[i % 7];
+        cv_text(x, y, &FONT_XS, t, C_GRAY);
+        cv_text(x + 16, y, &FONT_XS, PUNCH[i], on ? C_WHITE : shade(H_SEQ + i % 4, 1.0f, 0.1f));
+        if (on) cv_rect(x + 16, y + 16, text_w(&FONT_XS, PUNCH[i]), 2, C_WHITE);
+    }
+}
 static void draw_view(uint32_t now)
 {
     float dt = fm_minf(0.2f, (float)(now - ui.view_t) * 0.001f);
     ui.view_t = now;
     cv_begin(VW, VH, C_BLACK);
     if (sp.at) view_speed();
+    else if (ui.punch || pkeys) view_punch();
     else if (pg.view == V_SEQ && pg.sub == 5 && !ui.lock) view_song();
     else if (pg.view == V_DRUM) view_drums();
     else if (pg.view == V_SEQ || ui.lock) view_seq(now);
@@ -2267,6 +2306,7 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "pat")) *got = dsp_patn;
     else if (!strcmp(what, "pdirty")) *got = ui.pdirty;
     else if (!strcmp(what, "note")) *got = cur_step()->n[0];
+    else if (!strcmp(what, "punch")) *got = (int)dsp_punch;
     else if (!strcmp(what, "fill")) *got = dsp_fill;
     else if (!strcmp(what, "slide")) *got = cur_step()->slide;
     else if (!strcmp(what, "when")) *got = step_when(cur_step()->play);

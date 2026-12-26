@@ -3,7 +3,7 @@
 export FM1_BASE=${FM1_BASE:-/home/claude/ref/fm1-base}; H=$(cd "$(dirname "$0")/../.." && pwd); D=$H/tools/dev; bad=0; O=/tmp/checks; mkdir -p $O /tmp/out
 no() { echo "FAILED: $1"; bad=1; }
 cd "$H/tools/check"
-for t in seq play fuzz shed; do
+for t in seq play fuzz shed punch; do
   rm -f $O/$t; gcc -O1 -g -w -fsanitize=address,undefined -DPLAT_HOST -I"$FM1_BASE/include" $t.c ../../app/zip_frames.c -o $O/$t -lm || { no "$t doesn't build"; continue; }
   timeout 300 $O/$t > $O/$t.txt 2>&1 || no "$t ($?)"
   grep -v fastmath $O/$t.txt | grep -E "clock out|FAIL|not finite|runtime|Address|error"; if grep -v fastmath $O/$t.txt | grep -qE "FAIL|runtime error|AddressSanitizer"; then no $t; fi
