@@ -1703,6 +1703,12 @@ static void dot(int32_t cx, int32_t cy, int32_t r, uint16_t c)
     for (y = -r; y <= r; y++) for (x = -r; x <= r; x++) if (x * x + y * y <= r * r + r / 2) cv_pset(cx + x, cy + y, c);
 }
 
+/* the pictures: drawing has time, the flash has little room */
+#ifdef __clang__
+#define SMALL __attribute__((noinline, minsize))
+#else
+#define SMALL __attribute__((noinline))
+#endif
 #define VW 240
 #define VH 144
 #define VY 28
@@ -1715,7 +1721,7 @@ static void project(const float *p, int32_t *x, int32_t *y)
     *x = VW / 2 + (int32_t)(33.0f * (a * cam.cx - b * cam.cs));
     *y = 74 - (int32_t)(33.0f * (c * cam.ct - (a * cam.cs + b * cam.cx) * cam.st));
 }
-static void view_orbit(float dt)
+static SMALL void view_orbit(float dt)
 {
     uint32_t end = dsp_view.trail_w, i, n = end < SHOW ? end : SHOW, ax;
     int32_t x0, y0, x1, y1;
@@ -1746,42 +1752,80 @@ static void view_orbit(float dt)
     }
     if (dsp_view.voices) dot(x0, y0, 3, C_WHITE);
 }
-static void view_modal(float dt)
+/* MODAL: the object itself, turning slowly: a net of lines, bent by its first modes as they ring (slower than they sound), and every
+ * mode under it. Along u and across v each shape is a product, so a frame is 6 modes times two short tables */
+#define NU 16
+#define NV 8
+static SMALL void view_modal(float dt)
 {
-    /* the object: its first modes as a string of light, moving slower than they sound; below, every mode as it rings */
-    static float ph[8];
-    int m, i, k;
-    int32_t py = 0;
-    float amp[8];
-    for (m = 0; m < 8; m++) {
-        ph[m] += dt * (2.2f + 2.6f * (float)m);
-        if (ph[m] > FM_TWO_PI) ph[m] -= FM_TWO_PI;
-        amp[m] = fm_minf(1.0f, fm_sqrtf(dsp_view.mlev[m]) * 1.1f) * fm_sinf(ph[m]) * (m ? 0.55f : 1.0f);
-    }
-    for (k = 2; k >= 0; k--) {
-        for (i = 0; i <= 54; i++) {
-            float y = 0.0f, u = (float)i / 54.0f;
-            int32_t yy;
-            for (m = 0; m < 8; m++)
-                if (amp[m] > 0.004f || amp[m] < -0.004f) y += amp[m] * fm_sin_turns(0.5f * u * (float)(m + 1));
-            yy = 46 - (int32_t)(fm_clampf(y, -1.3f, 1.3f) * 30.0f * (1.0f - 0.38f * (float)k));
-            if (i) add_line(12 + (i - 1) * 4, py, 12 + i * 4, yy, shade(1, k ? 0.30f / (float)k : 0.95f, 0.0f), k == 0);
-            py = yy;
+    enum { M_BAR, M_MARIMBA, M_STRING, M_MEMBRANE, M_PLATE, M_BELL, M_TUBE, M_GLASS };
+    static const int8_t Y[3][NV] = {{88, 84, 66, 38, 6, -28, -60, -84}, {95, 68, 41, 14, -14, -41, -68, -95}, {92, 66, 38, 10, -8, -46, -80, -88}},      /* what is turned on a lathe: height, */
+        R[3][NV] = {{8, 34, 46, 50, 54, 62, 78, 104}, {44, 44, 44, 44, 44, 44, 44, 44}, {56, 66, 64, 38, 7, 6, 9, 54}}, W[3][NV] = {{0, 4, 12, 24, 40, 60, 80, 100}, {0}, {100, 72, 40, 10, 0, 0, 0, 0}};     /* radius, and how far it gives */
+    static const uint8_t SQ[6][2] = {{1, 1}, {2, 1}, {1, 2}, {2, 2}, {3, 1}, {1, 3}}, RD[6][2] = {{0, 1}, {1, 2}, {2, 2}, {0, 3}, {3, 2}, {1, 4}};        /* a plate's modes; a skin's: round it, and quarter waves out from the middle */
+    static float ph[6], yaw, hit;
+    static uint32_t keys;
+    static int16_t px[NV][NU + 1], py[NV][NU + 1];
+    static uint8_t lit[NV][NU + 1];
+    float U[6][NU + 1], V[6][NV], amp[6], ca, sa, cp, sp;
+    int m, i, j, o = dsp_view.object & 7, lathe = o >= M_BELL ? o - M_BELL : -1, round = o == M_MEMBRANE || lathe >= 0, nv = o == M_BAR || o == M_MARIMBA ? 3 : o == M_STRING ? 5 : NV;
+    if (keys != dsp_view.mnotes) { keys = dsp_view.mnotes; hit = 1.0f; } else hit = fm_maxf(0.0f, hit - 3.5f * dt);
+    yaw += dt * (0.035f + 0.10f * hit); yaw -= fm_floorf(yaw);
+    for (m = 0; m < 6; m++) {
+        ph[m] += dt * (1.1f + 0.6f * (float)m); ph[m] -= fm_floorf(ph[m]);
+        amp[m] = fm_minf(1.0f, fm_sqrtf(dsp_view.mlev[m]) * 1.7f) * fm_sin_turns(ph[m]) * (m ? 0.6f : 1.0f);
+        for (i = 0; i <= NU; i++) {
+            float u = (float)i * (1.0f / NU);
+            U[m][i] = o == M_STRING ? fm_sin_turns(0.5f * u * (float)(m + 1) + 1.0f - fm_floorf(0.5f * u * (float)(m + 1) + 1.0f)) : o == M_PLATE ? fm_sin_turns(0.5f * u * (float)SQ[m][0] - fm_floorf(0.5f * u * (float)SQ[m][0]))
+                    : o == M_TUBE ? 1.0f : 0.0f;
+            if (o < M_STRING || o == M_MEMBRANE || o == M_BELL || o == M_GLASS) {        /* cosines: a free bar's, and round about */
+                float t = 0.25f + (o < M_STRING ? 0.5f * u * (float)(m + 2) : u * (float)(o == M_MEMBRANE ? RD[m][0] : m + 2));
+                U[m][i] = fm_sin_turns(t - fm_floorf(t));
+            }
+        }
+        for (j = 0; j < nv; j++) {
+            float v = (float)j / (float)(nv - 1), t = o == M_PLATE ? 0.5f * v * (float)SQ[m][1] : o == M_MEMBRANE ? 0.25f * v * (float)RD[m][1] + (RD[m][0] ? 0.0f : 0.25f) : o == M_TUBE ? 0.25f + 0.5f * v * (float)(m + 1) : 0.25f;
+            V[m][j] = fm_sin_turns(t - fm_floorf(t)) * (o == M_STRING ? 1.0f - 0.45f * (float)(j > 2 ? j - 2 : 2 - j) : lathe >= 0 && o != M_TUBE ? 0.01f * (float)W[lathe][j] : 1.0f);
         }
     }
-    cv_rect(12, 136, 216, 1, C_LINE);
+    {                                    /* long things only sway, so that they stay long */
+        float t = round || o == M_PLATE ? yaw : 0.055f * fm_sin_turns(yaw) + 1.0f, p = lathe >= 0 ? 0.055f : 0.095f;
+        t -= fm_floorf(t); sa = fm_sin_turns(t); t += 0.25f; ca = fm_sin_turns(t - fm_floorf(t)); sp = fm_sin_turns(p); cp = fm_sin_turns(p + 0.25f);
+    }
+    for (j = 0; j < nv; j++) for (i = 0; i <= NU; i++) {
+        float u = (float)i * (1.0f / NU), v = (float)j / (float)(nv - 1), d = 0.0f, x, y, z, q, f;
+        for (m = 0; m < 6; m++) d += amp[m] * U[m][i] * V[m][j];
+        d = fm_clampf(d, -1.4f, 1.4f);
+        if (round) {
+            float r = lathe >= 0 ? 0.01f * (float)R[lathe][j] + 0.30f * d * (o == M_TUBE ? 0.6f : 1.0f) : 1.18f * v, t = u + 0.25f;
+            x = r * fm_sin_turns(t - fm_floorf(t)); z = r * fm_sin_turns(u - fm_floorf(u)); y = lathe >= 0 ? 0.01f * (float)Y[lathe][j] : 0.5f * d;
+        } else {
+            x = (u - 0.5f) * (o == M_PLATE ? 1.9f : 3.4f); z = (v - 0.5f) * (o == M_PLATE ? 1.9f : o == M_STRING ? 1.5f : o == M_MARIMBA ? 0.55f + 1.2f * (u - 0.5f) * (u - 0.5f) : 0.6f); y = (o == M_STRING ? 0.6f : 0.4f) * d;
+        }
+        q = x * sa + z * ca; x = x * ca - z * sa;
+        f = 52.0f * 4.0f / (4.0f + q);   /* (nearer is larger) */
+        px[j][i] = (int16_t)(120.5f + f * x); py[j][i] = (int16_t)((lathe >= 0 ? 57.5f : 60.5f) - f * (y * cp + q * sp));
+        lit[j][i] = (uint8_t)(fm_clampf(0.44f - 0.13f * q + 0.8f * fm_fabsf(d), 0.12f, 1.0f) * 255.0f);
+    }
+    for (j = 0; j < nv; j++) for (i = 0; i <= NU; i++) {
+        float a = (float)lit[j][i] * (1.0f / 255.0f), w = fm_maxf(0.0f, a - 0.55f) + 0.5f * hit * a;
+        uint16_t c = shade(1, a, w);
+        if (i < NU) add_line(px[j][i], py[j][i], px[j][i + 1], py[j][i + 1], c, o == M_STRING || j == nv - 1 || !j);
+        if (j + 1 < nv && o != M_STRING && (!(i & 1) || o < M_STRING)) add_line(px[j][i], py[j][i], px[j + 1][i], py[j + 1][i], shade(1, 0.7f * a, w), 0);
+    }
+    if (o == M_STRING) for (i = 0; i <= NU; i += NU) add_line(px[0][i], py[0][i], px[nv - 1][i], py[nv - 1][i], shade(1, 0.6f, 0.0f), 1);        /* (its bridges) */
+    cv_rect(12, 140, 216, 1, C_LINE);
     for (m = 0; m < 48; m++) {
         float lv = dsp_view.mlev[m], r = dsp_view.mrat[m], h;
         int32_t x, hh;
         if (r <= 0.0f) continue;
         x = 22 + (int32_t)(fm_clampf(fm_log2f(r), -1.0f, 7.0f) * 26.0f);
         h = lv > 1e-5f ? 1.0f + fm_log2f(lv) * (1.0f / 14.0f) : 0.0f;      /* 84 dB tall */
-        hh = (int32_t)(fm_clampf(h, 0.0f, 1.0f) * 48.0f);
-        cv_rect(x, 136 - hh, 2, hh, shade(1, 0.35f + 0.65f * h, 0.0f));
-        if (hh > 1) cv_rect(x, 135 - hh, 2, 2, C_WHITE);
+        hh = (int32_t)(fm_clampf(h, 0.0f, 1.0f) * 22.0f);
+        cv_rect(x, 140 - hh, 2, hh, shade(1, 0.35f + 0.65f * h, 0.0f));
+        if (hh > 1) cv_rect(x, 139 - hh, 2, 2, C_WHITE);
     }
 }
-static void view_wob(float dt)
+static SMALL void view_wob(float dt)
 {
     /* the partials, mirrored about the middle, and the wobble riding across them at the cutoff */
     int k, n = (int)fm_minf(set.v[WO_PARTIALS], (float)WOB_PARTIALS), w = n <= 24 ? 8 : n <= 48 ? 4 : 3, x0 = (VW - n * w) / 2;
@@ -1800,7 +1844,7 @@ static void view_wob(float dt)
         dot(x, 124 - (int32_t)(dsp_view.wob * 104.0f), 4, C_WHITE);
     }
 }
-static void view_zip(float dt)
+static SMALL void view_zip(float dt)
 {
     /* the newest loop, twice over: the seam in the middle is the zipper. A new one leaves the last behind it, fading */
     static float old[ZIP_WAVE], cur[ZIP_WAVE], ghost, flash, run;
@@ -1840,34 +1884,69 @@ static void view_zip(float dt)
     if (flash > 0.0f) cv_rect(x0, 130, 2 * ZIP_WAVE, 3, shade(3, flash, 0.2f));
     else cv_rect(x0, 131, 2 * ZIP_WAVE, 1, C_LINE);
 }
-static void view_acid(float dt)          /* two cycles as they come out, the filter's place under them, and the accents' charge at the side */
+/* ACID: a vat of it. The surface is the wave, two cycles as they come out, and stands as high as the filter is open, so each note
+ * surges; RESO makes it bubble, a key splashes, and the accents' charge heats it up */
+#define NBUB 14
+#define NDROP 12
+static SMALL void view_acid(float dt)
 {
-    static float cur[ZIP_WAVE], cut, cap;
-    static uint32_t seen;
-    int i, on = dsp_view.voices != 0;
-    int32_t py = 0, x;
-    float to = fm_clampf(fm_log2f(fm_maxf(20.0f, dsp_view.cut) * 0.05f) * 0.1f, 0.0f, 1.0f), top = 0.05f;
-    if (dsp_view.zgrab != seen) { seen = dsp_view.zgrab; for (i = 0; i < ZIP_WAVE; i++) cur[i] = dsp_view.zw[i]; }
-    else if (!on) for (i = 0; i < ZIP_WAVE; i++) cur[i] *= fm_maxf(0.0f, 1.0f - 6.0f * dt);
-    cut += (to - cut) * fm_minf(1.0f, 18.0f * dt);
-    cap += ((on ? dsp_view.wob : 0.0f) - cap) * fm_minf(1.0f, 12.0f * dt);
-    for (i = 0; i < ZIP_WAVE; i++) top = fm_maxf(top, fm_fabsf(cur[i]));
-    top = 40.0f / fm_maxf(0.35f, top);
-    cv_rect(4, 58, 212, 1, C_LINE);
-    for (i = 0; i < ZIP_WAVE; i++) {
-        int32_t y = 58 - (int32_t)(cur[i] * top);
-        x = 4 + i * 211 / (ZIP_WAVE - 1);
-        if (i) add_line(4 + (i - 1) * 211 / (ZIP_WAVE - 1), py, x, y, shade(ENG_ACID, on ? 1.0f : 0.5f, 0.0f), 1);
-        py = y;
+    static float cur[78], cut, cap, tip, tipv;
+    static struct { float x, y, r; } bub[NBUB];          /* r 0: none */
+    static struct { float x, y, vx, vy; } drop_[NDROP];  /* vy 1000: none */
+    static uint32_t keys;
+    static int was = 1;
+    int i, k, on = dsp_view.voices != 0;
+    float to = fm_clampf(fm_log2f(fm_maxf(40.0f, dsp_view.cut) * 0.025f) * 0.125f, 0.0f, 1.0f), top = 0.35f, res = dsp_view.ares, base;
+    int16_t s[78];
+    dt = fm_minf(dt, 0.06f);
+    if (was) { was = 0; for (i = 0; i < NDROP; i++) drop_[i].vy = 1000.0f; }
+    for (i = 0; i < ZIP_WAVE; i++) top = fm_maxf(top, fm_fabsf(dsp_view.zw[i]));
+    for (i = 0; i < 78; i++) cur[i] += ((on ? dsp_view.zw[i * (ZIP_WAVE - 1) / 77] * 17.0f / top : 0.0f) - cur[i]) * fm_minf(1.0f, (on ? 25.0f : 5.0f) * dt);
+    cut += (to - cut) * fm_minf(1.0f, 16.0f * dt);
+    cap += ((on ? fm_minf(1.0f, dsp_view.wob) : 0.0f) - cap) * fm_minf(1.0f, 12.0f * dt);
+    base = 112.0f - 64.0f * cut;
+    if (keys != dsp_view.anotes) {       /* a key: it rocks, and throws some up */
+        int n = 3 + (int)(6.0f * cap);
+        keys = dsp_view.anotes;
+        tipv += (keys & 1u ? 1.0f : -1.0f) * (50.0f + 50.0f * cap);
+        for (i = 0; i < NDROP && n; i++) if (drop_[i].vy > 900.0f) {
+            drop_[i].x = 60.0f + (float)dice(120u); drop_[i].y = base - 8.0f; drop_[i].vx = (float)dice(90u) - 45.0f; drop_[i].vy = -70.0f - (float)dice(60u) - 40.0f * cap; n--;
+        }
     }
-    for (i = 0; i < 32; i++) {           /* a ladder of the octaves, lit up to where the filter stands */
-        float d = cut * 32.0f - (float)i;
-        cv_rect(4 + i * 7, 116, 5, 12, d >= 1.0f ? shade(ENG_ACID, 0.35f + 0.02f * (float)i, 0.0f) : d > 0.0f ? shade(ENG_ACID, 1.0f, 0.7f) : C_LINE);
+    tipv += (-90.0f * tip - 3.0f * tipv) * dt; tip = fm_clampf(tip + tipv * dt, -14.0f, 14.0f);
+    for (i = 0; i < 78; i++) {           /* the liquid, a strip at a time: bright at the top, darker as it goes down */
+        float y = fm_clampf(base - cur[i] + tip * ((float)i - 38.5f) * (1.0f / 38.5f), 14.0f, 132.0f);
+        int32_t x = 3 + i * 3, h;
+        s[i] = (int16_t)y; h = 138 - s[i];
+        for (k = 0; k < 4; k++) cv_rect(x, s[i] + h * k / 4, 3, h * (k + 1) / 4 - h * k / 4, shade(ENG_ACID, (on ? 0.50f : 0.34f) - 0.095f * (float)k + 0.18f * cap, 0.0f));
     }
-    cv_rect(226, 12, 8, 92, C_LINE);
-    i = (int)(fm_clampf(cap, 0.0f, 1.0f) * 92.0f);
-    cv_rect(226, 104 - i, 8, i, shade(H_LOOP, 1.0f, 0.0f));
-    if (!on && !seen) cv_text((VW - text_w(&FONT_XS, "PLAY A NOTE")) / 2, 84, &FONT_XS, "PLAY A NOTE", C_GRAY);
+    for (i = 0; i < NBUB; i++) {
+        int32_t at = clamp((int)((bub[i].x - 3.0f) * (1.0f / 3.0f)), 0, 77);
+        if (bub[i].r <= 0.0f) {
+            if (on && (float)dice(1000u) < 1000.0f * dt * (0.3f + 1.6f * res)) { bub[i].x = 10.0f + (float)dice(220u); bub[i].y = 136.0f; bub[i].r = 1.0f + (float)dice(20u) * 0.1f + 2.0f * res; }
+            continue;
+        }
+        bub[i].y -= dt * (22.0f + 9.0f * bub[i].r); bub[i].x += dt * 14.0f * fm_sin_turns(bub[i].y * 0.03f - fm_floorf(bub[i].y * 0.03f)); bub[i].r += 0.5f * dt;
+        if (bub[i].y - bub[i].r < (float)s[at]) {        /* it bursts */
+            cv_rect((int32_t)bub[i].x - 4, s[at] - 4, 2, 2, shade(ENG_ACID, 1.0f, 0.6f)); cv_rect((int32_t)bub[i].x + 3, s[at] - 4, 2, 2, shade(ENG_ACID, 1.0f, 0.6f)); cv_rect((int32_t)bub[i].x, s[at] - 7, 2, 2, shade(ENG_ACID, 1.0f, 0.6f));
+            bub[i].r = 0.0f; continue;
+        }
+        dot((int32_t)bub[i].x, (int32_t)bub[i].y, (int32_t)(bub[i].r + 0.5f), shade(ENG_ACID, 0.9f, 0.15f));
+        if (bub[i].r >= 1.5f) dot((int32_t)bub[i].x, (int32_t)bub[i].y, (int32_t)(bub[i].r - 0.5f), shade(ENG_ACID, 0.36f, 0.0f));
+        if (bub[i].r >= 2.5f) cv_rect((int32_t)bub[i].x - 1, (int32_t)bub[i].y - 2, 1, 1, C_WHITE);
+    }
+    for (i = 0; i < 78; i++) {           /* and the wave on it */
+        int32_t p = i ? s[i - 1] : s[0], lo = p < s[i] ? p : s[i], hi = p > s[i] ? p : s[i];
+        cv_rect(3 + i * 3, lo - 1, 3, hi - lo + 3, shade(ENG_ACID, on ? 1.0f : 0.6f, on ? 0.15f + 0.7f * cap : 0.0f));
+    }
+    for (i = 0; i < NDROP; i++) if (drop_[i].vy < 900.0f) {
+        drop_[i].vy += 260.0f * dt; drop_[i].x += drop_[i].vx * dt; drop_[i].y += drop_[i].vy * dt;
+        if (drop_[i].x < 5.0f || drop_[i].x > 234.0f || (drop_[i].vy > 0.0f && drop_[i].y > (float)s[clamp((int)((drop_[i].x - 3.0f) * (1.0f / 3.0f)), 0, 77)])) { drop_[i].vy = 1000.0f; continue; }
+        dot((int32_t)drop_[i].x, (int32_t)drop_[i].y, 1 + (i & 1), shade(ENG_ACID, 1.0f, 0.2f + 0.5f * cap));
+    }
+    cv_rect(0, 10, 2, 130, C_GRAY); cv_rect(238, 10, 2, 130, C_GRAY); cv_rect(0, 138, 240, 2, C_GRAY);      /* the vat, with its marks */
+    for (i = 0; i < 5; i++) cv_rect(2, 24 + i * 22, i & 1 ? 4 : 7, 1, C_GRAY);
+    if (!on && !keys) cv_text((VW - text_w(&FONT_XS, "PLAY A NOTE")) / 2, 30, &FONT_XS, "PLAY A NOTE", C_GRAY);
 }
 /* OPL: the algorithm, at work. Each operator is a box with its wave in it, as tall as the operator is loud and running as fast as
  * its RATIO; what it sends on runs along the wires, a burst with every key. 1 goes into 2 (and round into itself by FB), or beside it */
@@ -1911,7 +1990,7 @@ static void opl_box(int32_t x, int32_t y, int k, float lev, float ph, int hue)
         py = v;
     }
 }
-static void view_opl(float dt)
+static SMALL void view_opl(float dt)
 {
     static float cur[ZIP_WAVE], lev[2], ph[2], way = -1.0f;
     static uint32_t seen, keys;
@@ -1963,7 +2042,7 @@ static void view_opl(float dt)
     for (i = 0; i < OPL_VOICES; i++) cv_rect(181 + i * 7, 4, 5, 5, i < dsp_view.voices ? shade(ENG_OPL, 1.0f, 0.3f + 0.6f * wires.hit) : C_LINE);       /* the notes sounding */
     if (!on && !seen) cv_text(236 - text_w(&FONT_XS, "PLAY A NOTE"), 128, &FONT_XS, "PLAY A NOTE", C_GRAY);
 }
-static void view_gloss(float dt)         /* a ribbon of the wave: pink over blue over white, thrown up by the pitch envelope and let fall */
+static SMALL void view_gloss(float dt)         /* a ribbon of the wave: pink over blue over white, thrown up by the pitch envelope and let fall */
 {
     static float cur[ZIP_WAVE], hop, spin;
     static uint32_t seen;
@@ -1987,7 +2066,7 @@ static void view_gloss(float dt)         /* a ribbon of the wave: pink over blue
     cv_text(4, 1, &FONT_XS, M[clamp((int)set.v[GS_MACHINE], 0, 6)], C_GRAY);
     if (!on && !seen) cv_text(236 - text_w(&FONT_XS, "PLAY A NOTE"), 1, &FONT_XS, "PLAY A NOTE", C_GRAY);
 }
-static void view_coil(float dt)
+static SMALL void view_coil(float dt)
 {
     /* the tank: a spring a voice, each its colour. A kick runs up and down it (its fast ripples ahead of the slow ones, as in the
      * loop) and dies with the sound; HARMONIC draws the wire out straight: a string */

@@ -1,0 +1,75 @@
+# MODAL's eight objects and ACID's vat are drawn, at rest and struck
+wait 900
+turn ALGO 1
+wait 100
+tap EDIT
+wait 60
+turn K1 -9
+wait 60
+wait 60
+key 5 down 127
+wait 200
+key 5 up
+wait 100
+expect k1 0
+turn K1 1
+wait 60
+key 5 down 127
+wait 200
+key 5 up
+wait 100
+expect k1 1
+turn K1 1
+wait 60
+key 5 down 127
+wait 200
+key 5 up
+wait 100
+expect k1 2
+turn K1 1
+wait 60
+key 5 down 127
+wait 200
+key 5 up
+wait 100
+expect k1 3
+turn K1 1
+wait 60
+key 5 down 127
+wait 200
+key 5 up
+wait 100
+expect k1 4
+turn K1 1
+wait 60
+key 5 down 127
+wait 200
+key 5 up
+wait 100
+expect k1 5
+turn K1 1
+wait 60
+key 5 down 127
+wait 200
+key 5 up
+wait 100
+expect k1 6
+turn K1 1
+wait 60
+key 5 down 127
+wait 200
+key 5 up
+wait 100
+expect k1 7
+tap HOME
+turn ALGO 4
+wait 200
+expect eng 5
+key 2 down 127
+wait 120
+key 9 down 127
+wait 200
+key 2 up
+key 9 up
+wait 400
+expect voices 0

@@ -59,7 +59,7 @@ static void acid_apply(int fresh)
     ac.mdec = ac_coef(P[AC_DECAY] * 0.001f); ac.mdeca = ac_coef(fm_minf(P[AC_DECAY] * 0.001f, 0.2f));
     ac.up = 1.0f - fm_expf(-1.0f / ((0.006f + 0.03f * (1.0f - a)) * n)); ac.down = 1.0f - fm_expf(-1.0f / (0.32f * n));
     ac.lpitch = P[AC_LFO_PITCH] * P[AC_LFO_PITCH] * 0.0012f;
-    ac.drv = 1.0f + 24.0f * d * d;
+    ac.drv = 1.0f + 24.0f * d * d; dsp_view.ares = r;
     ac.dc0 = 0.148885034f; ac.dout = 1.2f / fm_sqrtf(ac.drv);
     vol_to = fm_db2lin(P[AC_VOLUME] - 2.5f);
     if (fresh) {
@@ -74,6 +74,7 @@ static void acid_cmd(int kind, int vi, int note, float vel)
     if (kind == V_RELEASE) { ac.gate = ac.charge = 0; env_gate(&ac.a, 0); env_gate(&ac.f, 0); if (ac.vst) ac.vst = 3; return; }
     if (kind == V_KILL) { acid_quiet(); return; }
     ac.note = note; ac.target = (float)note;
+    dsp_view.anotes++;
     if (vel >= 0.0f) ac.acc = vel * 127.0f + 0.5f >= P[AC_ACCENT_VEL];
     if (kind != V_GLIDE || !ac.gate) {
         ac.pitch = (float)note;
@@ -211,5 +212,5 @@ static void acid_render(float *L, float *R)
     for (i = 0; i < 22; i++) ac.h[i] = x[2 * CH + i];
     if (!(fm_fabsf(ac.y[3]) + fm_fabsf(ac.s1) + fm_fabsf(ac.s2) + fm_fabsf(ac.lad.s[3]) + fm_fabsf(ac.dy) < 1e4f)) acid_quiet();
     if (!ac.vst || (m != AM_ACID && ac.a.st == A_IDLE)) { ac.vst = 0; if (!ac.gate) vm.v[0].active = 0; }
-    dsp_view.cut = ac.cut; dsp_view.wob = ac.cap; dsp_view.f0 = ac.inc * ASR;
+    dsp_view.cut = ac.cut; dsp_view.wob = m == AM_ACID ? ac.cap : ac.acc ? 0.8f * ac.f.v : 0.0f; dsp_view.f0 = ac.inc * ASR;
 }
