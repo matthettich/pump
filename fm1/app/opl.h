@@ -73,7 +73,7 @@ static void opl_cmd(int kind, int vi, int note, float vel)
 {
     lv_t *v = &lv[vi & 7];
     int was = v->active, k;
-    if (kind == V_GLIDE) { v->target = (float)note; v->note = note; return; }
+    if (kind == V_GLIDE) { v->target = (float)note; v->note = note; dsp_view.onotes++; return; }
     if (kind == V_RELEASE) { for (k = 0; k < 2; k++) if (v->o[k].st) v->o[k].st = A_REL; return; }
     if (kind == V_KILL) { if (was) ol.rest += v->last; v->active = 0; v->last = v->rest = 0.0f; return; }
     v->active = 1; v->note = note; v->target = (float)note;

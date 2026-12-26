@@ -201,6 +201,13 @@ int main(void)
         ok(k == 3, "a key held goes before what is recorded", k);
         pstep.now = 0; for (n = 0; n < 40; n++) for (i = 0; i < 256; i += CH) punch_run(A + i, B + i);
     }
+    {                                    /* OPL's screen counts every note, tied ones too */
+        float v[MAXP]; uint32_t c0;
+        for (i = 0; i < MAXP; i++) v[i] = i < OL_NP ? OL_PRESET[0].v[i] : 0.0f; v[OL_VOICE_MODE] = 2.0f;
+        dsp_init(); dsp_set(ENG_OPL, v, 1); for (n = 0; n < 60; n++) dsp_render(A, B, 256); c0 = dsp_view.onotes;
+        dsp_midi(0x90, 60, 100); for (n = 0; n < 20; n++) dsp_render(A, B, 256); dsp_midi(0x90, 64, 100); for (n = 0; n < 20; n++) dsp_render(A, B, 256);
+        ok(dsp_view.onotes - c0 == 2, "OPL's screen: legato notes too", dsp_view.onotes - c0); dsp_midi(0xB0, 123, 0); for (n = 0; n < 60; n++) dsp_render(A, B, 256);
+    }
     srand(3);                            /* all at once with engines, sequencer and drums, at wild tempos */
     for (n = 0; n < 6000; n++) {
         if (n % 700 == 0) { static const preset_t *const T[NENG] = {OR_PRESET, MO_PRESET, WO_PRESET, ZI_PRESET, CO_PRESET, AC_PRESET, OL_PRESET, GS_PRESET}; dsp_set(n / 700 % NENG, T[n / 700 % NENG][0].v, 1); dsp_play = n / 700 & 1; }

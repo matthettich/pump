@@ -804,6 +804,11 @@ static void punch_rec(uint32_t m)
             if (++k >= n && same) k = 0;
         }
     }
+    if (near >= 0 && m & ~was) {         /* (its two locks or none: without the second it would never begin anew) */
+        int j, pat = near >> 8 & 255, room = (punch_of(pat, near & 255, LOCK_PUNCH) != 0) + (punch_of(pat, near & 255, LOCK_PUNCH_AT) != 0);
+        for (j = 0; j < NLOCK; j++) room += !dsp_lock[pat][j];
+        if (room < 2) { app_say("LOCKS", "FULL"); pkept |= m & ~was; m &= was; }
+    }
     if (near >= 0 && m & ~was) {
         int j;
         for (j = 0; j < PU_N; j++) if ((m & ~was) >> j & 1u) pfrom[j] = (int16_t)(near & 0xFFFF);

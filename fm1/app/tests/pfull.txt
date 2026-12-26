@@ -1,0 +1,163 @@
+# a pattern's locks full: a punch-in is heard but not half recorded
+wait 900
+tap REC
+tap SEL
+tap SEL
+tap SEL
+wait 60
+turn K2 48
+wait 60
+tap HOME
+wait 60
+press FX
+wait 30
+key 0 down
+wait 30
+tap PLAY
+wait 8300
+key 0 up
+release FX
+wait 60
+expect punched 64
+expect locks 65
+turn K1 -1
+wait 123
+turn K1 1
+wait 123
+turn K1 -1
+wait 123
+turn K1 1
+wait 123
+turn K1 -1
+wait 123
+turn K1 1
+wait 123
+turn K1 -1
+wait 123
+turn K1 1
+wait 123
+turn K1 -1
+wait 123
+turn K1 1
+wait 123
+turn K1 -1
+wait 123
+turn K1 1
+wait 123
+turn K1 -1
+wait 123
+turn K1 1
+wait 123
+turn K1 -1
+wait 123
+turn K1 1
+wait 123
+turn K1 -1
+wait 123
+turn K1 1
+wait 123
+turn K1 -1
+wait 123
+turn K1 1
+wait 123
+turn K1 -1
+wait 123
+turn K1 1
+wait 123
+turn K1 -1
+wait 123
+turn K1 1
+wait 123
+turn K1 -1
+wait 123
+turn K1 1
+wait 123
+turn K1 -1
+wait 123
+turn K1 1
+wait 123
+turn K1 -1
+wait 123
+turn K1 1
+wait 123
+turn K1 -1
+wait 123
+turn K1 1
+wait 123
+turn K1 -1
+wait 123
+turn K1 1
+wait 123
+turn K1 -1
+wait 123
+turn K1 1
+wait 123
+turn K1 -1
+wait 123
+turn K1 1
+wait 123
+turn K1 -1
+wait 123
+turn K1 1
+wait 123
+turn K1 -1
+wait 123
+turn K1 1
+wait 123
+turn K1 -1
+wait 123
+turn K1 1
+wait 123
+turn K1 -1
+wait 123
+turn K1 1
+wait 123
+turn K1 -1
+wait 123
+turn K1 1
+wait 123
+turn K1 -1
+wait 123
+turn K1 1
+wait 123
+turn K1 -1
+wait 123
+turn K1 1
+wait 123
+turn K1 -1
+wait 123
+turn K1 1
+wait 123
+turn K1 -1
+wait 123
+turn K1 1
+wait 123
+turn K1 -1
+wait 123
+turn K1 1
+wait 123
+turn K1 -1
+wait 123
+turn K1 1
+wait 123
+turn K1 -1
+wait 123
+turn K1 1
+wait 123
+turn K1 -1
+wait 123
+turn K1 1
+wait 123
+wait 60
+expect locks 116
+press FX
+wait 30
+key 2 down
+wait 400
+expect punch 2
+expect punches 1
+expect begins 1
+key 2 up
+release FX
+wait 60
+expect locks 116
