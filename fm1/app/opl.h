@@ -57,6 +57,11 @@ static void opl_apply(int fresh)
         ol.o[k].tl = lev <= 0.0f ? 2.0f * O_SILENT : (99.0f - lev) * 0.75f;
         ol.o[k].det = fm_exp2f(q[OL_OP1_DETUNE - OL_OP1_WAVE] * (1.5f / 1200.0f));
     }
+    for (k = 0; k < 2; k++) {            /* the screen's: as they play, a step's locks and all */
+        const float *q = P + F[k];
+        dsp_view.oset.wave[k] = (uint8_t)ol.wave[k]; dsp_view.oset.ratio[k] = (uint8_t)clampi((int)q[OL_OP1_RATIO - OL_OP1_WAVE], 0, 15); dsp_view.oset.fixed[k] = q[OL_OP1_FIXED - OL_OP1_WAVE] >= 0.5f;
+    }
+    dsp_view.oset.add = P[OL_ALGORITHM] >= 0.5f; dsp_view.oset.fb = (uint8_t)clampi(fb, 0, 7);
     ol.fm = fb > 0 ? -1 : 0; ol.fs = 9 - clampi(fb, 0, 7);
     ol.add = P[OL_ALGORITHM] >= 0.5f;
     ol.tone = P[OL_TONE] >= 99.5f ? 1.0f : 1.0f - fm_expf(-(FM_TWO_PI * 800.0f / SR) * fm_exp2f(0.0464385619f * P[OL_TONE]));
@@ -73,7 +78,7 @@ static void opl_cmd(int kind, int vi, int note, float vel)
     if (kind == V_KILL) { if (was) ol.rest += v->last; v->active = 0; v->last = v->rest = 0.0f; return; }
     v->active = 1; v->note = note; v->target = (float)note;
     newest = vi;
-    dsp_view.chit[0]++;
+    dsp_view.onotes++;
     if (vel >= 0.0f) v->vel = vel;
     if (!(P[OL_GLIDE] > 0.0f && was)) v->pitch = (float)note;
     v->penv = 1.0f;

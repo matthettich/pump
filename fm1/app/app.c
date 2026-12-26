@@ -787,10 +787,10 @@ static int punch_clear(int step, uint32_t m)     /* these gone from a step, or f
 /* REC on while it plays: the keys down go on the steps they are held over, from the nearest beginning of a step to the nearest;
  * so at the key's own on the step nearest, and on each after it once its middle has gone by with the key still down. In the
  * pattern that plays, whichever is on the screen */
+static int16_t pfrom[PU_N];              /* where each was pressed: pattern << 8 | step */
 static void punch_rec(uint32_t m)
 {
     static uint32_t was;
-    static int16_t from[PU_N];           /* where each was pressed: pattern << 8 | step */
     static int at = -1;                  /* as dsp_view.near had it */
     int near = dsp_rec && dsp_play ? dsp_view.near : -1;
     if (at >= 0 && near >= 0 && near != at && at >> 16 == near >> 16) {      /* (begun anew: what was left out isn't played over) */
@@ -799,14 +799,14 @@ static void punch_rec(uint32_t m)
             uint32_t *w = dsp_lock[pat], old = 0;        /* (another take's beginnings under it are over) */
             int j;
             punch_put(pat, k, was & m, LOCK_PUNCH);
-            for (j = 0; j < PU_N; j++) if ((was & m) >> j & 1u && from[j] != (pat << 8 | k)) old |= 1u << j;
-            for (j = 0; j < NLOCK; j++) if (w[j] >> 22 == LOCK_PUNCH_AT + 1 && (int)(w[j] >> 16 & 63u) == k && w[j] & old) w[j] = w[j] & 65535u & ~old ? w[j] & ~old : 0u;
+            for (j = 0; j < PU_N; j++) if ((was & m) >> j & 1u && pfrom[j] != (pat << 8 | k)) old |= 1u << j;
+            for (j = 0; j < NLOCK; j++) if (w[j] >> 22 == LOCK_PUNCH_AT + 1 && (int)(w[j] >> 16 & 63u) == k && w[j] & old) { w[j] = w[j] & 65535u & ~old ? w[j] & ~old : 0u; dsp_lock_edits++; ui.pdirty = 1; }
             if (++k >= n && same) k = 0;
         }
     }
     if (near >= 0 && m & ~was) {
         int j;
-        for (j = 0; j < PU_N; j++) if ((m & ~was) >> j & 1u) from[j] = (int16_t)(near & 0xFFFF);
+        for (j = 0; j < PU_N; j++) if ((m & ~was) >> j & 1u) pfrom[j] = (int16_t)(near & 0xFFFF);
         punch_put(near >> 8 & 255, near & 255, m & ~was, LOCK_PUNCH); punch_put(near >> 8 & 255, near & 255, m & ~was, LOCK_PUNCH_AT);
     }
     at = near; was = near >= 0 ? m : 0u;         /* (held as recording begins: pressed there) */
@@ -1172,6 +1172,8 @@ static void turn_seq(int i, int32_t e)
             uint32_t *w = dsp_lock[clamp(dsp_patn, 0, NPAT - 1)];
             for (k = 0; k < NLOCK; k++) if (w[k] && (int)(w[k] >> 16 & 63u) < p->steps)
                 w[k] = (w[k] & ~(63u << 16)) | (uint32_t)(((int)(w[k] >> 16 & 63u) + (e > 0 ? 1 : p->steps - 1)) % p->steps) << 16;
+            for (k = 0; k < PU_N; k++) if (pfrom[k] >> 8 == clamp(dsp_patn, 0, NPAT - 1) && (pfrom[k] & 255) < p->steps)      /* (one being recorded goes along) */
+                pfrom[k] = (int16_t)((pfrom[k] & ~255) | ((pfrom[k] & 255) + (e > 0 ? 1 : p->steps - 1)) % p->steps);
             if (e > 0) { for (k = p->steps - 1; k > 0; k--) p->s[k] = p->s[k - 1]; p->s[0] = t; }
             else { for (k = 0; k < p->steps - 1; k++) p->s[k] = p->s[k + 1]; p->s[p->steps - 1] = t; }
         }
@@ -1889,8 +1891,7 @@ static void wire(int32_t x0, int32_t y0, int32_t x1, int32_t y1, int at, float l
 }
 static void opl_box(int32_t x, int32_t y, int k, float lev, float ph, int hue)
 {
-    const float *q = set.v + (k ? OL_OP2_WAVE : OL_OP1_WAVE);
-    const char *ratio = q[OL_OP1_FIXED - OL_OP1_WAVE] >= 0.5f ? "FIXED" : OL_CH16[clamp((int)q[OL_OP1_RATIO - OL_OP1_WAVE], 0, 15)];
+    const char *ratio = dsp_view.oset.fixed[k] ? "FIXED" : OL_CH16[dsp_view.oset.ratio[k] & 15];
     char t[2] = {(char)('1' + k), 0};
     int32_t g = (int32_t)(3.0f * wires.hit * lev + 0.5f), i, py = 0;
     uint16_t edge = shade(hue, 0.35f + 0.65f * lev, 0.7f * wires.hit * lev);
@@ -1900,7 +1901,7 @@ static void opl_box(int32_t x, int32_t y, int k, float lev, float ph, int hue)
     cv_text(x + 54 - text_w(&FONT_XS, ratio), y + 2, &FONT_XS, ratio, C_GRAY);
     cv_rect(x + 4, y + 36, 50, 1, C_DIM);
     for (i = 0; i < 25; i++) {
-        int32_t v = y + 36 - (int32_t)((3.0f + 13.0f * lev) * opl_shape((int)q[0], (float)i * (1.0f / 16.0f) + ph) + 16.5f) + 16, lo = i && py < v ? py : v, hi = i && py > v ? py : v;
+        int32_t v = y + 36 - (int32_t)((3.0f + 13.0f * lev) * opl_shape(dsp_view.oset.wave[k], (float)i * (1.0f / 16.0f) + ph) + 16.5f) + 16, lo = i && py < v ? py : v, hi = i && py > v ? py : v;
         cv_rect(x + 4 + i * 2, lo, 2, hi - lo + 2, shade(hue, 0.5f + 0.5f * lev, 0.4f * lev));
         py = v;
     }
@@ -1909,19 +1910,19 @@ static void view_opl(float dt)
 {
     static float cur[ZIP_WAVE], lev[2], ph[2], way = -1.0f;
     static uint32_t seen, keys;
-    int i, k, on = dsp_view.voices != 0, add = set.v[OL_ALGORITHM] >= 0.5f, fb = (int)set.v[OL_FEEDBACK], hue;
+    int i, k, on = dsp_view.voices != 0, add = dsp_view.oset.add, fb = dsp_view.oset.fb, hue;
     float top = 0.1f, both;
     int32_t py = 0, ax, ay, bx, by, x0;
     if (dsp_view.zgrab != seen) { seen = dsp_view.zgrab; for (i = 0; i < ZIP_WAVE; i++) cur[i] = dsp_view.zw[i]; }
     else if (!on) for (i = 0; i < ZIP_WAVE; i++) cur[i] *= fm_maxf(0.0f, 1.0f - 6.0f * dt);
     for (i = 0; i < ZIP_WAVE; i++) top = fm_maxf(top, fm_fabsf(cur[i]));
-    if (keys != dsp_view.chit[0]) { keys = dsp_view.chit[0]; wires.hit = 1.0f; } else wires.hit = fm_maxf(0.0f, wires.hit - 4.0f * dt);
+    if (keys != dsp_view.onotes) { keys = dsp_view.onotes; wires.hit = 1.0f; } else wires.hit = fm_maxf(0.0f, wires.hit - 4.0f * dt);
     way = way < 0.0f ? (float)add : way + ((float)add - way) * fm_minf(1.0f, 9.0f * dt);         /* from one algorithm to the other the boxes slide */
     if (fm_fabsf(way - (float)add) < 0.02f) way = (float)add;
     for (k = 0; k < 2; k++) {
         lev[k] += ((on ? dsp_view.clev[k] : 0.0f) - lev[k]) * fm_minf(1.0f, 20.0f * dt);
         if (lev[k] < 0.01f) lev[k] = 0.0f;
-        ph[k] += dt * lev[k] * (0.5f + 0.25f * set.v[k ? OL_OP2_RATIO : OL_OP1_RATIO]); ph[k] -= fm_floorf(ph[k]);
+        ph[k] += dt * lev[k] * (0.5f + 0.25f * (float)dsp_view.oset.ratio[k]); ph[k] -= fm_floorf(ph[k]);
     }
     both = fm_maxf(lev[0], lev[1]);
     if (on) { wires.run += dt * (3.0f + 5.0f * wires.hit); wires.run -= fm_floorf(wires.run); }

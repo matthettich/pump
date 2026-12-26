@@ -54,3 +54,43 @@ expect punched 16
 expect locks 17
 tap PLAY
 wait 60
+# SHIFT while one is being held: its beginning goes along, and stays
+press FX
+wait 60
+tap HOME
+release FX
+wait 60
+expect locks 0
+tap SEQ
+tap SEL
+wait 60
+tap PLAY
+wait 60
+press FX
+wait 30
+key 0 down
+wait 300
+turn K4 1
+wait 2300
+expect punched 16
+expect begins 1
+key 0 up
+release FX
+wait 60
+tap PLAY
+wait 60
+# a beginning taken away has to be saved
+tap SAVE
+wait 900
+expect pdirty 0
+tap PLAY
+wait 500
+press FX
+wait 30
+key 0 down
+wait 2300
+key 0 up
+release FX
+wait 60
+expect begins 1
+expect pdirty 1
