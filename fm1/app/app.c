@@ -469,6 +469,7 @@ static struct {
     uint32_t save_t, home_t;             /* SAVE and HOME went down then */
     int home_p;                          /* and HOME on this preset */
     uint8_t sel;                         /* SEL is down: 1, and 2 when K1 was turned meanwhile */
+    uint32_t step_t;                     /* and when SEL + K1 did */
     uint32_t rec_t, edits, bars_t;       /* rec_t: REC went down then */
     int32_t step;
     uint8_t pdirty;                      /* the patterns are not saved */
@@ -1277,7 +1278,7 @@ static void input(void)
             ui.sel = 2;
             if (pg.view == V_DRUM) { turn_drum(DG_STEP, e); num(t, dcur + 1); cat(t, " OF "); num(t, cur_drum()->len); app_say("STEP", t); ui.bar = 1; continue; }
             dsp_cur = clamp(clamp(dsp_cur, 0, cur_pat()->steps - 1) + e, 0, cur_pat()->steps - 1);
-            ui.turned[0] = plat_ms();        /* (the picture stays with it a while) */
+            ui.step_t = plat_ms() | 1u;      /* (the picture stays with it a while) */
             num(t, dsp_cur + 1); cat(t, " OF "); num(t, cur_pat()->steps);
             app_say("STEP", t);
             ui.bar = 1;
@@ -1571,7 +1572,7 @@ static void view_seq(uint32_t now)
      * the knobs are at, a light on the one playing. Underneath, the pattern's bars */
     const pat_t *p = cur_pat();
     int playing = dsp_view.step >= 0 && dsp_play, at = clamp(dsp_cur, 0, p->steps - 1), here = playing ? clamp(dsp_view.step, 0, p->steps - 1) : -1;
-    int moved = ui.lock || (ui.turned[0] && now - ui.turned[0] < 2500u), bar = (playing && !moved ? here : at) / 16, i, k, lo = 127, hi = 0, bars = (p->steps + 15) / 16;
+    int moved = ui.lock || (ui.turned[0] && now - ui.turned[0] < 2500u) || (ui.step_t && (int32_t)(now - ui.step_t) < 2500), bar = (playing && !moved ? here : at) / 16, i, k, lo = 127, hi = 0, bars = (p->steps + 15) / 16;
     char t[24] = "";
     cat(t, "PATTERN ");
     num(t, dsp_patn + 1);

@@ -89,7 +89,7 @@ static void drums_run(float *l, float *r)                /* a chunk, added to th
     both(drums_half);
     halves_add(l, r);
 }
-static void drums_half(int hh)            /* a pass each for the sine, the noise or squares, and the rest: a loop with everything in it takes over twice as long */
+static HOT void drums_half(int hh)            /* a pass each for the sine, the noise or squares, and the rest: a loop with everything in it takes over twice as long */
 {
     static const float HF[6] = {205.3f, 304.4f, 369.6f, 522.7f, 540.0f, 800.0f};
     float *l = hl[hh], *r = hr[hh], level = 0.00016f * (float)dsp_kit.level * (float)dsp_kit.level, x[CH];     /* 0.9 at 75 */

@@ -1,7 +1,9 @@
-/* load <engine 0-6> <preset> <notes 0-6> <blocks>: renders that much, for a profiler */
+/* load <engine 0-6> <preset> <notes 0-6> <blocks>: renders that much, for a profiler
+ * gcc -O2 -w -DPLAT_HOST -I$FM1_BASE/include load.c ../../app/dsp.c ../../app/zip_frames.c -lm */
 #include <stdio.h>
 #include <stdlib.h>
 #include "../../app/dsp.h"
+#include "cores.h"
 int main(int c, char **v)
 {
     static const preset_t *const T[NENG] = {OR_PRESET, MO_PRESET, WO_PRESET, ZI_PRESET, CO_PRESET, AC_PRESET, OL_PRESET};

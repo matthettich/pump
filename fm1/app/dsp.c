@@ -58,6 +58,8 @@ static inline float tanh_q(float x)
     x2 = x * x;
     return x * (135135.0f + x2 * (17325.0f + x2 * (378.0f + x2))) / (135135.0f + x2 * (62370.0f + x2 * (3150.0f + x2 * 28.0f)));
 }
+/* runs from RAM, out of the way of the flash's cache (whose misses, and so the time, change with every build): all it calls is in it */
+#define HOT PLAT_RAM_CODE __attribute__((flatten))
 static float clampf(float x, float a, float b) { return x < a ? a : x > b ? b : x; }
 static int clampi(int x, int a, int b) { return x < a ? a : x > b ? b : x; }
 static float hz(float note) { return 440.0f * fm_exp2f((note - 69.0f) * (1.0f / 12.0f)); }
@@ -959,7 +961,7 @@ static struct { int stage, vi, idx, G, k, i, fl, len, edge, rot, st; const unsig
 #define ZN 4096
 /* x <- the sum over k of X[k] e^{+2 pi i k t / ZN}, in place, one radix-4 pass a call (len 4096, 1024 .. 4), t in bit-reversed order */
 static struct { int a, b; float peak[2]; rng_t r[2]; } zp;      /* what the two halves of a slice take from and to, and find */
-static void zip_fft(int len, int hh)       /* hh: which half of it */
+static HOT void zip_fft(int len, int hh)       /* hh: which half of it */
 {
     int j, s, q = len >> 2;
     uint32_t st = 0xFFFFFFFFu / (uint32_t)len + 1u;
@@ -1097,7 +1099,7 @@ static void zip_part(int hh)
             zre[k] = a - d; zim[k] = b + c;                /* the left channel in the real part, the right in the imaginary */
             zre[ZN - k] = a + d; zim[ZN - k] = c - b;
         }
-    } else if (zj.stage == 2) zip_fft(zj.fl, hh);          /* the transform, a pass a slice */
+    } else if (zj.stage == 2) PLAT_FAR(zip_fft)(zj.fl, hh);          /* the transform, a pass a slice */
     else if (zj.stage == 3) {                              /* into order */
         for (n = from; n < to; n++) {
             uint32_t a = (uint32_t)n, b = bitrev(a, 12);
@@ -1401,7 +1403,7 @@ static csec_t csec[COIL_VOICES][COIL_LANES][COIL_SECT + 1] POOL;
 static float chs[COIL_VOICES][COIL_HF + 1];
 static float cfir[65][COIL_LAG], cupf[4][COIL_UP];
 static float cbus[2][2][COIL_UP - 1 + CH];             /* SR / 2 and SR / 4, left and right, with the last inputs in front */
-static struct { float voices, bend, lfo, hp[2][2], pk[2][2], ha1, ha2, ha3, hk, pa1, pa2, pa3, pk1, pg; rng_t rng; } cc;
+static struct { float voices, bend, lfo, hp[2][2], pk[2][2], ha1, ha2, ha3, hk, pa1, pa2, pa3, pk1, pg, glide, ak; rng_t rng; } cc;
 
 static const float COIL_TRAVEL[4][3] = { { 0.0165f, 0.0205f, 0 }, { 0.0140f, 0.0176f, 0.0213f }, { 0.0091f, 0.0112f, 0 }, { 0.0222f, 0.0268f, 0.0311f } };
 static const float COIL_PAN[4][3] = { { -1, 1, 0 }, { -1, 0, 1 }, { -1, 1, 0 }, { -1, 0.15f, 1 } };
@@ -1616,6 +1618,7 @@ static void coil_init(void)
 {
     int p, k;
     cc.rng.s = 0xC011A5u;
+    cc.glide = 1.0f - fm_expf(-(float)CH / (0.03f * SR)); cc.ak = fm_expf(-1.0f / (0.0004f * SR));
     for (p = 0; p < 65; p++) {
         float d = (float)(COIL_LAG / 2 - 1) + (float)p / 64.0f;
         int j;
@@ -1700,12 +1703,12 @@ static int coil_read(float d, int D, float *c)
 }
 static float cbx[2][2][CH / 2];         /* the second half's part of cbus */
 static rng_t cr2[2] = {{0xC011u}, {0x5C011u}};
-static void coil_voice(int vi, int hh)
+static HOT void coil_voice(int vi, int hh)
 {
     cv_t *v = &cvv[vi];
     float *restrict L = hl[hh], *restrict R = hr[hh];
     rng_t *rg = &cr2[hh];
-    float k[CH], y[CH], *oL, *oR, e = 0.0f, glide = 1.0f - fm_expf(-(float)CH / (0.03f * SR)), kick = 0.0f;
+    float k[CH], y[CH], *oL, *oR, e = 0.0f, glide = cc.glide, kick = 0.0f;
     int D = v->dec, n = CH / D, l, i, j;
     float f0 = v->fade ? (float)v->fade * (1.0f / COIL_FADE) : 1.0f, fd = v->fade ? -(1.0f / COIL_FADE) / (float)n : 0.0f;
     if (D == 1) { oL = L; oR = R; }
@@ -1713,7 +1716,7 @@ static void coil_voice(int vi, int hh)
     else { oL = cbus[D >> 2][0] + COIL_UP - 1; oR = cbus[D >> 2][1] + COIL_UP - 1; }
     /* the kick, at SR for the high path and at the loops' rate for them (noise of the same density: 1 / sqrt D) */
     if (v->bt < 0.25f) {
-        float nz = D == 4 ? 0.5f : D == 2 ? 0.70710678f : 1.0f, ak = fm_expf(-1.0f / (0.0004f * SR));
+        float nz = D == 4 ? 0.5f : D == 2 ? 0.70710678f : 1.0f, ak = cc.ak;
         int hf = v->hin > 0.0f, w = v->hw;
         kick = 1.0f;
         for (i = 0; i < CH; i++) {
@@ -1816,7 +1819,7 @@ static void coil_voice(int vi, int hh)
 static void coil_half(int hh)
 {
     int i;
-    for (i = 0; i < COIL_VOICES; i++) if (half[hh] >> i & 1u) coil_voice(i, hh);
+    for (i = 0; i < COIL_VOICES; i++) if (half[hh] >> i & 1u) PLAT_FAR(coil_voice)(i, hh);
 }
 static void coil_render(float *L, float *R)
 {

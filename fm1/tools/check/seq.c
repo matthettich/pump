@@ -300,6 +300,12 @@ int main(void)
             else { while ((int)dsp_view.dhit[DR_HAT] == j) run(1); if (m == 2) dsp_kit.mute = 4; else dsp_midi(0xB0, 120, 0); run(20); fail((int)dsp_view.dhit[DR_HAT] - j != 1, m == 2 ? "muted within a step" : "all sound off within a step"); }
             dsp_play = 0; dsp_kit.mute = 0; run(8);
         }
+        {   /* OPL: a held note follows its sustain */
+            float v[MAXP]; double lo, hi; for (i = 0; i < MAXP; i++) v[i] = i < OL_NP ? T[6][0].v[i] : 0;
+            v[OL_OP2_DECAY] = 50; v[OL_OP2_SUSTAIN] = 40; dsp_set(6, v, 1); run(4); dsp_midi(0x90, 60, 100); run(100); lo = run(20);
+            v[OL_OP2_SUSTAIN] = 100; dsp_set(6, v, 0); run(20); hi = run(20); fail(hi < 4 * lo, "OPL's sustain up under a held note");
+            v[OL_OP2_SUSTAIN] = 0; dsp_set(6, v, 0); run(60); fail(run(20) > 1e-3 || dsp_view.voices, "and down to nothing"); dsp_midi(0x80, 60, 0); run(4);
+        }
         /* channel 10 plays them, aftertouch doesn't */
         j = (int)dsp_view.dhit[0]; dsp_midi(0xA0, 36, 100); run(2); fail((int)dsp_view.dhit[0] != j, "aftertouch is no drum"); dsp_midi(0xF1, 36, 100); run(2); fail((int)dsp_view.dhit[0] != j + 1, "channel 10's kick");
         /* ACID: MODEL turned to ACID after the key is up doesn't strike it again; the flanger keeps nothing once off */

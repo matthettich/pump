@@ -88,6 +88,7 @@ static void opl_env(op_t *o, int k)
 {
     if (o->st == A_ATT) { o->att = (o->att + 4.0f) * ol.o[k].ka - 4.0f; if (o->att <= 0.0f) { o->att = 0.0f; o->st = A_DEC; } }
     else if (o->st == A_DEC) { o->att += ol.o[k].dr; if (o->att >= ol.o[k].sus) { o->att = fm_minf(ol.o[k].sus, O_SILENT); o->st = ol.o[k].sus > O_SILENT ? A_IDLE : A_SUS; } }
+    else if (o->st == A_SUS) { o->att += (ol.o[k].sus - o->att) * 0.1f; if (o->att >= O_SILENT) { o->att = O_SILENT; o->st = A_IDLE; } }     /* (the knob, a lock or the LFO may move it: there in some 4 ms) */
     else if (o->st == A_REL) { o->att += ol.o[k].rr; if (o->att >= O_SILENT) { o->att = O_SILENT; o->st = A_IDLE; } }
 }
 static uint32_t opl_inc(const float *q, float f, int k)

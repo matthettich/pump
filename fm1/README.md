@@ -31,6 +31,7 @@ Install files, newest last. Back up the unit first.
 | `firmware/pump-fm1-r20.fwsc` | and drums beside the synth | the same |
 | `firmware/pump-fm1-r21.fwsc` | the same, with a review's fixes | the same |
 | `firmware/pump-fm1-r22.fwsc` | and OPL, and all sounds about equally loud | the same |
+| `firmware/pump-fm1-r23.fwsc` | the same; a little lighter, and OPL's sustain can be turned under a held note | the same |
 
 r2: the limiter sees a peak coming and turns down for it (it cut the tops off when loud notes lined up); COIL fades a ringing spring before another note takes it, and is 3 dB lower and lighter; LATE and a count take the place of CPU on the screen if a block was ever not ready in time.
 
@@ -73,6 +74,8 @@ r21: a step of several HITS plays all of them with SWING on, the synth's and the
 r22: OPL (`opl.h`), two-operator FM as on the PC's sound cards, 8 notes, 24 presets, written from scratch. Its settings are pump PHASE's for its PC CARD 2-OP and it sounds as that does (within some 0.2 dB in most octaves; `tools/check/ocmp.cpp`), so its presets go to and from PHASE in Thunder Plus. Eight notes take 16 % of a block at most, 25 % with the delay and the reverb.
 
 Every preset plays about as loud as every other. They were up to 25 dB apart (WOB's BAND SWEEP and ACID's RUBBER LOW against COIL's MUSIC BOX); now 98 of the 102 are within 0.6 dB, by ear-weighted level over notes and chords (`tools/check/loud.c`). The others are 1 to 4 dB lower: WOB's BAND SWEEP, whose VOLUME goes no higher, and three with sharp attacks. Each engine has a trim and each preset its VOLUME (`tools/loudness.inc`), so a preset's VOLUME is not the plugin's; nothing else of its sound has changed. Presets of your own keep the VOLUME they were saved with and get only the engine's trim: ORBIT +1 dB, MODAL +1.5, WOB +4.5, COIL -3.5, ACID +3.5. A sound kept with SAVE before r22 has its old VOLUME too: HOME brings the preset back with the new one.
+
+r23: a held OPL note follows its operators' sustain when a knob, a lock or the LFO moves it; it kept the old one. SEL + K1 no longer lights K1's own setting. COIL's springs, the delay and reverb, the drums and ZIP's transform run from RAM (`HOT` in `dsp.c`), out of the way of the flash's cache: r22's new code had made the heaviest sounds a few percent slower, enough for a late block now and then with everything on. Longest block at 245 MHz with a new beat on DEEP: BELL SPRING 91 % (4 notes), BOWED STRING 81 (6); with the delay and reverb too, SHIMMER CLUSTER 94 (3), SOFT ZIPPER PAD 87 (6).
 
 **Going back to an older version:** save your own presets to a file with the presets page first. Before r19 the firmware doesn't know ACID, RING or FLANGE, before r22 not OPL: it leaves out presets, patterns' sounds and locks that use them, and once it saves, they are gone. It also starts from its default sound.
 

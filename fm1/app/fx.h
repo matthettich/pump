@@ -61,7 +61,7 @@ static void fx_limit(int fresh)          /* fresh: the voices are still another 
         for (i = cap; i < vm.n && i < NV[eng]; i++) if (vm.v[i].active && (vm.v[i].held || vm.v[i].sus)) { vm.v[i].held = vm.v[i].sus = 0; voice_cmd(V_RELEASE, i, vm.v[i].note, 0.0f); }
     fx_cap = cap;
 }
-static void fx_wet(float *L, float *R)   /* a chunk through the delay and the reverb */
+static HOT void fx_wet(float *L, float *R)   /* a chunk through the delay and the reverb */
 {
     float x[2][CH / 2], w[2][CH / 2], tm, fb = fxp[FX_FEEDBACK] * 0.0105f, tone = fxp[FX_TONE] * 0.01f, pp = fxp[FX_PING] * 0.01f, beat, cl, ch, dg;
     float g[4], dc = 1.0f - 0.0075f * fxp[FX_DAMP], t60 = 0.25f * fm_exp2f(0.055f * fxp[FX_DECAY]), size = 0.25f + 0.0075f * fxp[FX_SIZE], in[CH + 14], loud = 0.0f;
@@ -233,7 +233,7 @@ static void fx_run(float *L, float *R)   /* a chunk */
     }
     if (!fx.wet && !fx_flat()) { fx.wet = 1; fx.still = 0; fx.mix = fx.rmix = 0.0f; fx.ddly = 0.0f; fx.size = 0.25f + 0.0075f * fxp[FX_SIZE]; }
     if (fx.wet) {
-        fx_wet(L, R);
+        PLAT_FAR(fx_wet)(L, R);
         if (fx.still > SR / CH) {        /* a second of nothing: off until it is wanted, and empty (a smaller SIZE leaves some of it unread) */
             fx.wet = 0;
             for (i = 0; i < FXD; i++) fxd[0][i] = fxd[1][i] = 0;
