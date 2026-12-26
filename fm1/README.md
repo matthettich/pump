@@ -35,6 +35,7 @@ Install files, newest last. Back up the unit first.
 | `firmware/pump-fm1-r24.fwsc` | the same; steps can slide, play only some times round, and ramp their hits | the same |
 | `firmware/pump-fm1-r25.fwsc` | the same, with a review's fixes to those | the same |
 | `firmware/pump-fm1-r26.fwsc` | and a kit for each drum, and the sequencer in four colours | the same |
+| `firmware/pump-fm1-r27.fwsc` | and a bass beside the drums, each step with a note of its own | the same |
 
 r2: the limiter sees a peak coming and turns down for it (it cut the tops off when loud notes lined up); COIL fades a ringing spring before another note takes it, and is 3 dB lower and lighter; LATE and a count take the place of CPU on the screen if a block was ever not ready in time.
 
@@ -86,7 +87,9 @@ r25: SLIDE ties two notes of the same pitch too, and after a step's last hit; it
 
 r26: each drum can come from a kit of its own: SOUND, on K4 of DR KIT. KIT still changes all four. LENGTH has moved to K4 of DR MAKE. The sequencer, the drums and the song are drawn in teal, pink, purple and mustard: a colour a beat, a note, a drum, a pattern in the song.
 
-**Going back to an older version:** save your own presets to a file with the presets page first. Before r19 the firmware doesn't know ACID, RING or FLANGE, before r22 not OPL, before r24 not SLIDE, WHEN and RAMP (it empties the steps with SLIDE or WHEN, notes and all, and a pattern with RAMP loses its sound and its locks; the presets page doesn't save patterns, so set these to OFF and ALWAYS, and SAVE, before going back), before r26 only one kit for all drums (with several, it starts from DEEP and the drums' knobs at 0; the beats stay): it leaves out presets, patterns' sounds and locks that use them, and once it saves, they are gone. It also starts from its default sound.
+r27: BASS, a fifth lane (below). The mutes have moved: they are the sixth to the tenth black key. The bass is an object of its own in the flash (`OBJ_BASS`), the drums are saved as r26 saves them. A note that comes back in WOB or ACID when another ends is as soft as RAMP made it; a slide ties also if a fill was pressed after the note before it had begun.
+
+**Going back to an older version:** save your own presets to a file with the presets page first. Before r19 the firmware doesn't know ACID, RING or FLANGE, before r22 not OPL, before r24 not SLIDE, WHEN and RAMP (it empties the steps with SLIDE or WHEN, notes and all, and a pattern with RAMP loses its sound and its locks; the presets page doesn't save patterns, so set these to OFF and ALWAYS, and SAVE, before going back), before r26 only one kit for all drums (with several, it starts from DEEP and the drums' knobs at 0; the beats stay), before r27 not the bass (it leaves it alone: it is there again after an update). It leaves out presets, patterns' sounds and locks that use what it doesn't know, and once it saves, they are gone, the mixed kits, the drums' knobs and their mutes too. r15's paste leaves the drums behind. It also starts from its default sound.
 
 `firmware/SHA256SUMS` has their checksums. Add a file for each release; don't replace one.
 
@@ -139,14 +142,15 @@ Eight patterns of up to 64 steps, up to 4 notes a step.
 
 ### Drums
 
-KICK, SNARE, HAT and PERC, synthesised, beside whatever the synth plays and dry past its effects. Tap SEQ twice.
+KICK, SNARE, HAT, PERC and BASS, synthesised, beside whatever the synth plays and dry past its effects. Tap SEQ twice.
 
 - The 16 white keys are the bar's steps, for the drum chosen: a tap is a hit, another an accent, another a soft one, another none. OCT- and OCT+ go to the bar before or after.
-- The first four black keys choose a drum and play it, the next four mute it. With REC on and PLAY running they are recorded over the pattern; with it stopped each fills a step and moves on. REC held empties the drums alone.
+- The first five black keys choose a drum and play it, the next five mute it. With REC on and PLAY running they are recorded over the pattern; with it stopped each fills a step and moves on. REC held empties the drums alone.
+- **BASS:** the kick's sine in tune, lightly distorted, one note at a time. PITCH, in semitones from F0 to G4, is the note of all steps that have none of their own. A step gets one when its white key is held and PITCH turned, or with SEQ held (tap the step, turn K1; HOME takes it away), or as NOTE on its STEP page, or when PITCH is turned with REC on and PLAY running. With REC on, all 27 keys play it, OCT- and OCT+ an octave lower and higher: stopped, a step at a time, and recorded over the pattern while it plays. Its pages: PITCH, DECAY, DRIVE, LEVEL; STEP, NOTE, HITS, CHANCE; the kit's with SHIFT for SOUND; DICE (a new line around PITCH, the drums stay), EUCLID, MUTE, LENGTH; HOLD (steps at full level before it decays), PUNCH (how far the pitch falls at the start), FALL (how slowly). REC held on it empties it alone.
 - SEL: the drum's TUNE, DECAY, TONE, LEVEL; STEP, HITS, CHANCE, SHIFT; KIT, for all four drums (DEEP; SHARP, clicks but for its kick; SPLINTER; STATIC), PUMP (how far the kick pushes the synth down), VOLUME, SOUND (the chosen drum's own kit); DICE (right: a new beat, left: undone), EUCLID, MUTE, LENGTH.
 - They step with the pattern's RATE and SWING but have a LENGTH of their own and go round by themselves: 12 steps of drums under 16 of notes shift against each other. A change of pattern starts them again.
 - Copy and paste, songs and SAVE bring them along. The kits and their knobs are one for all patterns. MIDI: channel 10, by General MIDI's notes, whatever MIDI CH says (unless it is 10 itself); with REC on and PLAY running those are recorded too.
-- With a new beat on DEEP, longest block at 245 MHz: SHIMMER CLUSTER 90 % (4 notes), BELL SPRING 94 (4), BOWED STRING 83 (6), SOFT ZIPPER PAD 81 (6); with the delay and reverb too, SHIMMER CLUSTER 98 (3), SOFT ZIPPER PAD 93 (6).
+- With a new beat on DEEP and a new bass line, longest block at 245 MHz (r27): SHIMMER CLUSTER 88 % (4 notes), BELL SPRING 92 (4), BOWED STRING 82 (6), SOFT ZIPPER PAD 82 (6); with the delay and reverb too, SHIMMER CLUSTER 91 (3), SOFT ZIPPER PAD 89 (6).
 
 ## Source
 
@@ -164,6 +168,7 @@ KICK, SNARE, HAT and PERC, synthesised, beside whatever the synth plays and dry 
 - `help/`: the help page. Keep it in step with the buttons and pages here.
 - `presets/`: the page that moves presets to and from Thunder Plus.
 - `tools/check/cores.h`: the second core for the checks, as a thread with `-DTHREADS` (for the race detector).
+- `tools/check/bass.c`: the bass in tune on every note, without a click from one to the next.
 - `tools/check/shed.c`: a note taken away for want of time, in every engine, without a click.
 - `tools/check/ocmp.cpp`: each OPL preset through pump PHASE and through this one.
 - `tools/check/loud.c`: how loud each preset plays; `loud check` fails if one is over 2 dB from where it should be. After a change to presets: `loud fit > tools/loudness.inc`, then `gen_presets`.

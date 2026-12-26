@@ -34,6 +34,7 @@ static struct {
 static void drums_begin(void);
 static void drums_step(int pat, float beat);
 static void drums_more(float beat);
+static void bass_stop(void);
 static void locks_step(int pat, int step);
 static int locks_on(int pat, int step);
 static float seq_start(const pat_t *p, int k) { return (float)k + ((k & 1) ? 0.01f * (float)p->swing : 0.0f); }
@@ -92,7 +93,7 @@ static int seq_may(const pat_t *p, int k)            /* step k, of the next time
 {
     const step_t *s = &p->s[k % p->steps];
     int w = step_when(s->play);
-    return s->n[0] && s->len && (w ? seq_when(w, sq.pass + k / p->steps) : step_chance(s->play) > 0);
+    return s->n[0] && s->len && (w >= WH_FILL || (w ? seq_when(w, sq.pass + k / p->steps) : step_chance(s->play) > 0));       /* (a fill may begin or end until then) */
 }
 static void seq_hit(const pat_t *p, int k, float at, float most, int last)          /* last: of the step's hits */
 {
@@ -171,6 +172,7 @@ static void seq_tick(void)               /* a chunk */
         while (sq.rn > 0) rec_end(0);    /* (keys still down: recorded as far as here) */
         seq_quiet(); sq.on = 0; sq.ext = 0;
         ck.stops++;
+        bass_stop();
         locks_step(0, -1);
     }
     dsp_view.step = sq.on ? sq.k : -1;

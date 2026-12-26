@@ -100,6 +100,7 @@ enum { M_POLY, M_MONO, M_LEGATO };
 static struct {
     struct { uint8_t active, held, sus; int note; uint32_t age; } v[8];
     int n, mode, stack[32], sn, sustain;
+    uint8_t ssoft[32];                   /* v0soft of each note in the stack, in 255ths */
     float bend, wheel, lfo;              /* lfo: the LFO's part of the pitch, semitones */
     float sl[8];                         /* SLIDE: how far each voice still is from its note */
     float soft, v0soft, down;                    /* RAMP, for WOB and ACID, which don't play by velocity: how much softer the next note is; the one playing; and how far down they are now */
@@ -145,7 +146,7 @@ static int own_glide(void);
 static void vm_pop(int note)
 {
     int i, k = 0;
-    for (i = 0; i < vm.sn; i++) if (vm.stack[i] != note) vm.stack[k++] = vm.stack[i];
+    for (i = 0; i < vm.sn; i++) if (vm.stack[i] != note) { vm.ssoft[k] = vm.ssoft[i]; vm.stack[k++] = vm.stack[i]; }
     vm.sn = k;
 }
 static volatile int voice_cap = 8;
@@ -170,6 +171,7 @@ static void vm_on(int note, float vel)
         vm.sl[0] = leg && own_glide() ? 0.0f : sl;
         vm_pop(note);
         if (vm.sn == 32) vm_pop(vm.stack[0]);
+        vm.ssoft[vm.sn] = (uint8_t)(255.0f * clampf(soft, 0.0f, 1.0f) + 0.5f);
         vm.stack[vm.sn++] = note;
         vm.v[0].active = vm.v[0].held = 1; vm.v[0].sus = 0; vm.v[0].note = note;
         voice_cmd(leg ? V_GLIDE : V_START, 0, note, vel);
@@ -193,7 +195,7 @@ static void vm_off(int note)
         vm_pop(note);
         if (!vm.v[0].active || vm.v[0].note != note) return;
         if (vm.sn) {
-            vm.v[0].note = vm.stack[vm.sn - 1]; vm.sl[0] = vm.v0soft = 0.0f;
+            vm.v[0].note = vm.stack[vm.sn - 1]; vm.sl[0] = 0.0f; vm.v0soft = (float)vm.ssoft[vm.sn - 1] * (1.0f / 255.0f);      /* (a note come back is as soft as it was) */
             voice_cmd(vm.mode == M_LEGATO ? V_GLIDE : V_START, 0, vm.v[0].note, -1.0f);
             return;
         }
@@ -2010,7 +2012,7 @@ static void sound_take(int at)           /* a pattern begins and brings its soun
 static void midi_run(uint32_t st, uint32_t d1, uint32_t d2)
 {
     int i;
-    if (st == 0xF1u) { drum_in(drum_of((int)d1), (float)d2 / 127.0f); return; }           /* (channel 10's, from midi_in: a number no MIDI message with a note has) */
+    if (st == 0xF1u) { drum_in(drum_of((int)d1), (float)d2 / 127.0f, 0); return; }           /* (channel 10's, from midi_in: a number no MIDI message with a note has) */
     switch (st & 0xF0u) {
     case 0x90: if (d2) { note_in((int)d1, (float)d2 / 127.0f); break; }   /* fall through: velocity 0 is off */
     /* fallthrough */
