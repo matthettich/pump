@@ -210,7 +210,7 @@ KICK, SNARE, HAT, PERC and BASS, synthesised, beside whatever the synth plays an
 - `tools/check/ccmp.cpp` plays each COIL preset through the plugin and through this one and compares level, tone and pitch; `cmp.cpp` and `zcmp.cpp` compare level and tone for the others.
 - `tools/check/fuzz.c`: COIL with random settings, bends and engine changes, for sanitizers.
 - `tools/check/play.c`: the LFO on everything it can move, and the arpeggiator, in all engines, for sanitizers.
-- `help/`: the help page. Keep it in step with the buttons and pages here.
+- `help/`: the help page. Keep it in step with the buttons and pages here. It installs as an app and works without a connection (`sw.js`: the page from the network when there is one; a file added to it goes into FILES there).
 - `presets/`: the page that moves presets, beats and drum sounds to and from Thunder Plus. `drums.js` is what turns one's drums into the other's, `kits.js` comes from `tools/gen_kits.c`: run it again when a kit changes.
 - `tools/check/cores.h`: the second core for the checks, as a thread with `-DTHREADS` (for the race detector).
 - `tools/check/bass.c`: the bass in tune on every note, without a click from one to the next.

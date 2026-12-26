@@ -1,0 +1,16 @@
+{
+  "id": "/pump/fm1/help/",
+  "name": "pump on the FM-1: help",
+  "short_name": "FM-1 help",
+  "description": "The guide to pump on the FM-1, also without a connection.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#e9e8e3",
+  "theme_color": "#dddcd5",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

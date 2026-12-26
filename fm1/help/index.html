@@ -6,11 +6,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>pump on the FM-1: help</title>
 <meta name="claude:search" content="Help for pump on the FM-1, a pocket synth: a searchable manual with a tappable drawing of the panel, short steps for each task (recording, patterns, parameter locks, drums, songs, effects, MIDI, saving presets), what every button does, and the eight engines ORBIT, MODAL, WOB, ZIP, COIL, ACID, OPL and GLOSS. Pale page with black, hot pink and blue, made for a phone.">
-<link rel="icon" href="data:,">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700;800&family=Jost:wght@700&display=swap">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#dddcd5">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <style>
+@font-face { font-family: "JetBrains Mono"; font-weight: 400; font-display: swap; src: url(fonts/jetbrains-mono-latin-400-normal.woff2) format("woff2"); }
+@font-face { font-family: "JetBrains Mono"; font-weight: 700; font-display: swap; src: url(fonts/jetbrains-mono-latin-700-normal.woff2) format("woff2"); }
+@font-face { font-family: "JetBrains Mono"; font-weight: 800; font-display: swap; src: url(fonts/jetbrains-mono-latin-800-normal.woff2) format("woff2"); }
+@font-face { font-family: "Jost"; font-weight: 700; font-display: swap; src: url(fonts/jost-latin-700-normal.woff2) format("woff2"); }
 /* The look of matthettich.xyz (its how-to page, recorder/index.html): the same tokens */
 :root { --bg: #e9e8e3; --panel: #f2f1ec; --panel2: #dddcd5; --ink: #141414; --muted: #505050; --dim: #bdbcb6; --soft: #ff2d8a; --alt: #2a6cff; --line: var(--ink);
   --sh: 4px 4px 0 0 var(--bg), 4px 4px 0 1.5px var(--dim); --mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace; --name: "Jost", Futura, "Century Gothic", sans-serif; color-scheme: light; }
@@ -93,7 +97,7 @@ footer { margin-top: 50px; padding-bottom: 44px; font-size: 14px; color: var(--m
 <header class="w">
 <h1><b>pump</b> on the FM-1</h1>
 <p>Eight engines, drums and a sequencer for the M-VAVE FM-1. Search below, or tap a button on the panel.</p>
-<div class="cta"><a class="btn hot" href="https://github.com/matthettich/pump/tree/main/fm1/firmware">Get the firmware</a><a class="btn" href="https://matthettich.github.io/pump/fm1/">Presets page</a></div>
+<div class="cta"><a class="btn hot" href="https://github.com/matthettich/pump/tree/main/fm1/firmware">Get the firmware</a><a class="btn" href="https://matthettich.github.io/pump/fm1/">Presets page</a><button type="button" id="install" hidden>Put it on your phone</button></div>
 </header>
 <div class="find" role="search"><div>
 <input type="search" id="q" aria-label="Search the help" placeholder="How do I ... ?" autocomplete="off" spellcheck="false">
@@ -207,6 +211,7 @@ footer { margin-top: 50px; padding-bottom: 44px; font-size: 14px; color: var(--m
 </section>
 <section class="grp"><h3>Installing</h3>
 <details class="e" id="h-install" data-k="flash upgrade new version fwsc file"><summary>Install or update the firmware</summary><div class="body"><ol><li>Back up your FM-1 first.</li><li>Save your own presets to a file with the <a href="https://matthettich.github.io/pump/fm1/">presets page</a> (needs r12 or later).</li><li>Get the newest file ending in .fwsc from the project's firmware folder.</li><li>Install it with your usual FM-1 firmware installer.</li></ol></div></details>
+<details class="e" id="h-phone" data-k="app pwa install home screen offline phone guide manual android iphone"><summary>Put this guide on your phone</summary><div class="body"><p><b>Android, in Chrome:</b> tap PUT IT ON YOUR PHONE at the top. If it isn't there, open Chrome's menu and choose Add to Home screen, then Install.<br><b>iPhone, in Safari:</b> tap Share, then Add to Home Screen.</p><p>It then opens like an app and works without a connection. It updates itself whenever you open it online.</p></div></details>
 <details class="e" id="h-older" data-k="downgrade rollback previous"><summary>Go back to an older version</summary><div class="body"><ol><li>Save your own presets to a file with the <a href="https://matthettich.github.io/pump/fm1/">presets page</a> first.</li><li>Install the older file.</li></ol><p>Before r19 there is no ACID, and before r22 there is no OPL, so those presets go missing. r10 and earlier have no presets of your own at all.</p></div></details>
 <details class="e" id="h-speed" data-k="benchmark cpu load performance"><summary>Test the speed of my FM-1</summary><div class="body"><ol><li>Press <kbd>GLO</kbd>, then <kbd>SEL</kbd> for the second page.</li><li>Turn <kbd>K4</kbd> SPEED to ON. It plays heavy sounds for about 20 seconds.</li><li>Read the table. Press any button to close it.</li></ol></div></details>
 </section>
@@ -257,6 +262,16 @@ footer { margin-top: 50px; padding-bottom: 44px; font-size: 14px; color: var(--m
 <p><a href="https://matthettich.github.io/pump/fm1/">Presets page: move sounds to and from the FM-1</a></p>
 </main>
 <footer class="w"><div>pump on the FM-1 · <a href="https://matthettich.xyz/">wake</a></div></footer>
+<script>
+/* on the home screen, and without a connection (sw.js) */
+(() => {
+  const b = document.getElementById('install'); let ask = null;
+  addEventListener('beforeinstallprompt', e => { e.preventDefault(); ask = e; b.hidden = false; });
+  addEventListener('appinstalled', () => { b.hidden = true; ask = null; });
+  b.addEventListener('click', async () => { if (!ask) return; const a = ask; ask = null; b.hidden = true; a.prompt(); await a.userChoice; });
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+})();
+</script>
 <script>
 "use strict";
 const q = document.getElementById("q"), clear = document.getElementById("clear"), none = document.getElementById("none");
