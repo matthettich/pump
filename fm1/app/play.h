@@ -4,8 +4,8 @@
 
 volatile float dsp_lfo[LF_NP] = {2.0f, 30.0f, 0.0f, 0.0f};
 volatile float dsp_arp[AR_NP] = {0.0f, 3.0f, 1.0f, 60.0f, 120.0f, 0.0f, 0.0f, 0.0f, 0.0f};
-static const pspec_t *const SPECS[NENG] = {OR_SPEC, MO_SPEC, WO_SPEC, ZI_SPEC, CO_SPEC, AC_SPEC};
-static const int NPS[NENG] = {OR_NP, MO_NP, WO_NP, ZI_NP, CO_NP, AC_NP};
+static const pspec_t *const SPECS[NENG] = {OR_SPEC, MO_SPEC, WO_SPEC, ZI_SPEC, CO_SPEC, AC_SPEC, OL_SPEC};
+static const int NPS[NENG] = {OR_NP, MO_NP, WO_NP, ZI_NP, CO_NP, AC_NP, OL_NP};
 volatile float dsp_tune;
 
 float spec_norm(const pspec_t *s, float v)

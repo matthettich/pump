@@ -37,7 +37,7 @@ int main(void)
     printf("held chords: %d of 500 grew; most sections a sample a voice: %d; not finite: %d\n", grew, worst, bad);
     {   double pk = 0;                             /* everything at once */
         for (it = 0; it < 12000; it++) {
-            if (u() < 0.02f) { int e = u() < 0.6f ? ENG_COIL : (int)(u() * 5.99f); const preset_t *T[NENG] = {OR_PRESET, MO_PRESET, WO_PRESET, ZI_PRESET, CO_PRESET, AC_PRESET}; dsp_set(e, T[e][(int)(u() * 11.9f)].v, 1); if (e == ENG_COIL) for (k = 0; k < CO_NP; k++) v[k] = CO_PRESET[0].v[k]; }
+            if (u() < 0.02f) { int e = u() < 0.6f ? ENG_COIL : (int)(u() * 6.99f); const preset_t *T[NENG] = {OR_PRESET, MO_PRESET, WO_PRESET, ZI_PRESET, CO_PRESET, AC_PRESET, OL_PRESET}; dsp_set(e, T[e][(int)(u() * 11.9f)].v, 1); if (e == ENG_COIL) for (k = 0; k < CO_NP; k++) v[k] = CO_PRESET[0].v[k]; }
             else if (u() < 0.3f && want_eng == ENG_COIL) { float w[MAXP] = {0}; rnd(w); k = (int)(u() * CO_NP * 0.999f); if (k != CO_VOLUME) v[k] = w[k]; dsp_set(ENG_COIL, v, 0); }
             if (u() < 0.2f) dsp_midi(u() < 0.6f ? 0x90 : 0x80, 12 + (int)(u() * 110), (int)(u() * 127));
             if (u() < 0.05f) dsp_midi(0xE0, 0, (int)(u() * 127));

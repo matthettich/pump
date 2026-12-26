@@ -15,12 +15,13 @@ static const int BPM[NKIT] = {112, 128, 142, 134}, ENG_[NKIT] = {ENG_WOB, ENG_CO
 static const char *const LINE[NKIT] = {"a.....a..c......a.....a..d..e...", "a..a..c..a..e..c..a..a..g..e..c.", "a.......d.....c.a......g..e.....", "a...............c.......d......."};
 int main(int c, char **v)
 {
-    static const preset_t *const T[NENG] = {OR_PRESET, MO_PRESET, WO_PRESET, ZI_PRESET, CO_PRESET, AC_PRESET};
+    static const preset_t *const T[NENG] = {OR_PRESET, MO_PRESET, WO_PRESET, ZI_PRESET, CO_PRESET, AC_PRESET, OL_PRESET};
     int k, n, i;
     for (k = 0; k < NKIT; k++) {
         char f[200]; FILE *o; double step = 44100.0 * 60 / BPM[k] / 4, peak = 0, sum[2] = {0, 0}; long at = 0, len = (long)(step * 64) + 44100; int st = -1, sub[NLANE] = {0}, last = -1; double next[NLANE] = {0}, gap[NLANE] = {0}; float L[CH], R[CH];
         unsigned h[11];
         snprintf(f, sizeof f, "%s/kit-%d-%s.wav", c > 1 ? v[1] : ".", k + 1, KIT_NAME[k]); o = fopen(f, "wb");
+        if (!o) { perror(f); return 1; }
         dsp_init(); dsp_set(ENG_[k], T[ENG_[k]][0].v, 1); memset(dv, 0, sizeof dv); dsp_kit.kit = (uint8_t)k; dsp_kit.level = 62; dsp_kit.pump = 60; duck_to = duck_now = 0;
         { float a[256], b[256]; dsp_render(a, b, 256); dsp_render(a, b, 256); }
         h[0] = 0x46464952; h[1] = 36 + (unsigned)len / CH * CH * 4; h[2] = 0x45564157; h[3] = 0x20746d66; h[4] = 16; h[5] = 1 | 2 << 16; h[6] = 44100; h[7] = 176400; h[8] = 4 | 16 << 16; h[9] = 0x61746164; h[10] = (unsigned)len / CH * CH * 4; fwrite(h, 4, 11, o);
@@ -34,8 +35,6 @@ int main(int c, char **v)
             }
             for (n = 0; n < NLANE; n++) if (sub[n] && at >= next[n]) { drum_hit(n, 0.7f - 0.06f * sub[n], 0); sub[n]--; next[n] += gap[n]; }
             { static float a[256], b[256]; static int have; if (at % 256 == 0) { dsp_render(a, b, 256); have = 0; } memcpy(L, a + have, sizeof L); memcpy(R, b + have, sizeof R); have += CH; if (have > 256 - CH) have = 256 - CH; }
-            for (i = 0; i < CH; i++) { L[i] *= 0.55f; R[i] *= 0.55f; }
-            drums_run(L, R);
             for (i = 0; i < CH; i++) { short q[2]; double a = L[i], b = R[i]; peak = fmax(peak, fmax(fabs(a), fabs(b))); sum[s >= 32] += a * a; a = tanh(a * 0.95); b = tanh(b * 0.95); q[0] = (short)(a * 32000); q[1] = (short)(b * 32000); fwrite(q, 2, 2, o); }
         }
         fclose(o); printf("%s: peak %.2f, drums %.1f dB, with the synth %.1f dB\n", KIT_NAME[k], peak, 10 * log10(sum[0] / (step * 32)), 10 * log10(sum[1] / (step * 32)));

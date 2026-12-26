@@ -34,6 +34,7 @@ static void drums_more(float beat);
 static void locks_step(int pat, int step);
 static int locks_on(int pat, int step);
 static float seq_start(const pat_t *p, int k) { return (float)k + ((k & 1) ? 0.01f * (float)p->swing : 0.0f); }
+static float seq_len(const pat_t *p, int k) { return (k + 1 < p->steps ? seq_start(p, k + 1) : (float)p->steps) - seq_start(p, k); }        /* until the next one: SWING makes them long and short */
 /* a voice belongs to a pitch, but the keys, the arpeggiator and the sequencer may each hold the same one: it ends when the
  * last of them lets go. The caller has taken it off its own list */
 static uint32_t live[4];                 /* the pitches held by hand or by MIDI */
@@ -154,7 +155,7 @@ static void seq_tick(void)               /* a chunk */
             locks_step(sq.pat, sq.k);    /* (before its notes; a step may have locks and no notes) */
             if (s->n[0] && s->len) {
             sq.reps = (s->play & 15) - 1;
-            sq.rdt = 1.0f / (float)(sq.reps + 1); sq.rk = sq.k; sq.rt = seq_start(p, sq.k) + sq.rdt;
+            sq.rdt = seq_len(p, sq.k) / (float)(sq.reps + 1); sq.rk = sq.k; sq.rt = seq_start(p, sq.k) + sq.rdt;
             seq_hit(p, sq.k, seq_start(p, sq.k), sq.reps ? 0.8f * sq.rdt : 64.0f);
             }
         }

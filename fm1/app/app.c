@@ -1,4 +1,4 @@
-/* pump on the FM-1: ORBIT, MODAL, WOB, ZIP and COIL, their controls and their pictures. Copyright (c) 2026 wake.
+/* pump on the FM-1: ORBIT, MODAL, WOB, ZIP, COIL, ACID and OPL, their controls and their pictures. Copyright (c) 2026 wake.
  *
  *   PRESET    every preset of every engine, one list: the engine changes as you pass from one to the next
  *   ALGO      the next engine
@@ -9,15 +9,16 @@
 #include "dsp.h"
 #include "fastmath.h"
 
-static const char *const ENG_NAME[NENG] = {"ORBIT", "MODAL", "WOB", "ZIP", "COIL", "ACID"};
-static const pspec_t *const SPEC[NENG] = {OR_SPEC, MO_SPEC, WO_SPEC, ZI_SPEC, CO_SPEC, AC_SPEC};
-static const preset_t *const PRE[NENG] = {OR_PRESET, MO_PRESET, WO_PRESET, ZI_PRESET, CO_PRESET, AC_PRESET};
-static const int NPRE[NENG] = {OR_NPRESET, MO_NPRESET, WO_NPRESET, ZI_NPRESET, CO_NPRESET, AC_NPRESET};
+static const char *const ENG_NAME[NENG] = {"ORBIT", "MODAL", "WOB", "ZIP", "COIL", "ACID", "OPL"};
+static const pspec_t *const SPEC[NENG] = {OR_SPEC, MO_SPEC, WO_SPEC, ZI_SPEC, CO_SPEC, AC_SPEC, OL_SPEC};
+static const preset_t *const PRE[NENG] = {OR_PRESET, MO_PRESET, WO_PRESET, ZI_PRESET, CO_PRESET, AC_PRESET, OL_PRESET};
+static const int NPRE[NENG] = {OR_NPRESET, MO_NPRESET, WO_NPRESET, ZI_NPRESET, CO_NPRESET, AC_NPRESET, OL_NPRESET};
 #define NPAGE 4
 static const char *const PAGE_NAME[NENG][NPAGE] = {
     {"MAIN", "SHAPE", "MOTION", "ENVELOPE"}, {"MAIN", "OBJECT", "EXCITER", "OUT"}, {"MAIN", "SPECTRUM", "WOBBLE", "ENVELOPE"},
     {"MAIN", "FRAME", "LOOP", "ENVELOPE"}, {"MAIN", "SPRING", "KICK", "RING"},
-    {"MAIN", "ACCENT", "VOICE", "ENVELOPE"}};
+    {"MAIN", "ACCENT", "VOICE", "ENVELOPE"},
+    {"MAIN", "OP 1", "OP 2", "ENVELOPE"}};
 static const uint8_t PAGE[NENG][NPAGE][4] = {
     {{OR_CHAOS, OR_SYNC, OR_CUTOFF, OR_RESO}, {OR_SYSTEM, OR_AXIS, OR_WIDTH, OR_DRIVE},
      {OR_ENV_CHAOS, OR_ENV_CUT, OR_MOD_DECAY, OR_DRIFT_CHAOS}, {OR_ATTACK, OR_DECAY, OR_SUSTAIN, OR_RELEASE}},
@@ -30,7 +31,9 @@ static const uint8_t PAGE[NENG][NPAGE][4] = {
     {{CO_HARMONIC, CO_TENSION, CO_SPREAD, CO_DECAY}, {CO_MODEL, CO_DRIP, CO_TONE, CO_WOBBLE},
      {CO_EXCITE, CO_VELOCITY, CO_WIDTH, CO_VOLUME}, {CO_DECAY, CO_RELEASE, CO_OCTAVE, CO_VOICES}},
     {{AC_CUTOFF, AC_RES, AC_ENV_MOD, AC_DECAY}, {AC_ACCENT, AC_SLIDE, AC_WAVE, AC_DRIVE},
-     {AC_MODEL, AC_SUB, AC_OSC2, AC_DETUNE}, {AC_ATTACK, AC_SUSTAIN, AC_RELEASE, AC_VOLUME}}};
+     {AC_MODEL, AC_SUB, AC_OSC2, AC_DETUNE}, {AC_ATTACK, AC_SUSTAIN, AC_RELEASE, AC_VOLUME}},
+    {{OL_OP1_LEVEL, OL_FEEDBACK, OL_OP1_RATIO, OL_OP1_DECAY}, {OL_OP1_WAVE, OL_OP1_ATTACK, OL_OP1_SUSTAIN, OL_OP1_FINE},
+     {OL_OP2_WAVE, OL_OP2_RATIO, OL_ALGORITHM, OL_VOLUME}, {OL_OP2_ATTACK, OL_OP2_DECAY, OL_OP2_SUSTAIN, OL_OP2_RELEASE}}};
 
 /* the other pages, by their button: every setting of the engine in turn (EDIT), the LFO, the arpeggiator ... */
 enum { V_SOUND, V_EDIT, V_LFO, V_ARP, V_FX, V_GLO, V_SEQ, V_DRUM };
@@ -63,7 +66,7 @@ static const pspec_t DG_SPEC[DG_NP] = {{"TUNE", -100.0f, 100.0f, 1.0f, 0, 1, 1, 
 static const char *const LANE_NAME[NLANE] = {"KICK", "SNARE", "HAT", "PERC"};
 static const pspec_t SPEED_SPEC = {"SPEED", 0.0f, 1.0f, 1.0f, 0, 1, 0, OFF_ON};       /* (as wide as the page has room for) */
 static const pspec_t CLOCK_SPEC = {"CLK OUT", 0.0f, 1.0f, 1.0f, 0, 1, 0, OFF_ON};
-static const int NPS[NENG] = {OR_NP, MO_NP, WO_NP, ZI_NP, CO_NP, AC_NP};
+static const int NPS[NENG] = {OR_NP, MO_NP, WO_NP, ZI_NP, CO_NP, AC_NP, OL_NP};
 
 #define SET_MAGIC 0x504D5035u            /* "PMP5" */
 #define SET_MAGIC4 0x504D5034u           /* "PMP4": without fx2[] */
@@ -318,7 +321,7 @@ static void midi_in(void)
         uint32_t st = (pkt >> 8) & 0xFFu;
         if (st == 0xF8u || (st >= 0xFAu && st <= 0xFCu)) dsp_clock((int)st);
         if ((st & 0xEFu) == 0x89u && ch != 10) {             /* channel 10: the drums, unless the synth is set to it */
-            if (st == 0x99u && pkt >> 24 & 0x7Fu) dsp_midi(0xA0u, (pkt >> 16) & 0x7Fu, (pkt >> 24) & 0x7Fu);
+            if (st == 0x99u && pkt >> 24 & 0x7Fu) dsp_midi(0xF1u, (pkt >> 16) & 0x7Fu, (pkt >> 24) & 0x7Fu);
             continue;
         }
         if (st == 0xF8u) {                   /* MIDI clock: the tempo over each 24 (a quarter note) */
@@ -550,7 +553,7 @@ static int lock_id(int k)                /* the lock number of what K1..K4 turns
     if (pg.view == V_LFO) return k == LF_TO ? -1 : LOCK_LFO(k);
     if ((pg.view != V_SOUND && pg.view != V_EDIT) || i < 0) return -1;
     if ((e == ENG_ORBIT && (i == OR_VOICES || i == OR_VOICE_MODE)) || (e == ENG_MODAL && (i == MO_VOICES || i == MO_VOICE_MODE)) || (e == ENG_WOB && i == WO_LEGATO)
-        || (e == ENG_ZIP && (i == ZI_VOICES || i == ZI_VOICE_MODE)) || (e == ENG_COIL && i == CO_VOICES)) return -1;       /* (these let go of what sounds) */
+        || (e == ENG_ZIP && (i == ZI_VOICES || i == ZI_VOICE_MODE)) || (e == ENG_COIL && i == CO_VOICES) || (e == ENG_OPL && (i == OL_VOICES || i == OL_VOICE_MODE))) return -1;       /* (these let go of what sounds) */
     return LOCK_ENG(e, i);
 }
 static int lock_at(int id, int step)     /* its place, -1 none */
@@ -949,6 +952,7 @@ static void turn_k(int k, int32_t e)
     if (set.eng == ENG_ORBIT) again = i == OR_VOICES || i == OR_VOICE_MODE;      /* these set the voices up anew */
     else if (set.eng == ENG_MODAL) again = i == MO_VOICES;
     else if (set.eng == ENG_ZIP) again = i == ZI_VOICES || i == ZI_VOICE_MODE;
+    else if (set.eng == ENG_OPL) again = i == OL_VOICES || i == OL_VOICE_MODE;
     dsp_set(set.eng, set.v, again);
 }
 static void show(int view)               /* a page's button: there, or back from it */
@@ -1273,6 +1277,7 @@ static void input(void)
             ui.sel = 2;
             if (pg.view == V_DRUM) { turn_drum(DG_STEP, e); num(t, dcur + 1); cat(t, " OF "); num(t, cur_drum()->len); app_say("STEP", t); ui.bar = 1; continue; }
             dsp_cur = clamp(clamp(dsp_cur, 0, cur_pat()->steps - 1) + e, 0, cur_pat()->steps - 1);
+            ui.turned[0] = plat_ms();        /* (the picture stays with it a while) */
             num(t, dsp_cur + 1); cat(t, " OF "); num(t, cur_pat()->steps);
             app_say("STEP", t);
             ui.bar = 1;
@@ -1290,7 +1295,7 @@ static void input(void)
 void app_input_only(void) { input(); }
 
 /* ---- drawing: colours add on the black, so the paths glow where they cross */
-static const uint8_t HUE[NENG + 1 + COIL_VOICES][3] = {{0xBE, 0x8C, 0xFF}, {0xFF, 0xC1, 0x5E}, {0xA3, 0x6B, 0xFF}, {0xF2, 0xFF, 0x3D}, {0x4D, 0xE8, 0xD0}, {0x7C, 0xFF, 0x5A},
+static const uint8_t HUE[NENG + 1 + COIL_VOICES][3] = {{0xBE, 0x8C, 0xFF}, {0xFF, 0xC1, 0x5E}, {0xA3, 0x6B, 0xFF}, {0xF2, 0xFF, 0x3D}, {0x4D, 0xE8, 0xD0}, {0x7C, 0xFF, 0x5A}, {0x4A, 0x9C, 0xFF},
     {0xFF, 0x3D, 0xA8}, {0x4D, 0xE8, 0xD0}, {0xFF, 0x8A, 0x4A}, {0x9B, 0x8C, 0xFF}, {0xE8, 0xF0, 0x5A}};
 enum { H_LOOP = NENG, H_SPRING };        /* past the engines' own: ZIP's loop, COIL's four springs */
 static uint16_t shade(int e, float a, float white)
@@ -1495,6 +1500,35 @@ static void view_acid(float dt)          /* two cycles as they come out, the fil
     i = (int)(fm_clampf(cap, 0.0f, 1.0f) * 92.0f);
     cv_rect(226, 104 - i, 8, i, shade(H_LOOP, 1.0f, 0.0f));
     if (!on && !seen) cv_text((VW - text_w(&FONT_XS, "PLAY A NOTE")) / 2, 84, &FONT_XS, "PLAY A NOTE", C_GRAY);
+}
+static void view_opl(float dt)           /* two cycles in fat pixels, as a card of its time would have drawn them, and the operators' levels: 1 into 2, or beside it */
+{
+    static float cur[ZIP_WAVE], lev[2];
+    static uint32_t seen;
+    int i, k, j, on = dsp_view.voices != 0, add = set.v[OL_ALGORITHM] >= 0.5f;
+    float top = 0.1f;
+    int32_t py = 0;
+    if (dsp_view.zgrab != seen) { seen = dsp_view.zgrab; for (i = 0; i < ZIP_WAVE; i++) cur[i] = dsp_view.zw[i]; }
+    else if (!on) for (i = 0; i < ZIP_WAVE; i++) cur[i] *= fm_maxf(0.0f, 1.0f - 6.0f * dt);
+    for (i = 0; i < ZIP_WAVE; i++) top = fm_maxf(top, fm_fabsf(cur[i]));
+    top = 10.0f / fm_maxf(0.3f, top);
+    for (i = 0; i < 58; i++) {           /* pixels of 4 */
+        float a = cur[2 * i] * top;
+        int32_t y = (int32_t)(a + (a < 0.0f ? -0.5f : 0.5f)), lo = i && py < y ? py + 1 : y, hi = i && py > y ? py - 1 : y;
+        if (lo > hi) lo = hi = y;
+        cv_rect(4 + i * 4, 49, 3, 1, C_LINE);
+        for (j = lo; j <= hi; j++) cv_rect(4 + i * 4, 48 - j * 4, 3, 3, shade(ENG_OPL, on ? j == y ? 1.0f : 0.55f : 0.45f, j == y && on ? 0.35f : 0.0f));
+        py = y;
+    }
+    for (k = 0; k < 2; k++) {
+        char t[2] = {(char)('1' + k), 0};
+        lev[k] += ((on ? dsp_view.clev[k] : 0.0f) - lev[k]) * fm_minf(1.0f, 20.0f * dt);
+        cv_text(4, 99 + k * 18, &FONT_XS, t, C_GRAY);
+        for (i = 0; i < 24; i++) cv_rect(18 + i * 8, 102 + k * 18, 6, 9, lev[k] * 24.0f > (float)i ? shade(k || add ? ENG_OPL : H_LOOP, 0.45f + 0.023f * (float)i, 0.0f) : C_LINE);
+    }
+    if (add) { cv_rect(222, 106, 8, 1, C_GRAY); cv_rect(222, 124, 8, 1, C_GRAY); cv_rect(230, 106, 1, 19, C_GRAY); }
+    else { cv_rect(214, 106, 12, 1, C_GRAY); cv_rect(226, 106, 1, 18, C_GRAY); cv_rect(214, 124, 13, 1, C_GRAY); cv_rect(215, 123, 1, 3, C_GRAY); cv_rect(216, 122, 1, 5, C_GRAY); }
+    if (!on && !seen) cv_text((VW - text_w(&FONT_XS, "PLAY A NOTE")) / 2, 72, &FONT_XS, "PLAY A NOTE", C_GRAY);
 }
 static void view_coil(float dt)
 {
@@ -1702,6 +1736,7 @@ static void draw_view(uint32_t now)
         else if (set.eng == ENG_WOB) view_wob(dt);
         else if (set.eng == ENG_ZIP) view_zip(dt);
         else if (set.eng == ENG_ACID) view_acid(dt);
+        else if (set.eng == ENG_OPL) view_opl(dt);
         else view_coil(dt);
     }
     cv_blit(0, VY);

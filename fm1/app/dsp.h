@@ -1,9 +1,9 @@
-/* pump on the FM-1: ORBIT, MODAL, WOB, ZIP, COIL and ACID in single precision. Copyright (c) 2026 wake. */
+/* pump on the FM-1: ORBIT, MODAL, WOB, ZIP, COIL, ACID and OPL in single precision. Copyright (c) 2026 wake. */
 #pragma once
 #include <stdint.h>
 #include "presets.h"
 
-enum { ENG_ORBIT, ENG_MODAL, ENG_WOB, ENG_ZIP, ENG_COIL, ENG_ACID, NENG };
+enum { ENG_ORBIT, ENG_MODAL, ENG_WOB, ENG_ZIP, ENG_COIL, ENG_ACID, ENG_OPL, NENG };
 #define DSP_CHUNK 32                     /* the control tick, as in the plugins */
 #define ORBIT_VOICES 6                   /* the plugins have 8; these are what one core carries */
 #define MODAL_VOICES 6
@@ -12,6 +12,7 @@ enum { ENG_ORBIT, ENG_MODAL, ENG_WOB, ENG_ZIP, ENG_COIL, ENG_ACID, NENG };
 #define ZIP_LOOP 2048                    /* the longest loop, samples (the plugin's: 4096) */
 #define ZIP_WAVE 116                     /* points of its picture */
 #define COIL_VOICES 4
+#define OPL_VOICES 8
 #define TRAIL 512                        /* points of ORBIT's path (a power of two) */
 
 /* the LFO and the arpeggiator: written by the main loop a float at a time, read by the render */
@@ -61,11 +62,11 @@ void dsp_clock(int st);                                  /* render context: MIDI
 /* parameter locks (locks.h) */
 #define NLOCK 116                        /* a pattern */
 /* a setting's number, as it stands in what is saved, so none may move: the first five engines' settings, MAXP each; the first
- * twelve of the effects'; the LFO's four; ACID's; the later effects'; and on from LOCK_IDS what comes after */
+ * twelve of the effects'; the LFO's four; ACID's; the later effects'; OPL's; and on from LOCK_IDS what comes after */
 #define LOCK_FX(i) ((i) < 12 ? 280 + (i) : 340 + (i))
 #define LOCK_LFO(i) (292 + (i))
-#define LOCK_ENG(e, i) (((e) < 5 ? (e) * MAXP : 296) + (i))
-#define LOCK_IDS (LOCK_FX(FX_NP - 1) + 1)
+#define LOCK_ENG(e, i) (((e) < 5 ? (e) * MAXP : (e) == ENG_ACID ? 296 : 368) + (i))
+#define LOCK_IDS (368 + MAXP)
 enum { LK_FX = -2, LK_LFO = -3, LK_NONE = -1 };
 static inline int lock_what(int id, int *i)      /* whose it is: an engine, LK_FX, LK_LFO; and *i which of theirs */
 {
@@ -75,7 +76,8 @@ static inline int lock_what(int id, int *i)      /* whose it is: an engine, LK_F
     if (id < 292) { *i = id - 280; return LK_FX; }
     if (id < 296) { *i = id - 292; return LK_LFO; }
     if (id < 296 + MAXP) { *i = id - 296; return ENG_ACID; }
-    *i = id - 340; return LK_FX;
+    if (id >= 368) { *i = id - 368; return ENG_OPL; }
+    *i = id - 340; return id < 340 + FX_NP ? LK_FX : LK_NONE;
 }
 extern const pspec_t LF_SPEC[LF_NP], FX_SPEC[FX_NP];
 extern uint32_t dsp_lock[NPAT][NLOCK];
@@ -121,7 +123,7 @@ typedef struct {
     volatile float zw[ZIP_WAVE];         /* ZIP: the newest voice's loop, its peak at 1 */
     volatile int zlen;
     volatile uint32_t zgrab;             /* loops grabbed so far */
-    volatile float clev[COIL_VOICES];    /* COIL: each voice's level */
+    volatile float clev[COIL_VOICES];    /* COIL: each voice's level; OPL: its two operators' */
     volatile uint32_t chit[COIL_VOICES]; /* and its kicks so far */
 } dsp_view_t;
 extern dsp_view_t dsp_view;

@@ -206,7 +206,10 @@ static void fx_run(float *L, float *R)   /* a chunk */
             }
             fx.wf++;
         }
-    } else fx.fla = fx.fdl[0] = fx.fdl[1] = 0.0f;
+    } else if (fx.fdl[0] > 0.0f) {       /* off: and empty, or its next time would begin with what played now */
+        fx.fla = fx.fdl[0] = fx.fdl[1] = fx.ffb[0] = fx.ffb[1] = 0.0f;
+        for (i = 0; i < FXF; i++) fxf[0][i] = fxf[1][i] = 0;
+    }
     t = fxp[FX_WARBLE] * 0.01f;
     if (t > 0.0f || fx.wow > 1e-4f) {    /* a short delay that wanders: none at 0, so it comes and goes without a click */
         float was = fx.wow, m0, m1;

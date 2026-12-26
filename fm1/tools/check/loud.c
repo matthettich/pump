@@ -44,9 +44,9 @@ static double lufs(int e, const preset_t *p, const int *note, int nn, float *pea
 #define TARGET -14.0                     /* of notes and chords together */
 #define PEAK_ONE 2.0                     /* dBFS, before the limiter: what a sharp attack may ask for at most, of a note */
 #define PEAK_CHORD 9.0                   /* and of a chord */
-static const preset_t *const T[NENG] = {OR_PRESET, MO_PRESET, WO_PRESET, ZI_PRESET, CO_PRESET, AC_PRESET};
-static const int N[NENG] = {OR_NPRESET, MO_NPRESET, WO_NPRESET, ZI_NPRESET, CO_NPRESET, AC_NPRESET}, VOL[NENG] = {OR_VOLUME, MO_VOLUME, WO_VOLUME, ZI_VOLUME, CO_VOLUME, AC_VOLUME};
-static const char *const EN[NENG] = {"ORBIT", "MODAL", "WOB", "ZIP", "COIL", "ACID"};
+static const preset_t *const T[NENG] = {OR_PRESET, MO_PRESET, WO_PRESET, ZI_PRESET, CO_PRESET, AC_PRESET, OL_PRESET};
+static const int N[NENG] = {OR_NPRESET, MO_NPRESET, WO_NPRESET, ZI_NPRESET, CO_NPRESET, AC_NPRESET, OL_NPRESET}, VOL[NENG] = {OR_VOLUME, MO_VOLUME, WO_VOLUME, ZI_VOLUME, CO_VOLUME, AC_VOLUME, OL_VOLUME};
+static const char *const EN[NENG] = {"ORBIT", "MODAL", "WOB", "ZIP", "COIL", "ACID", "OPL"};
 static int cmpd(const void *a, const void *b) { double x = *(const double *)a, y = *(const double *)b; return x < y ? -1 : x > y; }
 int main(int c, char **v)
 {

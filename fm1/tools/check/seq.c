@@ -23,7 +23,7 @@ static void clear(void) { int p, i; memset(dsp_lock, 0, sizeof dsp_lock); dsp_lo
 static float u(void) { return (float)rand() / (float)RAND_MAX; }
 int main(void)
 {
-    static const preset_t *const T[NENG] = {OR_PRESET, MO_PRESET, WO_PRESET, ZI_PRESET, CO_PRESET, AC_PRESET};
+    static const preset_t *const T[NENG] = {OR_PRESET, MO_PRESET, WO_PRESET, ZI_PRESET, CO_PRESET, AC_PRESET, OL_PRESET};
     int e, i, k;
     dsp_init(); clear();
     {   /* 16ths at 120: a step every 5512.5 samples, over 64 rounds */
@@ -78,7 +78,7 @@ int main(void)
         }
         printf("locks: %d values, the furthest off by %.5f %% of its knob\n", n, 100 * wide); fail(wide > 1e-3, "lock values");
         for (e = 0; e < NENG; e++) {
-            static const int WHAT[NENG] = {OR_CUTOFF, MO_MATERIAL, WO_CUTOFF, ZI_CUTOFF, CO_HARMONIC, AC_CUTOFF};
+            static const int WHAT[NENG] = {OR_CUTOFF, MO_MATERIAL, WO_CUTOFF, ZI_CUTOFF, CO_HARMONIC, AC_CUTOFF, OL_OP1_LEVEL};
             int q = WHAT[e], ok = 1;
             clear(); dsp_patn = 0; dsp_set(e, T[e][0].v, 1); run(3); v0 = P[q];
             dsp_pat[0].s[0].n[0] = dsp_pat[0].s[4].n[0] = dsp_pat[0].s[8].n[0] = 60; dsp_pat[0].s[0].len = dsp_pat[0].s[4].len = dsp_pat[0].s[8].len = 8;
@@ -269,6 +269,22 @@ int main(void)
             if (k % 30 == 0) { dsp_play = rand() % 4 != 0; dsp_patn = rand() % NPAT; for (i = 0; i < NLANE; i++) for (j = 0; j < NSTEP; j++) dsp_drum[dsp_patn].s[i][j] = (uint8_t)(rand() % 2 ? rand() : 0); dsp_drum[dsp_patn].len = (uint8_t)(1 + rand() % 64); }
             dsp_kit.kit = (uint8_t)(rand() % NKIT); dsp_kit.pump = (uint8_t)(rand() % 101); dsp_kit.level = 100; for (i = 0; i < NLANE; i++) for (j = 0; j < DK_NP; j++) dsp_kit.knob[i][j] = (int8_t)(rand() % 201 - 100);
             dsp_drum_key(rand() % 4, 1 + rand() % 127); dsp_midi(0x90, 30 + rand() % 60, 100); q = run(1 + rand() % 8); if (q > 0.8911) { printf("drums over the ceiling %.3f\n", q); off++; }
+        }
+        {   /* several hits in a step: all of them where SWING makes it short; none after a mute or an all sound off; and pressure on a key is no drum */
+            int c, w;
+            for (c = 0; c < 4; c++) {
+                dsp_play = 0; dsp_midi(0xB0, 120, 0); run(4); memset(dsp_drum, 0, sizeof dsp_drum); for (i = 0; i < NPAT; i++) dsp_drum[i].len = 16;
+                dsp_kit = (drum_set_t){0, 0, 75, 0, {{0}}}; dsp_pat[0].steps = 16; dsp_pat[0].rate = 3; dsp_pat[0].swing = 60; dsp_patn = 0; dsp_song.on = 0; dsp_bpm(60);
+                dsp_drum[0].s[DR_HAT][1] = DS_HIT | 3 << 2; w = (int)dsp_view.dhit[DR_HAT]; dsp_play = 1;
+                for (i = 0; i < 200 && (int)dsp_view.dhit[DR_HAT] == w; i++) run(1);
+                if (c == 1) dsp_kit.mute = 1 << DR_HAT;
+                if (c == 2) dsp_midi(0xB0, 120, 0);
+                if (c == 3) { m = (int)dsp_view.dhit[DR_KICK]; dsp_midi(0xA0, 36, 100); }
+                run(40); w = (int)dsp_view.dhit[DR_HAT] - w;
+                fail(w != (c == 1 || c == 2 ? 1 : 4), c == 1 ? "a mute stops the step's other hits" : c == 2 ? "all sound off stops them" : "four hits in a short step");
+                if (c == 3) fail((int)dsp_view.dhit[DR_KICK] != m, "key pressure is no drum");
+            }
+            dsp_pat[0].swing = 0;
         }
         dsp_play = 0; dsp_midi(0xB0, 120, 0); run(4); q = run(4); fail(q > 1e-4, "all sound off takes the drums too");
     }

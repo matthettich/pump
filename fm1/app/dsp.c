@@ -948,7 +948,7 @@ typedef struct {
     float inv, comp;                     /* the filter's, at the end of the last chunk; inv 0: a new note */
 } zv_t;
 static zv_t zv[ZIP_VOICES];
-static union { int16_t zip[ZIP_VOICES][2][2][ZIP_LOOP]; float coil[COIL_VOICES][3][2048]; } zcmem POOL;   /* one engine plays at a time */
+static union { int16_t zip[ZIP_VOICES][2][2][ZIP_LOOP]; float coil[COIL_VOICES][3][2048]; struct { uint16_t log[2][1024], exp[256], sine[256]; } opl; } zcmem POOL;   /* one engine plays at a time */
 #define zbuf zcmem.zip
 static float zre[4096] POOL, zim[4096] POOL, zshape[2048] POOL;     /* one frame's workspace; tilt and the two cuts by bin */
 static float zpow[256];                                     /* a stored byte as a power */
@@ -1897,6 +1897,8 @@ static void coil_render(float *L, float *R)
 
 /* ------------------------------------------------------------------ ACID --- */
 #include "acid.h"
+/* ------------------------------------------------------------------- OPL --- */
+#include "opl.h"
 
 /* ------------------------------------------------------------------ host --- */
 static void voice_cmd(int kind, int voice, int note, float vel)
@@ -1906,6 +1908,7 @@ static void voice_cmd(int kind, int voice, int note, float vel)
     else if (eng == ENG_WOB) wob_cmd(kind, voice, note, vel);
     else if (eng == ENG_ZIP) zip_cmd(kind, voice, note, vel);
     else if (eng == ENG_ACID) acid_cmd(kind, voice, note, vel);
+    else if (eng == ENG_OPL) opl_cmd(kind, voice, note, vel);
     else coil_cmd(kind, voice, note, vel);
 }
 static void apply(int fresh)
@@ -1915,12 +1918,13 @@ static void apply(int fresh)
     else if (eng == ENG_WOB) wob_apply(fresh);
     else if (eng == ENG_ZIP) zip_apply(fresh);
     else if (eng == ENG_ACID) acid_apply(fresh);
+    else if (eng == ENG_OPL) opl_apply(fresh);
     else coil_apply(fresh);
     if (fresh) { vol_now = vol_to; newest = 0; }
     dsp_view.eng = eng;
 }
 
-static const int NV[NENG] = {ORBIT_VOICES, MODAL_VOICES, 1, ZIP_VOICES, COIL_VOICES, 1};     /* the voices an engine has */
+static const int NV[NENG] = {ORBIT_VOICES, MODAL_VOICES, 1, ZIP_VOICES, COIL_VOICES, 1, OPL_VOICES};     /* the voices an engine has */
 #include "seq.h"
 #include "drums.h"
 #include "play.h"
@@ -1978,8 +1982,8 @@ static void sound_take(int at)           /* a pattern begins and brings its soun
 static void midi_run(uint32_t st, uint32_t d1, uint32_t d2)
 {
     int i;
+    if (st == 0xF1u) { drum_in(drum_of((int)d1), (float)d2 / 127.0f); return; }           /* (channel 10's, from midi_in: a number no MIDI message with a note has) */
     switch (st & 0xF0u) {
-    case 0xA0: drum_in(drum_of((int)d1), (float)d2 / 127.0f); break;         /* (channel 10's, from midi_in) */
     case 0x90: if (d2) { note_in((int)d1, (float)d2 / 127.0f); break; }   /* fall through: velocity 0 is off */
     /* fallthrough */
     case 0x80: note_out((int)d1); break;
@@ -2149,6 +2153,7 @@ void dsp_render(float *l, float *r, int n)
         else if (eng == ENG_WOB) wob_render(l + c, r + c);
         else if (eng == ENG_ZIP) zip_render(l + c, r + c);
         else if (eng == ENG_ACID) acid_render(l + c, r + c);
+        else if (eng == ENG_OPL) opl_render(l + c, r + c);
         else coil_render(l + c, r + c);
         for (i = c; i < c + CH; i++) {                   /* volume and the fade */
             float g;
