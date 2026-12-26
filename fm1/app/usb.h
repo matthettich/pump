@@ -66,6 +66,8 @@ static void dx_read(int what)
         for (k = 0; k < m; k++) sx_byte(b[i + k]);
     }
 }
+static int dx_pat = -1;                  /* the beat whose steps came last, */
+static uint32_t dx_sum;                  /* and they: its locks are for these alone */
 static int dx_write(int what, const uint8_t *q, uint32_t n)
 {
     static const uint8_t LO[5] = {BASS_LO, 0, 0, 0, 0}, HI[5] = {BASS_HI, 100, 64, 100, 100};
@@ -85,8 +87,10 @@ static int dx_write(int what, const uint8_t *q, uint32_t n)
         p->len = b[0];
         for (k = 0; k < NLANE; k++) for (i = 0; i < NSTEP; i++) p->s[k][i] = b[3 + k * NSTEP + i];
         for (i = 0; i < NSTEP; i++) { int v = b[3 + NLANE * NSTEP + i]; p->note[i] = (uint8_t)(v >= BASS_LO && v <= BASS_HI ? v : 0); }
-        dcur = 0;
-    } else if (what < 2 * NPAT) for (i = 0; i < NDLOCK; i++) {
+        dcur = 0; bkey = -1; bgone = 0;      /* (a key held on the old one's step) */
+        dx_pat = what; dx_sum = drum_sum(p);
+    } else if (what < 2 * NPAT && (what - NPAT != dx_pat || drum_sum(&dsp_drum[dx_pat]) != dx_sum)) return WHY_OTHER;
+    else if (what < 2 * NPAT) for (i = 0; i < NDLOCK; i++) {
         uint32_t w = (uint32_t)b[4 * i] | (uint32_t)b[4 * i + 1] << 8 | (uint32_t)b[4 * i + 2] << 16 | (uint32_t)b[4 * i + 3] << 24;
         dsp_drum[what - NPAT].lock[i] = dl_ok(w) ? w : 0u;
     } else {

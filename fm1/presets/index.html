@@ -183,18 +183,25 @@ function drawFm() {
 /* ---- beats and drums (drums.js) */
 let tpSong = null;
 function saveAs(o, name) { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(o)], { type: "application/json" })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000); }
-const sounds = async () => DR.soundsFrom((await ask(6, 16)).slice(1));
-async function put(what, bytes) { const b = await ask(7, what, ...bytes); if (b[1]) throw new Error("The FM-1 didn’t take it: " + (WHY[b[1]] || "unknown") + "."); }
+function one() {                                                    // everything of a transfer with the FM-1 it began with
+  const d = dev; return (...a) => { if (dev !== d) throw new Error("The connection changed, so this stopped."); return ask(...a); };
+}
+const sounds = async (q = ask) => DR.soundsFrom((await q(6, 16)).slice(1));
+async function put(what, bytes, q = ask) { const b = await q(7, what, ...bytes); if (b[1]) throw new Error(b[1] === 5 ? "The beat was changed by another edit on the FM-1 while it was being sent. Send it again." : "The FM-1 didn’t take it: " + (WHY[b[1]] || "unknown") + "."); }
 async function saveBeats() {
-  const s = await sounds(), beats = [];
-  for (let p = 0; p < 8; p++) { const t = DR.beatFrom((await ask(6, p)).slice(1), (await ask(6, 8 + p)).slice(1)); beats.push(t.lanes.some(l => l.slice(0, t.len).some(Boolean)) ? t : null); }
+  const q = one(), s = await sounds(q), beats = [];
+  for (let p = 0; p < 8; p++) {
+    let a, l, z, n = 0;
+    do { if (n++ > 4) throw new Error("Beat " + (p + 1) + " kept changing while it was read. Leave the FM-1 alone for a moment and try again."); a = await q(6, p); l = await q(6, 8 + p); z = await q(6, p); } while (a.join() !== z.join());
+    const t = DR.beatFrom(a.slice(1), l.slice(1)); beats.push(t.lanes.some(l => l.slice(0, t.len).some(Boolean)) ? t : null);
+  }
   const n = beats.filter(Boolean).length;
   if (!n) return say("There are no beats on the FM-1 yet.", true);
-  const { file, left } = DR.project(beats, s);
+  const { file, left, late } = DR.project(beats, s);
   saveAs(file, "FM-1 beats.thunder");
-  say("Saved " + n + " beat" + (n > 1 ? "s" : "") + " and the kit to a file." + (left ? " Locks other than TUNE and LEVEL stay behind (" + left + " step" + (left > 1 ? "s" : "") + ")." : ""));
+  say("Saved " + n + " beat" + (n > 1 ? "s" : "") + " and the kit to a file." + (left ? " Locks other than TUNE and LEVEL stay behind (" + left + " step" + (left > 1 ? "s" : "") + ")." : "") + (late ? " Thunder Plus has one swing for the whole song, up to 75%, so some beats swing differently there." : ""));
 }
-async function saveKit() { saveAs({ app: "thunder-presets", v: 1, voices: [], layers: [], kits: [{ name: "FM-1 kit", kit: DR.kitTo(await sounds(), "FM-1 kit", 125) }] }, "FM-1 kit.json"); say("Saved the drum kit to a file."); }
+async function saveKit() { saveAs({ app: "thunder-presets", v: 1, voices: [], layers: [], kits: [{ name: "FM-1 kit", kit: DR.kitTo(await sounds(one()), "FM-1 kit", 125) }] }, "FM-1 kit.json"); say("Saved the drum kit to a file."); }
 const take = () => [...document.querySelectorAll("#lanes select")].map(e => +e.value);
 function option(s, v, t) { const o = document.createElement("option"); o.value = v; o.textContent = t; s.append(o); }
 function drawPart() {                                               // the pads that play in this part first, and a guess at who is who
@@ -210,17 +217,18 @@ function showSong(j) {
   drawPart();
 }
 async function sendBeat() {
-  const part = tpSong.parts[+$("part").value], t = DR.beatOf(part, take(), tpSong.pads, await sounds()), p = +$("into").value;
+  const q = one(), part = tpSong.parts[+$("part").value], t = DR.beatOf(part, take(), tpSong.pads, await sounds(q)), p = +$("into").value;
   if (!t.lanes.some(l => l.some(Boolean))) return say("Those pads don’t play in this part. Choose others.", true);
   const b = DR.beatTo(t);
-  await put(p, b.steps); await put(8 + p, b.locks);
-  say("Beat " + (p + 1) + " is on the FM-1." + (b.lost ? " " + b.lost + " settings of its steps didn’t fit." : "") + " Press SAVE there to keep it.");
+  await put(p, b.steps, q); await put(8 + p, b.locks, q);
+  const now = DR.unpack((await q(6, p)).slice(1)), kept = now[1] !== t.rate || now[2] !== t.swing;
+  say("Beat " + (p + 1) + " is on the FM-1." + (b.lost ? " " + b.lost + " settings of its steps didn’t fit." : "") + (kept ? " It keeps the RATE and SWING of that pattern’s notes." : "") + " Press SAVE there to keep it.");
 }
 async function sendKit() {
-  const r = DR.soundsOf(take(), tpSong.pads, await sounds());
+  const q = one(), r = DR.soundsOf(take(), tpSong.pads, await sounds(q));
   if (!r.done.length) return say("The FM-1 can’t play anything like those pads: they are samples or other engines.", true);
-  await put(16, DR.soundsTo(r.sounds));
-  say("On the FM-1, as near as it comes: " + r.done.join(", ") + "." + (r.not.length ? " Not " + r.not.join(", ") + ": a sample or another engine." : "") + " Press SAVE there to keep it.");
+  await put(16, DR.soundsTo(r.sounds), q);
+  say("On the FM-1, as near as it comes: " + r.done.join(", ") + "." + (r.not.length ? " Not " + r.not.join(", ") + ": a sample or another engine." : "") + (tpSong.parts.length ? " If you sent the beat before, send it again: its tuned steps go by these sounds." : "") + " Press SAVE there to keep it.");
 }
 const ticked = (ul, from) => [...ul.querySelectorAll("input:checked")].map(c => from[+c.dataset.i]);
 

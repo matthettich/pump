@@ -199,12 +199,13 @@ static int dl_which(int i)               /* what a lock calls it, -1 if it can't
     if (lane == DR_BASS) return i == DG_DECAY || i == DG_LEVEL ? i : i == DG_DRIVE ? DL_BDRIVE : i == DG_HOLD ? DL_HOLD : i == DG_PUNCH ? DL_PUNCH : i == DG_BFALL ? DL_BFALL : -1;
     return i < 4 ? i : i >= DG_SWEEP ? DK_SWEEP + i - DG_SWEEP : i == DG_SOUND ? DL_KIT : -1;
 }
-static void dl_put(drum_pat_t *p, int ln, int which, int step, int v)
+static int dl_put(drum_pat_t *p, int ln, int which, int step, int v)
 {
     int i = drum_lock_at(p, ln, which, step);
     if (i < 0) for (i = 0; i < NDLOCK && p->lock[i]; i++) { }
-    if (i == NDLOCK) { app_say("LOCKS", "FULL"); return; }
+    if (i == NDLOCK) { app_say("LOCKS", "FULL"); return 0; }
     p->lock[i] = drum_lock(ln, which, step, v);
+    return 1;
 }
 static int dl_clear(drum_pat_t *p, int ln, int step, int keep)      /* a step's locks (-1: all of the lane's) gone, but for one kind; how many */
 {
@@ -215,7 +216,7 @@ static int dl_clear(drum_pat_t *p, int ln, int step, int keep)      /* a step's 
 static void key_done(void)               /* the step's key is let go */
 {
     drum_pat_t *p = &dsp_drum[bpat];
-    if (bkey >= 0 && bgone && !(p->s[blane][bstep] & 3u)) { dl_clear(p, blane, bstep, -1); if (blane == DR_BASS) p->note[bstep] = 0; }
+    if (bkey >= 0 && bgone && !(p->s[blane][bstep] & 3u)) { dl_clear(p, blane, bstep, -1); if (blane == DR_BASS) p->note[bstep] = 0; ui.pdirty = 1; }
     bkey = -1; bgone = 0;
 }
 static int dl_ok(uint32_t w)             /* a lock from elsewhere: is it one, its value in its range */
@@ -415,6 +416,7 @@ static int patterns_save(void)
 {
     static uint32_t sum[NPAT];
     int i;
+    key_done();                          /* (a step being tapped away goes whole) */
     pats.s.magic = PAT_MAGIC;
     for (i = 0; i < NPAT; i++) pats.s.p[i] = dsp_pat[i];
     pats.s.song = dsp_song;
@@ -864,15 +866,15 @@ static void turn_drum(int i, int32_t e)
         ui.live = -1 - i - lane * 64; ui.live_v = (float)n; ui.live_t = plat_ms();
         k = dsp_view.dstep;
         if (k < 0 || k >= p->len || dsp_view.pat != dsp_patn || !(p->s[lane][k] & 3u)) return;
-        if (i == DG_PITCH) bass_own(k, n); else dl_put(p, lane, which, k, n);
+        if (i == DG_PITCH) bass_own(k, n); else if (!dl_put(p, lane, which, k, n)) { ui.live = 0; return; }
         ui.pdirty = 1;
         return;
     }
     if (own && step_held() && bwas >= 0) { *s = bwas & 3 ? (uint8_t)bwas : DS_HIT; bwas = -1; bgone = 0; }    /* (a step's key held: it was to pick the step, not to change it) */
     if (i == DG_OWN || (own && i == DG_PITCH)) { bass_own(dcur, n); lane_strike(100); return; }
     if (own && which >= 0) {
+        if (!dl_put(p, lane, which, dcur, n)) return;
         if (!(*s & 3u)) *s = DS_HIT;
-        dl_put(p, lane, which, dcur, n);
         ui.pdirty = 1;
         lane_strike(100);
         return;
@@ -887,7 +889,7 @@ static void turn_drum(int i, int32_t e)
         lane_play(100);
     } else if (i == DG_HITS) *s = (uint8_t)((*s & 0xE3u) | (uint32_t)(n - 1) << 2);
     else if (i == DG_CHANCE) {           /* past always: only some times round, or in fills */
-        if (n > 8) dl_put(p, lane, DL_WHEN, dcur, n - 8); else if ((k = drum_lock_at(p, lane, DL_WHEN, dcur)) >= 0) p->lock[k] = 0u;
+        if (n > 8) { if (!dl_put(p, lane, DL_WHEN, dcur, n - 8)) return; } else if ((k = drum_lock_at(p, lane, DL_WHEN, dcur)) >= 0) p->lock[k] = 0u;
         *s = (uint8_t)((*s & 0x1Fu) | (uint32_t)(n > 8 ? 0 : 8 - n) << 5);
     }
     else if (i == DG_SHIFT) {

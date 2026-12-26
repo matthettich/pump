@@ -91,24 +91,25 @@ function pad(v, name) {
 }
 function bassPad(b, stepMs) {
   const drv = 0.2 * 2 ** (0.05 * b.drive);
-  return { name: "BASS", engine: "layers", level: +db(0.62 * 2 ** (0.02 * b.level)).toFixed(1), drive: +Math.sqrt(clamp((drv - 1) / 24, 0, 1)).toFixed(3), choke: 0, fx: [],
+  return { name: "BASS", engine: "layers", level: +db(b.level <= -99 ? 0 : 0.62 * 2 ** (0.02 * b.level)).toFixed(1), drive: +Math.sqrt(clamp((drv - 1) / 24, 0, 1)).toFixed(3), choke: 0, fx: [],
     layers: [{ on: true, type: "sine", a: 0, b: 0, level: 1, tune: b.pitch - 36, fine: 0, pAmt: +(12 * Math.log2(1 + 0.045 * b.punch)).toFixed(2), pDec: +(4000 * 0.8 * 0.03 * 2 ** (0.04 * b.fall) / 6.9).toFixed(1), mode: "AHD", atk: 0.7, hold: Math.round(0.25 * b.hold * stepMs), dec: Math.round(900 * 2 ** (0.02 * b.decay)) }] };
 }
 function kitTo(s, name, stepMs) { return { name, voices: [...s.drums.map((d, n) => pad(voice(d.kit, n, d.knob), LANES[n])), bassPad(s.bass, stepMs)] }; }
 const VEL = [0, 171, 225, 255];                                       // (its gain is the square)
 function row(s, n, sounds) {
-  const c = [], bass = n === 4, note = bass && s.note ? 48 + s.note - sounds.bass.pitch : 48;
+  const c = [], bass = n === 4; let note = bass && s.note ? 48 + s.note - sounds.bass.pitch : 48;
+  if (note < 0) { note += 12; c.push([CMD.PIT, u8(-12)]); }            // (below its lowest note)
   if (s.hits > 1) c.push([CMD.MUL, s.hits]);
   const w = s.locks[K.WHEN] || 0;
   if (w && WHEN[w]) c.push([CMD.NTH, WHEN[w][0] << 4 | WHEN[w][1]]); else if (w >= 12) c.push([CMD.CND, [6, 7, 0, 1][w - 12]]); else if (s.chance < 8) c.push([CMD.CHA, Math.round(255 * s.chance / 8)]);
   if (!bass && K.TUNE in s.locks) { const st = Math.round(0.12 * (s.locks[K.TUNE] - sounds.drums[n].knob[K.TUNE])); if (st) c.push([CMD.PIT, u8(st)]); }
   let v = VEL[s.hard];
-  if (K.LEVEL in s.locks) v = clamp(Math.round(v * 2 ** (0.01 * (s.locks[K.LEVEL] - (bass ? sounds.bass.level : sounds.drums[n].knob[K.LEVEL])))), 1, 255);
+  if (K.LEVEL in s.locks) v = s.locks[K.LEVEL] <= -99 ? 0 : clamp(Math.round(v * 2 ** (0.01 * (s.locks[K.LEVEL] - (bass ? sounds.bass.level : sounds.drums[n].knob[K.LEVEL])))), 1, 255);
   return [note, -1, -1, -1, v, n, ...c.slice(0, 3).flat()];
 }
 function project(beats, sounds) {                                     // beats: by pattern, null for an empty one
   const S = { app: "thunder-song", v: 6, flx256: true, gat00: true, sc2: 1, name: "FM-1 beats", bpm: clamp(sounds.tempo || 120, 40, 300), swing: 50, swingB: 1, lpb: 4, dlen: 16, ticks: 6, phrases: [], plen: [], plpb: [], chains: [], song: [], insts: [], mix: [] };
-  let left = 0;
+  let left = 0, late = beats.some(t => t && t.swing > 50) || new Set(beats.filter(Boolean).map(t => t.swing)).size > 1;       // (one SWING a song there, up to 75 %)
   LANES.forEach((nm, n) => { S.insts.push({ pad: n, name: nm, pan: n < 4 ? Math.round(128 + 127 * voice(sounds.drums[n].kit, n, sounds.drums[n].knob).pan) : 128 }); S.mix.push({ nm }); });
   const first = beats.find(Boolean);
   if (first) S.swing = clamp(Math.round(50 + first.swing / 2), 50, 75);
@@ -129,7 +130,7 @@ function project(beats, sounds) {                                     // beats: 
     S.song.push(line);
   });
   const stepMs = 60000 / S.bpm / RATE[first ? first.rate : 3];
-  return { left, file: { app: "thunder-project", v: 1, song: S, kit: { app: "thunder", v: 1, slots: 16, ...kitTo(sounds, "FM-1 kit", stepMs) } } };
+  return { left, late, file: { app: "thunder-project", v: 1, song: S, kit: { app: "thunder", v: 1, slots: 16, ...kitTo(sounds, "FM-1 kit", stepMs) } } };
 }
 
 /* ---- from Thunder Plus: a song's beats, by pad */
@@ -138,7 +139,7 @@ function heard(v) {                                                   // a pad a
   if (!v || typeof v !== "object") return null;
   const w = { f: 100, sweep: 1, fall: 0.02, ratio: 1, fm: 0, body: 0, bodyt: 0.2, air: 0, airt: 0.05, metal: 0, cut: 3000, res: 0.1, high: 0.5, burst: 1, drive: 1, hold: 1, level: 1, pan: 0 }, e = v.engine || "layers", p = v[e] || {}, vt = 2 ** (num(v.tune, 0) / 12), gain = 10 ** (num(v.level, 0) / 20);
   const bend = (st, tau) => { w.sweep = 2 ** (st / 12); w.fall = clamp(tau * 6.9 / 6 / 0.8, 0.0005, 0.5); };
-  w.drive = 1 + 24 * num(v.drive, 0) ** 2; w.level = clamp(gain, 0.05, 2);
+  w.drive = 1 + 24 * num(v.drive, 0) ** 2; w.level = gain < 1e-3 ? 0 : clamp(gain, 0.05, 2);
   if (e === "layers") {
     const on = (v.layers || []).filter(l => l && l.on && num(l.level, 0.8) > 0.02), size = l => num(l.level, 0.8) ** 2 * Math.sqrt(num(l.dec, 300)), top = f => on.filter(l => l.type in f).sort((a, b) => size(b) - size(a))[0], t = top(TONAL), a = top(NOISE);
     if (!t && !a) return null;

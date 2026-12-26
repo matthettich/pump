@@ -20,5 +20,5 @@ For whoever picks this up. The scripts here are those used so far; their paths (
    - Without a buffer: low-pass and high-pass sweeps, crush, gate at 1/8 and 1/16, ring.
    - From the last beat's sound: stutter at 1/4 to 1/32, reverse, tape stop, half speed. The pool has no room, so they borrow the delay's line (`fxd`, 61,440 bytes: 0.35 s in stereo, 0.7 s in mono, a beat from 86 BPM up); the echoes stop meanwhile and the line is cleared after.
    - Over the synth and the drums together (after `drums_run`, before `limit`). Perhaps recorded into the pattern as locks (numbers from 480 up).
-   - Room (r31): flash 19 KB, some 9 more with `APP_BIG_FONT FONT_M`; RAM 4.5 KB over the reserve; the heaviest sounds are at 92 to 95 %, so an effect has to stay under some 3 % or stand in for the delay and the reverb. Guess: 4 to 6 KB of flash, under 1 KB of RAM.
+   - Room (r32): flash 19 KB, some 9 more with `APP_BIG_FONT FONT_M`; RAM 4.5 KB over the reserve; the heaviest sounds are at 92 to 95 %, so an effect has to stay under some 3 % or stand in for the delay and the reverb. Guess: 4 to 6 KB of flash, under 1 KB of RAM.
 1. Perhaps: clearing a single lock; more notes for COIL and MODAL with the effects on (`fx_limit`), now that there is room; M-VAVE's SMK-37 (the same chip, another panel: 16 RGB pads, 8 encoders, 4 faders; needs its board code, and one to test on).

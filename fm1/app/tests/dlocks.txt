@@ -252,3 +252,35 @@ key 7 up
 wait 60
 expect drums 1
 expect dlocks 0
+# SAVE while an emptied step's key is down: it goes whole
+key 7 down
+wait 40
+key 7 up
+wait 60
+key 7 down
+wait 60
+turn K3 3
+wait 40
+key 7 up
+wait 60
+expect drums 2
+expect dlocks 1
+key 7 down
+wait 40
+key 7 up
+wait 60
+key 7 down
+wait 40
+key 7 up
+wait 60
+expect dlocks 1
+key 7 down
+wait 40
+tap SAVE
+wait 1500
+key 7 up
+wait 60
+reboot
+wait 900
+expect drums 1
+expect dlocks 0

@@ -223,7 +223,7 @@ int main(void)
         /* from every engine to every other, notes held and the delay on or off */
         for (i = 0; i < 400; i++) {
             dsp_fx[FX_MIX] = rand() % 2 * 50; dsp_set(i % 5, T[i % 5][0].v, 1); run(rand() % 3); for (d = 0; d < 8; d++) dsp_midi(0x90, 36 + 5 * d, 100); run(1 + rand() % 3);
-            dsp_fx[FX_MIX] = rand() % 2 * 50; dsp_set(rand() % 5, T[0][0].v, 1); dsp_set(4 - rand() % 2, T[4][0].v, 0); run(1 + rand() % 3); if (i % 5 == 0) for (d = 0; d < 8; d++) dsp_midi(0x80, 36 + 5 * d, 0);
+            dsp_fx[FX_MIX] = rand() % 2 * 50; { int e = rand() % 5; dsp_set(e, T[e][0].v, 1); e = 4 - rand() % 2; dsp_set(e, T[e][0].v, 0); } run(1 + rand() % 3); if (i % 5 == 0) for (d = 0; d < 8; d++) dsp_midi(0x80, 36 + 5 * d, 0);
         }
         { static const int E[4] = {0, 1, 3, 2}; for (i = 0; i < 4; i++) { dsp_fx[FX_MIX] = 0; dsp_midi(0xB0, 120, 0); dsp_set(E[i], T[E[i]][0].v, 1); run(400); for (d = 0; d < 8; d++) dsp_midi(0x90, 36 + 5 * d, 100); run(3); dsp_fx[FX_MIX] = 50; dsp_set(4, T[4][0].v, 1); run(6); } }
         dsp_fx[FX_MIX] = 0; dsp_midi(0xB0, 120, 0); run(3);
