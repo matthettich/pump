@@ -1,0 +1,188 @@
+# the drums' locks: SEQ held on their page, or the step's own key; EDIT, all of a drum's sound; WHEN past CHANCE
+wait 900
+tap SEQ
+wait 60
+tap SEQ
+wait 60
+# the snare
+key 3 down
+wait 60
+key 3 up
+wait 60
+expect lane 1
+key 7 down
+wait 60
+key 7 up
+wait 60
+expect drums 1
+# SEQ held: that step again, not changed; TUNE and DECAY its own
+press SEQ
+wait 400
+expect dlock 1
+key 7 down
+wait 60
+key 7 up
+wait 60
+expect drums 1
+turn K1 30
+turn K2 -20
+wait 60
+expect dlocks 2
+expect see1 30
+shot dlock1.png
+release SEQ
+wait 60
+expect dlock 0
+expect view 7
+expect see1 0
+# a step's key held on an empty step: a hit, with its own
+key 9 down
+wait 60
+turn K1 12
+wait 60
+expect see1 12
+key 9 up
+wait 60
+expect dlocks 3
+expect drums 2
+# EDIT: the rest of its sound; SEL goes round there
+tap EDIT
+wait 40
+expect sub 4
+expect pages 3
+turn K1 25
+wait 60
+expect see1 25
+tap SEL
+wait 40
+expect sub 5
+shot dlock2.png
+turn K1 -40
+wait 60
+tap SEL
+wait 40
+expect sub 6
+turn K2 60
+wait 60
+tap SEL
+wait 40
+expect sub 4
+# a lock of one of those
+key 9 down
+wait 60
+turn K1 5
+wait 60
+key 9 up
+wait 60
+expect dlocks 4
+tap EDIT
+wait 40
+expect sub 0
+# another kit for one step
+tap SEL
+wait 40
+tap SEL
+wait 40
+expect sub 2
+key 9 down
+wait 60
+turn K4 5
+wait 60
+key 9 up
+wait 60
+expect dlocks 5
+expect sound 0
+turn K1 6
+wait 60
+expect sound 6
+# CHANCE past always
+tap SEL
+wait 40
+tap SEL
+wait 40
+tap SEL
+wait 40
+expect sub 1
+turn K3 3
+wait 60
+expect dwhen 3
+expect dlocks 6
+shot dlock3.png
+wav dlocks.wav
+tap PLAY
+wait 2500
+tap PLAY
+wavstop
+# recorded as it is turned
+tap SEL
+wait 40
+tap SEL
+wait 40
+tap SEL
+wait 40
+expect sub 0
+tap REC
+tap PLAY
+turn K3 1
+wait 200
+turn K3 1
+wait 200
+turn K3 1
+wait 200
+turn K3 1
+wait 200
+turn K3 1
+wait 200
+turn K3 1
+wait 200
+turn K3 1
+wait 200
+turn K3 1
+wait 200
+turn K3 1
+wait 200
+turn K3 1
+wait 200
+tap PLAY
+tap REC
+expect dlocks 8
+# copied, saved, and HOME clears the step's
+press SEQ
+wait 300
+tap OCT-
+wait 40
+release SEQ
+wait 60
+tap SAVE
+wait 1500
+expect pdirty 0
+reboot
+wait 900
+expect dlocks 8
+expect sound 6
+press SEQ
+wait 400
+key 7 down
+wait 60
+key 7 up
+wait 60
+tap HOME
+wait 60
+expect dlocks 5
+release SEQ
+wait 60
+# tapped away, its locks go too: accent, soft, none
+key 9 down
+wait 60
+key 9 up
+wait 60
+key 9 down
+wait 60
+key 9 up
+wait 60
+key 9 down
+wait 60
+key 9 up
+wait 60
+expect drums 1
+expect dlocks 0

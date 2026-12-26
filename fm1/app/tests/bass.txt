@@ -10,7 +10,14 @@ wait 60
 key 10 up
 wait 60
 expect lane 4
-expect pages 5
+tap EDIT
+wait 40
+expect sub 4
+expect pages 1
+tap EDIT
+wait 40
+expect sub 0
+expect pages 4
 expect bpitch 36
 # PITCH in semitones, for all steps without a note of their own
 turn K1 -3

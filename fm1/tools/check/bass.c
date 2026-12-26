@@ -21,7 +21,7 @@ static double freq(int from, int to)     /* by its rising zero crossings */
 int main(int c, char **v)
 {
     static const bass_set_t B = BASS_DEFAULTS; int n, i, k, m; double worst = 0, w90 = 0;
-    (void)v; dsp_init(); dsp_kit = (drum_set_t){0, 40, 75, 0, {{0}}}; for (i = 0; i < NPAT; i++) { dsp_pat[i].steps = 16; dsp_pat[i].rate = 3; }
+    (void)v; dsp_init(); dsp_kit = (drum_set_t){{0}, 40, 75, 0, {{0}}}; for (i = 0; i < NPAT; i++) { dsp_pat[i].steps = 16; dsp_pat[i].rate = 3; }
     for (n = BASS_LO; n <= BASS_HI; n++) {       /* in tune, once the sweep is over */
         double f, want = 440 * pow(2, (n - 69) / 12.0); dsp_bass = B; dsp_bass.hold = 64; drums_quiet(); bass_hit(n, 1, 0); k = play(1000);
         f = 1200 * log2(freq(13000, k) / want); worst = fmax(worst, fabs(f)); f = 1200 * log2(freq(3969, k) / want); w90 = fmax(w90, fabs(f));

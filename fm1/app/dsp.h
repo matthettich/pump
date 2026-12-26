@@ -38,19 +38,29 @@ enum { WH_ALWAYS, WH_12, WH_22, WH_13, WH_23, WH_33, WH_14, WH_24, WH_34, WH_44,
 typedef struct { uint8_t steps, rate, swing, mutate; int8_t transpose; uint8_t snd_eng : 4, ramp : 4, snd_pre, spare; step_t s[NSTEP]; } pat_t;     /* ramp: a step's several hits, 1 louder and louder, 2 softer and softer; snd_eng: the engine + 1 of the pattern's own sound, 0 none; snd_pre: its preset, spare: a user preset's fingerprint */
 /* the drums (drums.h): a byte a step, so an empty one is 0: how hard | (hits - 1) << 2 | (8 - chance in eighths) << 5 */
 enum { DR_KICK, DR_SNARE, DR_HAT, DR_PERC, DR_BASS, NLANE, NDRUM = DR_BASS };      /* the bass: a lane as theirs, a voice of its own (bass_set_t), and each step its note */
-enum { DK_TUNE, DK_DECAY, DK_TONE, DK_LEVEL, DK_NP };    /* a lane's knobs, -100 .. 100, 0 as the kit has it */
+/* a drum's knobs, -100 .. 100, 0 as the kit has it: what a lock calls them (so none may move), and after them what else a step may have of its own */
+enum { DK_TUNE, DK_DECAY, DK_TONE, DK_LEVEL, DK_SWEEP, DK_FALL, DK_FM, DK_RATIO, DK_MIX, DK_CUT, DK_RES, DK_TYPE, DK_DRIVE, DK_CRUSH, DK_BURST, DK_PAN, DK_NP,
+       DL_KIT = DK_NP, DL_WHEN, DL_BDRIVE, DL_HOLD, DL_PUNCH, DL_BFALL, DL_NP };
 enum { DS_NONE, DS_SOFT, DS_HIT, DS_ACCENT };
 #define DS_HITS(s) (((s) >> 2 & 7u) + 1u)
 #define DS_CHANCE(s) (8u - ((s) >> 5 & 7u))
-#define NKIT 4
+#define NKIT 8
 extern const char *const KIT_NAME[NKIT];
-typedef struct { uint8_t len, spare[3], s[NLANE][NSTEP], note[NSTEP]; } drum_pat_t;      /* note: the bass's in each step, 0: PITCH's */
-typedef struct { uint8_t kit, pump, level, mute; int8_t knob[NDRUM][DK_NP]; } drum_set_t;       /* (saved as it is) */
+#define NDLOCK 96                        /* the drums' locks, a pattern: 1 << 31 | lane << 19 | which << 14 | step << 8 | value */
+typedef struct { uint8_t len, spare[3], s[NLANE][NSTEP], note[NSTEP]; uint32_t lock[NDLOCK]; } drum_pat_t;      /* note: the bass's in each step, 0: PITCH's */
+static inline uint32_t drum_lock(int lane, int which, int step, int v) { return 1u << 31 | (uint32_t)lane << 19 | (uint32_t)which << 14 | (uint32_t)step << 8 | (uint32_t)(v & 255); }
+static inline int drum_lock_at(const drum_pat_t *p, int lane, int which, int step)      /* its place, -1 none */
+{
+    int i;
+    for (i = 0; i < NDLOCK; i++) if (p->lock[i] >> 8 == drum_lock(lane, which, step, 0) >> 8) return i;
+    return -1;
+}
+typedef struct { uint8_t kit[NDRUM], pump, level, mute; int8_t knob[NDRUM][DK_NP]; } drum_set_t;
 #define BASS_LO 17                       /* F0 .. G4: the keyboard's 27 keys, an octave down and up */
 #define BASS_HI 67
 typedef struct { uint8_t pitch, drive, hold, punch, fall, mute; int8_t decay, level; } bass_set_t;       /* pitch: the note of steps without one; hold: quarters of a step at full level; mute: only as saved */
 #define BASS_DEFAULTS {36, 45, 2, 45, 30, 0, 0, 0}
-/* kit: the kick's in the low two bits, then for each other lane how its own differs from that (XOR), so 0 .. 3 is one kit for all, as it was saved before r26 */
+/* as r26 saves them. The kick's in the low two bits, then for each other lane how its own differs from that (XOR), so 0 .. 3 is one kit for all, as it was saved before r26 */
 static inline int drum_kit(uint8_t kit, int n) { return (kit ^ (n ? kit >> 2 * n : 0)) & 3; }
 static inline uint8_t drum_kit_set(uint8_t kit, int n, int to)
 {
@@ -64,6 +74,7 @@ extern drum_set_t dsp_kit;
 extern bass_set_t dsp_bass;
 void dsp_drum_key(int lane, int vel);    /* main loop */
 void dsp_bass_key(int note, int vel);    /* note 0: PITCH's */
+void dsp_drum_step(int lane, int pat, int step, int vel);       /* as that step has it, locks and all */
 #define NSONG 31
 typedef struct { uint8_t n, on; struct { uint8_t pat, times; } e[NSONG]; } song_t;        /* on: PLAY goes through it */
 extern pat_t dsp_pat[NPAT];
