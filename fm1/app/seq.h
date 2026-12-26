@@ -72,7 +72,7 @@ static void seq_note(int note, float vel, float off, int from)      /* from: it 
     if (i == 16) return;
     if (i == sq.sn) sq.sn++;
     sq.s[i].note = (uint8_t)note; sq.s[i].off = off;
-    vm.from = from;
+    vm.from = from; vm.soft = 1.0f - sq.loud;
     vm_on(note, vel);
 }
 static void seq_offs(void)
@@ -82,7 +82,19 @@ static void seq_offs(void)
         if (sq.s[i].off <= sq.t + 1e-4f) { int note = sq.s[i].note; sq.s[i] = sq.s[--sq.sn]; let_go(note); }
         else i++;
 }
-static void seq_hit(const pat_t *p, int k, float at, float most)
+static int seq_when(int w, int pass)     /* WHEN, the pass-th time round */
+{
+    static const uint8_t W[12][2] = {{0, 1}, {0, 2}, {1, 2}, {0, 3}, {1, 3}, {2, 3}, {0, 4}, {1, 4}, {2, 4}, {3, 4}, {0, 8}, {7, 8}};
+    if (w < 12) return pass % W[w][1] == W[w][0];
+    return w == WH_FIRST ? pass == 0 : w == WH_LATER ? pass > 0 : w == WH_FILL ? dsp_fill != 0 : dsp_fill == 0;
+}
+static int seq_may(const pat_t *p, int k)            /* step k, of the next time round from p->steps on, has notes that may be played then */
+{
+    const step_t *s = &p->s[k % p->steps];
+    int w = step_when(s->play);
+    return s->n[0] && s->len && (w ? seq_when(w, sq.pass + k / p->steps) : step_chance(s->play) > 0);
+}
+static void seq_hit(const pat_t *p, int k, float at, float most, int last)          /* last: of the step's hits */
 {
     const step_t *s = &p->s[k];
     float len = fm_minf((float)s->len * 0.25f, most);
@@ -91,8 +103,8 @@ static void seq_hit(const pat_t *p, int k, float at, float most)
         for (i = 0; i < 8; i++) { int j = (int)(rng_uni(&sq.rng) * (float)p->steps); if (j < p->steps && p->s[j].n[0]) { from = j; break; } }
         if (rng_uni(&sq.rng) < 0.35f) up = rng_bi(&sq.rng) > 0.0f ? 12 : -12;
     }
-    if (most > 32.0f) {                  /* the next note slides: this one lasts until then */
-        for (i = 1; i <= p->steps && !(p->s[(k + i) % p->steps].n[0] && p->s[(k + i) % p->steps].len); i++) { }
+    if (last) {                          /* the next note slides: this one lasts until then */
+        for (i = 1; i <= p->steps && !seq_may(p, k + i); i++) { }
         if (i <= p->steps && p->s[(k + i) % p->steps].slide) {
             float to = k + i < p->steps ? seq_start(p, k + i) : (float)p->steps + seq_start(p, k + i - p->steps);
             len = to - at + 0.1f;
@@ -116,11 +128,9 @@ static float seq_ramp(const pat_t *p, int h, int n)      /* RAMP: how loud the h
 }
 static int seq_goes(const step_t *s)     /* CHANCE, or WHEN */
 {
-    static const uint8_t W[12][2] = {{0, 1}, {0, 2}, {1, 2}, {0, 3}, {1, 3}, {2, 3}, {0, 4}, {1, 4}, {2, 4}, {3, 4}, {0, 8}, {7, 8}};
     int w = step_when(s->play);
     if (!w) return rng_uni(&sq.rng) * 10.0f < (float)step_chance(s->play);
-    if (w < 12) return sq.pass % W[w][1] == W[w][0];
-    return w == WH_FIRST ? sq.pass == 0 : w == WH_LATER ? sq.pass > 0 : w == WH_FILL ? dsp_fill != 0 : dsp_fill == 0;
+    return seq_when(w, sq.pass);
 }
 static int song_on(void) { return dsp_song.on && dsp_song.n >= 1 && dsp_song.n <= NSONG; }
 static int song_pat(int i) { return clampi(dsp_song.e[i].pat, 0, NPAT - 1); }
@@ -189,11 +199,11 @@ static void seq_tick(void)               /* a chunk */
             if (s->n[0] && s->len) {
             sq.reps = step_hits(s->play) - 1; sq.loud = seq_ramp(p, 0, sq.reps + 1);
             sq.rdt = seq_len(p, sq.k) / (float)(sq.reps + 1); sq.rk = sq.k; sq.rt = seq_start(p, sq.k) + sq.rdt;
-            seq_hit(p, sq.k, seq_start(p, sq.k), sq.reps ? 0.8f * sq.rdt : 64.0f);
+            seq_hit(p, sq.k, seq_start(p, sq.k), sq.reps ? 0.8f * sq.rdt : 64.0f, !sq.reps);
             }
         }
     }
-    if (sq.reps > 0 && sq.t >= sq.rt) { int n = step_hits(p->s[sq.rk].play); sq.loud = seq_ramp(p, clampi(n - sq.reps, 0, n - 1), n); seq_hit(p, sq.rk, sq.rt, 0.8f * sq.rdt); sq.rt += sq.rdt; sq.reps--; }
+    if (sq.reps > 0 && sq.t >= sq.rt) { int n = step_hits(p->s[sq.rk].play); sq.loud = seq_ramp(p, clampi(n - sq.reps, 0, n - 1), n); seq_hit(p, sq.rk, sq.rt, 0.8f * sq.rdt, sq.reps == 1); sq.rt += sq.rdt; sq.reps--; }
     if (vm.mode != M_POLY) seq_offs();
     inc = bpm * (1.0f / 60.0f) * ((float)CH / SR);
     if (sq.ext) {                        /* in step with the MIDI clock, not only as fast */

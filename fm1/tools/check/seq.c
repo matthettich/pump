@@ -319,6 +319,23 @@ int main(void)
             }
             dsp_play = 0; run(8);
         }
+        {   /* SLIDE: tied at one pitch too, after a step's last hit, and past a step that never plays; a key held under it comes back in tune. RAMP on WOB and ACID */
+            float v[MAXP]; int w; double a, b; for (i = 0; i < MAXP; i++) v[i] = i < OL_NP ? T[6][0].v[i] : 0; v[OL_VOICE_MODE] = 1;
+            for (w = 0; w < 3; w++) {
+                int cut = 0; uint32_t ph; dsp_play = 0; dsp_midi(0xB0, 120, 0); clear(); dsp_set(6, v, 1); run(6); dsp_bpm(60); dsp_patn = 0; dsp_pat[0].steps = 4; dsp_pat[0].rate = 3;
+                dsp_pat[0].s[0].n[0] = 60; dsp_pat[0].s[0].len = 2; if (w == 1) dsp_pat[0].s[0].play = step_play(10, 0, 2);
+                i = w == 2 ? 2 : 1; if (w == 2) { dsp_pat[0].s[1].n[0] = 72; dsp_pat[0].s[1].len = 2; dsp_pat[0].s[1].slide = 1; dsp_pat[0].s[1].play = step_play(0, 0, 1); }
+                dsp_pat[0].s[i].n[0] = 60; dsp_pat[0].s[i].len = 4; dsp_pat[0].s[i].slide = 1; dsp_play = 1; run(1);
+                while (sq.k < i) { run(1); if (sq.t > (w == 1 ? 0.6f : 0.1f) && !vm.v[0].held) cut = 1; } ph = (uint32_t)lv[0].o[1].st; run(2);
+                fail(cut || ph == A_ATT || lv[0].o[1].st == A_ATT, w == 0 ? "a slide at one pitch ties" : w == 1 ? "a slide after several hits ties" : "a slide past a silent step ties");
+            }
+            dsp_play = 0; dsp_midi(0xB0, 120, 0); run(6); dsp_midi(0x90, 60, 100); run(4); vm.from = 72; vm_on(84, 0.8f); run(1); vm_off(84); fail(vm.sl[0] != 0, "a held key comes back in tune"); dsp_midi(0x80, 60, 0); run(4);
+            for (w = 0; w < 2; w++) {
+                int e = w ? ENG_ACID : ENG_WOB; dsp_play = 0; dsp_midi(0xB0, 120, 0); clear(); dsp_set(e, T[e][0].v, 1); run(6); dsp_bpm(60); dsp_pat[0].steps = 4; dsp_pat[0].rate = 0; dsp_pat[0].ramp = 1;
+                dsp_pat[0].s[0].n[0] = 36; dsp_pat[0].s[0].len = 4; dsp_pat[0].s[0].play = step_play(10, 0, 2); dsp_play = 1; run(3); a = vm.down; while (sq.reps) run(1); run(3); b = vm.down; dsp_play = 0; run(4);
+                fail(a < 0.6 || b > 0.05, "RAMP on an engine that doesn't play by velocity");
+            }
+        }
         {   /* WHEN, by the times round; FILL; RAMP */
             static const char *const HOW = "xxxxxxxx" "x.x.x.x." ".x.x.x.x" "x..x..x." ".x..x..x" "..x..x.." "x...x..." ".x...x.." "..x...x." "...x...x" "x......." ".......x" "x......." ".xxxxxxx" "........" "xxxxxxxx";
             int w, h; dsp_midi(0xB0, 120, 0); dsp_set(0, T[0][0].v, 1); run(6);

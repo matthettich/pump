@@ -33,6 +33,7 @@ Install files, newest last. Back up the unit first.
 | `firmware/pump-fm1-r22.fwsc` | and OPL, and all sounds about equally loud | the same |
 | `firmware/pump-fm1-r23.fwsc` | the same; a little lighter, and OPL's sustain can be turned under a held note | the same |
 | `firmware/pump-fm1-r24.fwsc` | the same; steps can slide, play only some times round, and ramp their hits | the same |
+| `firmware/pump-fm1-r25.fwsc` | the same, with a review's fixes to those | the same |
 
 r2: the limiter sees a peak coming and turns down for it (it cut the tops off when loud notes lined up); COIL fades a ringing spring before another note takes it, and is 3 dB lower and lighter; LATE and a count take the place of CPU on the screen if a block was ever not ready in time.
 
@@ -80,7 +81,9 @@ r23: a held OPL note follows its operators' sustain when a knob, a lock or the L
 
 r24: SLIDE, WHEN, RAMP and fills in the sequencer (below), on a new page, SEQ WHEN. A step keeps them in bits that were free, so what earlier versions saved loads as it was; a lock or a song keeps its place.
 
-**Going back to an older version:** save your own presets to a file with the presets page first. Before r19 the firmware doesn't know ACID, RING or FLANGE, before r22 not OPL, before r24 not SLIDE and WHEN (it empties those steps): it leaves out presets, patterns' sounds and locks that use them, and once it saves, they are gone. It also starts from its default sound.
+r25: SLIDE ties two notes of the same pitch too, and after a step's last hit; it looks past steps that won't be played; a held key that comes back after a slide is in tune at once; RAMP is heard on WOB and ACID, which don't play by velocity.
+
+**Going back to an older version:** save your own presets to a file with the presets page first. Before r19 the firmware doesn't know ACID, RING or FLANGE, before r22 not OPL, before r24 not SLIDE, WHEN and RAMP (it empties the steps with SLIDE or WHEN, notes and all, and a pattern with RAMP loses its sound and its locks; the presets page doesn't save patterns, so set these to OFF and ALWAYS, and SAVE, before going back): it leaves out presets, patterns' sounds and locks that use them, and once it saves, they are gone. It also starts from its default sound.
 
 `firmware/SHA256SUMS` has their checksums. Add a file for each release; don't replace one.
 
@@ -119,7 +122,7 @@ Eight patterns of up to 64 steps, up to 4 notes a step.
 - **Live:** with PLAY running, tap REC and play over it. Notes land on the nearest step and keep the length they were held. The arpeggiator is recorded too.
 - SEL goes through its seven pages: STEP, NOTE, LENGTH (0 is a rest), VELOCITY; STEP, CHANCE, HITS (up to 8 in the step), SHIFT; STEP, SLIDE, WHEN, RAMP; PATTERN, STEPS, RATE, SWING; TEMPO, TRANSP, MUTATE, DICE; and the two below.
 - **SLIDE:** the step's notes glide from the ones before, in every engine, in some 80 ms (or by the engine's own GLIDE or SLIDE where tied notes have one). The note before lasts until then. One-voice sounds tie the two, the others strike the new note at the old pitch.
-- **WHEN**, in CHANCE's place: 1 OF 2 to 8 OF 8 (that one of so many times round), FIRST, NOT 1ST, FILL, NO FILL. A fill: SEQ and PLAY held while it plays. The times round are counted from PLAY or from the change to the pattern.
+- **WHEN**, in CHANCE's place: 1 OF 2 to 8 OF 8 (that one of so many times round), FIRST, NOT 1ST, FILL, NO FILL. A fill: while it plays, hold SEQ first, then PLAY too, as long as it is to last (PLAY first would stop it). The times round are counted from PLAY or from the change to the pattern.
 - **RAMP:** a step's several hits get louder (RISE) or softer (FALL); one setting a pattern.
 - **SONG:** POS picks a place, PATTERN what plays there (on the +, it adds one; below 1 it takes it out), TIMES how often. PLAY set to SONG makes the PLAY button go through it, from POS on, round and round. Up to 31 places.
 - **SEQ MAKE:** SOUND to the right ties the preset now playing to the pattern, engine and all: it changes with the pattern, on the beat. To the left: the pattern plays whatever is on. A tweaked sound has to be kept as a preset first (hold SAVE). ACID writes a bass line from ROOT up, with slides and accents; to the left the old pattern comes back. EUCLID spreads so many hits evenly, with the notes that were there.

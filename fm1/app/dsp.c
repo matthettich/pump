@@ -102,6 +102,7 @@ static struct {
     int n, mode, stack[32], sn, sustain;
     float bend, wheel, lfo;              /* lfo: the LFO's part of the pitch, semitones */
     float sl[8];                         /* SLIDE: how far each voice still is from its note */
+    float soft, v0soft, down;                    /* RAMP, for WOB and ACID, which don't play by velocity: how much softer the next note is; the one playing; and how far down they are now */
     int from;                            /* and where the next note glides from, 0 it doesn't */
     uint32_t count;
 } vm;
@@ -138,7 +139,7 @@ static void vm_setup(int n, int mode)
     for (i = 0; i < 8; i++) { vm.v[i].active = vm.v[i].held = vm.v[i].sus = 0; vm.v[i].note = -1; vm.v[i].age = 0; }
     vm.sn = 0;
     for (i = 0; i < 8; i++) vm.sl[i] = 0.0f;
-    vm.from = 0;
+    vm.from = 0; vm.soft = vm.v0soft = 0.0f;
 }
 static int own_glide(void);
 static void vm_pop(int note)
@@ -159,11 +160,13 @@ static int fx_cap = 8;                   /* and with the delay or the reverb on 
 static void vm_on(int note, float vel)
 {
     int i, p = -1, pass, n = clampi(vm.n, 1, voice_cap < fx_cap ? voice_cap : fx_cap);
-    float sl = vm.from ? clampf((float)(vm.from - note), -48.0f, 48.0f) : 0.0f;
+    float sl = vm.from ? clampf((float)(vm.from - note), -48.0f, 48.0f) : 0.0f, soft = vm.soft;
+    int slid = vm.from != 0;
     if (n > room) n = room;
-    vm.from = 0;
+    vm.from = 0; vm.soft = 0.0f;
     if (vm.mode != M_POLY) {
-        int leg = vm.v[0].active && vm.v[0].held && (vm.mode == M_LEGATO || sl != 0.0f);      /* (a slide ties, whatever the mode) */
+        vm.v0soft = soft;
+        int leg = vm.v[0].active && vm.v[0].held && (vm.mode == M_LEGATO || slid);      /* (a slide ties, whatever the mode) */
         vm.sl[0] = leg && own_glide() ? 0.0f : sl;
         vm_pop(note);
         if (vm.sn == 32) vm_pop(vm.stack[0]);
@@ -190,7 +193,7 @@ static void vm_off(int note)
         vm_pop(note);
         if (!vm.v[0].active || vm.v[0].note != note) return;
         if (vm.sn) {
-            vm.v[0].note = vm.stack[vm.sn - 1];
+            vm.v[0].note = vm.stack[vm.sn - 1]; vm.sl[0] = vm.v0soft = 0.0f;
             voice_cmd(vm.mode == M_LEGATO ? V_GLIDE : V_START, 0, vm.v[0].note, -1.0f);
             return;
         }
@@ -2181,6 +2184,12 @@ void dsp_render(float *l, float *r, int n)
         else if (eng == ENG_ACID) acid_render(l + c, r + c);
         else if (eng == ENG_OPL) opl_render(l + c, r + c);
         else coil_render(l + c, r + c);
+        if ((eng == ENG_WOB || eng == ENG_ACID) && (vm.down != 0.0f || vm.v0soft != 0.0f)) {
+            float d = vm.down, dd = (vm.v0soft - d) * (1.0f / CH);
+            int j;
+            for (j = 0; j < CH; j++) { d += dd; l[c + j] *= 1.0f - d; r[c + j] *= 1.0f - d; }
+            vm.down = vm.v0soft;
+        }
         for (i = c; i < c + CH; i++) {                   /* volume and the fade */
             float g;
             vol_now += (vol_to - vol_now) * 0.0011f;
