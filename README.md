@@ -117,7 +117,7 @@ window; `pump-macos.pkg` installs it in Applications, and `system-eq-macos.zip` 
   times in ten minutes; quitting from the menu always leaves it closed (a Force Quit counts as a crash).
 - **Sleep:** System EQ rebuilds its audio a couple of seconds after the Mac (or its displays) wakes, and restarts it
   by itself if the audio device stops, or if apps are playing but nothing has reached it for 4 s (it tries three
-  times, backing off, then waits for sound or a change). If an app is still silent, *Restart Audio* in the menu rebuilds it by hand:
+  times, backing off, then waits for sound or a change; an app that starts playing later gets one more try). If an app is still silent, *Restart Audio* in the menu rebuilds it by hand, and *Copy Audio Report*, chosen while that app is playing, puts on the clipboard which apps are playing, each one's own level and whether the EQ hears them:
   no need to quit and reopen your apps. pump ROOM likewise restarts its audio if it stops (RESTART AUDIO by hand).
 - The first start asks for permission to record system audio (that's how it hears other apps). If you hear nothing,
   *Audio Recording Permission…* in the menu opens the right page in System Settings. Unsigned builds may ask again

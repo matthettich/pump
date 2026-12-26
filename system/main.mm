@@ -44,6 +44,7 @@
 #include <unistd.h>
 #include <algorithm>
 #include <atomic>
+#include <memory>
 #include <cmath>
 #include <cerrno>
 #include <cstring>
@@ -670,6 +671,118 @@ static bool otherProcessPlaying(std::vector<AudioObjectID>* listOut = nullptr)
     return false;
 }
 
+// every other process with its output running now
+static std::vector<AudioObjectID> playingProcesses()
+{
+    std::vector<AudioObjectID> procs, playing;
+    otherProcessPlaying(&procs);
+    const pid_t me = getpid();
+    for (AudioObjectID p : procs)
+    {
+        pid_t pid = 0;
+        UInt32 out = 0;
+        if (getProp(p, kAudioProcessPropertyPID, pid) && pid == me)
+            continue;
+        if (getProp(p, kAudioProcessPropertyIsRunningOutput, out) && out != 0)
+            playing.push_back(p);
+    }
+    return playing;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Copy Audio Report: a second, listen-only tap on one process for a moment (never muted, nothing is played), to say
+// whether that app is making sound while the EQ's own tap hears none. Only made when the report is asked for.
+
+struct Probe
+{
+    AudioObjectID process = kAudioObjectUnknown;
+    AudioObjectID tap = kAudioObjectUnknown;
+    AudioObjectID aggregate = kAudioObjectUnknown;
+    AudioDeviceIOProcID ioProc = nullptr;
+    std::atomic<float> peak { 0.0f };      // written by the audio thread only
+    std::atomic<uint64_t> calls { 0 };
+    OSStatus error = noErr;
+
+    static OSStatus io(AudioObjectID, const AudioTimeStamp*, const AudioBufferList* in, const AudioTimeStamp*,
+                       AudioBufferList*, const AudioTimeStamp*, void* ctx)
+    {
+        Probe* p = static_cast<Probe*>(ctx);
+        float peak = p->peak.load(std::memory_order_relaxed);
+        for (UInt32 b = 0; in != nullptr && b < in->mNumberBuffers; ++b)
+            if (const float* x = static_cast<const float*>(in->mBuffers[b].mData))
+                for (UInt32 i = 0; i < in->mBuffers[b].mDataByteSize / sizeof(float); ++i)
+                    peak = std::max(peak, std::fabs(x[i]));
+        p->peak.store(peak, std::memory_order_relaxed);
+        p->calls.fetch_add(1, std::memory_order_relaxed);
+        return noErr;
+    }
+
+    explicit Probe(AudioObjectID p) : process(p)
+    {
+        CATapDescription* desc = [[CATapDescription alloc] initStereoMixdownOfProcesses:@[ @(p) ]];
+        desc.name = @"System EQ report";
+        desc.privateTap = YES;
+        desc.muteBehavior = CATapUnmuted;
+        error = AudioHardwareCreateProcessTap(desc, &tap);
+        if (error != noErr)
+            return;
+        NSDictionary* agg = @{
+            @kAudioAggregateDeviceNameKey: @"System EQ report",
+            @kAudioAggregateDeviceUIDKey: [NSString stringWithFormat:@"com.wake.pump.systemeq.report.%@", NSUUID.UUID.UUIDString],
+            @kAudioAggregateDeviceIsPrivateKey: @YES,
+            @kAudioAggregateDeviceTapListKey: @[ @{ @kAudioSubTapUIDKey: desc.UUID.UUIDString } ],
+        };
+        error = AudioHardwareCreateAggregateDevice((__bridge CFDictionaryRef)agg, &aggregate);
+        if (error == noErr)
+            error = AudioDeviceCreateIOProcID(aggregate, io, this, &ioProc);
+        if (error == noErr)
+            error = AudioDeviceStart(aggregate, ioProc);
+    }
+
+    ~Probe()
+    {
+        if (ioProc != nullptr)
+        {
+            AudioDeviceStop(aggregate, ioProc);
+            AudioDeviceDestroyIOProcID(aggregate, ioProc);
+        }
+        if (aggregate != kAudioObjectUnknown)
+            AudioHardwareDestroyAggregateDevice(aggregate);
+        if (tap != kAudioObjectUnknown)
+            AudioHardwareDestroyProcessTap(tap);
+    }
+
+    Probe(const Probe&) = delete;
+    Probe& operator=(const Probe&) = delete;
+};
+
+// "com.apple.WebKit.GPU (pid 123) on MacBook Pro Speakers"
+static NSString* processLabel(AudioObjectID p)
+{
+    pid_t pid = 0;
+    getProp(p, kAudioProcessPropertyPID, pid);
+    NSMutableArray<NSString*>* names = [NSMutableArray array];
+    AudioObjectPropertyAddress a = addr(kAudioProcessPropertyDevices, kAudioObjectPropertyScopeOutput);
+    UInt32 size = 0;
+    if (AudioObjectGetPropertyDataSize(p, &a, 0, nullptr, &size) == noErr && size > 0)
+    {
+        std::vector<AudioObjectID> devs(size / sizeof(AudioObjectID));
+        if (AudioObjectGetPropertyData(p, &a, 0, nullptr, &size, devs.data()) == noErr)
+        {
+            devs.resize(size / sizeof(AudioObjectID));
+            for (AudioObjectID d : devs)
+                [names addObject:stringProp(d, kAudioObjectPropertyName) ?: @"unnamed device"];
+        }
+    }
+    return [NSString stringWithFormat:@"%@ (pid %d) on %@", stringProp(p, kAudioProcessPropertyBundleID) ?: @"unnamed app",
+                                      (int)pid, names.count > 0 ? [names componentsJoinedByString:@", "] : @"no output listed"];
+}
+
+static NSString* levelText(float peak)
+{
+    return peak > 1.0e-6f ? [NSString stringWithFormat:@"%.1f dB", 20.0 * std::log10(peak)] : @"silent";
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // the bundled pump EQ: register the component inside the app for this process only
 
@@ -762,6 +875,23 @@ static NSView* keyViewIn(NSView* v)
     unsigned staleRetries;               // rebuilds for "apps playing, tap hearing nothing" since sound last came through
     NSTimeInterval nextStaleRetry;       // not before this time
     uint64_t lastSoundSlices;            // Engine::soundSlices at the last check
+    std::vector<AudioObjectID> playingBefore;   // the processes whose output was running at the last look
+    NSTimeInterval lastStart;            // when the tap and device were last built
+    NSMutableArray<NSString*>* events;   // the last restarts and their reasons, for Copy Audio Report
+    std::vector<std::unique_ptr<Probe>> probes;   // only while a report is being made
+}
+
+// a line in the system log and in Copy Audio Report
+- (void)note:(NSString*)text
+{
+    NSLog(@"%@: %@", kAppName, text);
+    if (events == nil)
+        events = [NSMutableArray array];
+    [events addObject:[NSString stringWithFormat:@"%@  %@",
+        [NSDateFormatter localizedStringFromDate:NSDate.date dateStyle:NSDateFormatterShortStyle
+                                       timeStyle:NSDateFormatterMediumStyle], text]];
+    if (events.count > 40)
+        [events removeObjectAtIndex:0];
 }
 
 static NSUserDefaults* prefs() { return NSUserDefaults.standardUserDefaults; }
@@ -904,9 +1034,11 @@ static NSString* currentOutputKey()
         [self switchStateTo:key];
 
     problem = engine.start();
+    lastStart = NSDate.timeIntervalSinceReferenceDate;
+    [self note:problem ?: [NSString stringWithFormat:@"audio started on %@, %.0f Hz",
+                                    stringProp(engine.output, kAudioObjectPropertyName) ?: @"output", engine.outputRate]];
     if (problem != nil)
     {
-        NSLog(@"%@: %@", kAppName, problem);
         failedOutput = defaultOutputDevice();
         failedRate = 0.0;
         getProp(failedOutput, kAudioDevicePropertyNominalSampleRate, failedRate);
@@ -1065,7 +1197,7 @@ static OSStatus deviceListener(AudioObjectID obj, UInt32 count, const AudioObjec
 {
     if (!wantOn)
         return;
-    NSLog(@"%@: restarting audio (menu)", kAppName);
+    [self note:@"restarting audio (menu)"];
     staleRetries = 0;
     nextStaleRetry = 0;
     [self restartAfter:0.1];
@@ -1104,9 +1236,24 @@ static OSStatus processListener(AudioObjectID, UInt32, const AudioObjectProperty
         return std::find(procs.begin(), procs.end(), p) == procs.end();
     }), watchedProcesses.end());
 
+    // An app that has just started its output gets a stale-tap check of its own. The three rebuilds in idleCheck can be
+    // used up by an app that holds its output open in silence, and only sound brings them back: an app that started
+    // later and never came through the tap then stayed mute. One rebuild per start, and not for starts within 6 s of a
+    // rebuild (a rebuild may make apps restart their own output, which must not lead to the next one).
+    const std::vector<AudioObjectID> now = playingProcesses();
+    bool started = false;
+    for (AudioObjectID p : now)
+        started = started || std::find(playingBefore.begin(), playingBefore.end(), p) == playingBefore.end();
+    playingBefore = now;
+    if (started && staleRetries > 0 && NSDate.timeIntervalSinceReferenceDate - lastStart > 6.0)
+    {
+        staleRetries = std::min(staleRetries, 2u);
+        nextStaleRetry = 0;
+    }
+
     if (playing && engine.paused && !asleep && !engine.resume())
     {
-        NSLog(@"%@: the audio device wouldn't start again; rebuilding it", kAppName);
+        [self note:@"the audio device wouldn't start again; rebuilding it"];
         [self restartAfter:0.1];
     }
 }
@@ -1126,7 +1273,7 @@ static OSStatus processListener(AudioObjectID, UInt32, const AudioObjectProperty
     {
         // fallback if a resume was missed; a device that won't start again is rebuilt (a failed rebuild removes the
         // tap, which gives the apps their own output back rather than leaving them muted)
-        NSLog(@"%@: the audio device wouldn't start again; rebuilding it", kAppName);
+        [self note:@"the audio device wouldn't start again; rebuilding it"];
         [self restartAfter:0.1];
         return;
     }
@@ -1138,7 +1285,7 @@ static OSStatus processListener(AudioObjectID, UInt32, const AudioObjectProperty
         lastIoCalls = calls;
         if (stalledChecks >= 3)
         {
-            NSLog(@"%@: the audio device stopped; restarting it", kAppName);
+            [self note:@"the audio device stopped; restarting it"];
             [self restartAfter:0.1];
             return;
         }
@@ -1166,7 +1313,7 @@ static OSStatus processListener(AudioObjectID, UInt32, const AudioObjectProperty
             static const NSTimeInterval kWait[] = { 30.0, 120.0, 0.0 };
             nextStaleRetry = NSDate.timeIntervalSinceReferenceDate + kWait[staleRetries];
             ++staleRetries;
-            NSLog(@"%@: apps are playing but the tap hears nothing; rebuilding it (%u of 3)", kAppName, staleRetries);
+            [self note:[NSString stringWithFormat:@"apps are playing but the tap hears nothing; rebuilding it (%u of 3)", staleRetries]];
             [self restartAfter:0.1];
             return;
         }
@@ -1174,6 +1321,60 @@ static OSStatus processListener(AudioObjectID, UInt32, const AudioObjectProperty
     // 5 s of silence and no app with its output running: nothing can start without us hearing about it
     if (engine.silentFrames.load() > (uint64_t)(5.0 * engine.auRate) && !otherProcessPlaying())
         engine.pause();
+}
+
+// --- Copy Audio Report: which apps are playing, how loud each one is by itself, and what the EQ's tap hears meanwhile
+
+- (void)copyReport:(id)sender
+{
+    if (!probes.empty())
+        return;   // one is being made
+    for (AudioObjectID p : playingProcesses())
+        if (probes.size() < 16)
+            probes.push_back(std::make_unique<Probe>(p));
+    const uint64_t sound = engine.soundSlices.load(), calls = engine.ioCalls.load();
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        [self finishReportFrom:sound calls:calls];
+    });
+}
+
+- (void)finishReportFrom:(uint64_t)sound calls:(uint64_t)calls
+{
+    NSMutableString* t = [NSMutableString string];
+    const bool heard = engine.soundSlices.load() != sound;
+    [t appendFormat:@"System EQ %@ · macOS %@\n", NSBundle.mainBundle.infoDictionary[@"CFBundleShortVersionString"] ?: @"?",
+                    NSProcessInfo.processInfo.operatingSystemVersionString];
+    [t appendFormat:@"EQ %@%@ · output %@ · %.0f Hz\n", engine.running ? @"on" : @"off", engine.paused ? @" (idle)" : @"",
+                    stringProp(defaultOutputDevice(), kAudioObjectPropertyName) ?: @"none", engine.outputRate];
+    [t appendFormat:@"Over 3 s: the EQ's tap heard %@, %llu audio callbacks, automatic rebuilds used %u of 3\n",
+                    heard ? @"sound" : @"only silence", (unsigned long long)(engine.ioCalls.load() - calls), staleRetries];
+    [t appendString:@"\nApps with their output running (each one's own level):\n"];
+    bool missing = false;
+    for (const auto& p : probes)
+    {
+        NSString* level = p->error != noErr ? [NSString stringWithFormat:@"not measured (error %d)", (int)p->error]
+                        : p->calls.load() == 0 ? @"not measured (no audio callbacks)" : levelText(p->peak.load());
+        missing = missing || (p->error == noErr && p->peak.load() > 1.0e-3f && !heard);
+        [t appendFormat:@"- %@: %@\n", processLabel(p->process), level];
+    }
+    if (probes.empty())
+        [t appendString:@"- none\n"];
+    probes.clear();
+    if (missing && engine.running)
+        [t appendString:@"\nAN APP IS MAKING SOUND THAT THE EQ DOES NOT HEAR.\n"];
+    [t appendString:@"\nRecent restarts:\n"];
+    for (NSString* e in events)
+        [t appendFormat:@"%@\n", e];
+
+    NSPasteboard* pb = NSPasteboard.generalPasteboard;
+    [pb clearContents];
+    [pb setString:t forType:NSPasteboardTypeString];
+    NSAlert* a = [NSAlert new];
+    a.messageText = @"Audio report copied";
+    a.informativeText = @"Paste it wherever you need it. It lists the apps that were playing, their levels and System EQ's recent "
+                        @"restarts. No sound was recorded.";
+    [NSApp activateIgnoringOtherApps:YES];
+    [a runModal];
 }
 
 // --- menu
@@ -1220,6 +1421,9 @@ static OSStatus processListener(AudioObjectID, UInt32, const AudioObjectProperty
     NSMenuItem* again = [menu addItemWithTitle:@"Restart Audio" action:@selector(restartAudio:) keyEquivalent:@""];
     again.target = self;
     again.enabled = wantOn;
+
+    NSMenuItem* report = [menu addItemWithTitle:@"Copy Audio Report" action:@selector(copyReport:) keyEquivalent:@""];
+    report.target = self;
 
     NSMenuItem* each = [menu addItemWithTitle:@"Separate EQ for Each Output" action:@selector(togglePerDevice:)
                                 keyEquivalent:@""];

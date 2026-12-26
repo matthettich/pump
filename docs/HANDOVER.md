@@ -435,6 +435,22 @@ if it was running). Processes are matched by their executable, never by text in 
 here with a stand-in binary (app + guardian stopped, marker, reopen, nothing running); **not yet run by a real
 Installer**.
 
+## System EQ: one app silent while others play (2026-12-25)
+
+The owner's Mac, Thunder Plus's native app: the song (the app's own audio process) played, but its Synth page (web audio, in
+the web view's own process) was silent; quitting System EQ brought it back. Two things in `system/main.mm`:
+
+- **A gap in the stale-tap check, fixed.** Its three rebuilds could be used up by an app that keeps its output open in
+  silence, and only sound gave them back, so an app that started later and never reached the tap stayed mute. An app that
+  starts its output now gets one more rebuild (`processesChanged`; not within 6 s of a rebuild, so rebuilds can't chain).
+- **Copy Audio Report** (menu): listens to each playing app for 3 s through its own listen-only tap (`Probe`) and copies each
+  one's level, its output device, whether the EQ's tap heard anything, and the last 40 restarts with their reasons.
+
+**The cause is not proven.** Still not covered: one app missing WHILE another is sounding (the check needs total silence).
+The owner should, the next time it happens, play only the silent app, choose Copy Audio Report BEFORE Restart Audio, then
+say whether Restart Audio brings the sound back. "AN APP IS MAKING SOUND THAT THE EQ DOES NOT HEAR" = the tap lost it. If
+Restart Audio does not cure it, rebuilding is not the fix. Compiled by CI only; not run on a Mac yet.
+
 ## System EQ and pump ROOM after sleep (2026-10-30)
 
 The owner's Mac: after waking, apps were silent with System EQ on until each app was quit and reopened (the tap kept
