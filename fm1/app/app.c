@@ -700,10 +700,12 @@ static int locked_step(int step)
     for (i = 0; i < NLOCK; i++) if (w[i] && (w[i] >> 16 & 63u) == (uint32_t)step) return 1;
     return 0;
 }
-static int lock_set(int id, int step, float v)
+static int lock_put(int pat, int id, int step, float v)
 {
-    uint32_t *w = dsp_lock[clamp(dsp_patn, 0, NPAT - 1)];
-    int i = lock_at(id, step);
+    uint32_t *w = dsp_lock[pat];
+    int i;
+    for (i = 0; i < NLOCK && (w[i] >> 22 != (uint32_t)(id + 1) || (w[i] >> 16 & 63u) != (uint32_t)step); i++) { }
+    if (i == NLOCK) i = -1;
     if (i < 0) for (i = 0; i < NLOCK && w[i]; i++) { }
     if (i == NLOCK) { app_say("LOCKS", "FULL"); return 0; }
     w[i] = lock_word(id, step, v);
@@ -711,6 +713,7 @@ static int lock_set(int id, int step, float v)
     ui.pdirty = 1;
     return 1;
 }
+static int lock_set(int id, int step, float v) { return lock_put(clamp(dsp_patn, 0, NPAT - 1), id, step, v); }
 static int lock_clear(int step)          /* a step's, or all of the pattern's (-1): how many there were */
 {
     uint32_t *w = dsp_lock[clamp(dsp_patn, 0, NPAT - 1)];
@@ -755,18 +758,19 @@ static int white(int k)                  /* a key's number among the white ones,
 static uint32_t pkeys;                   /* the keys that hold a punch-in: each lasts as long as its key, whatever FX does meanwhile */
 static const char *const PUNCH[PU_N] = {"LOW-PASS", "HIGH-PASS", "CRUSH", "GATE 1/8", "GATE 1/16", "RING", "STUTTER 1/4", "STUTTER 1/8", "STUTTER 1/16", "STUTTER 1/32", "REVERSE", "TAPE STOP", "HALF SPEED"};
 static uint32_t pkept;                   /* those of them not recorded: HOME has just cleared theirs */
-static uint32_t punched(int step)        /* the punch-ins a step of the pattern has, or any of them (-1) */
+static uint32_t punches(int pat, int step)       /* the punch-ins a step of a pattern has, or any of them (-1) */
 {
-    const uint32_t *w = dsp_lock[clamp(dsp_patn, 0, NPAT - 1)];
+    const uint32_t *w = dsp_lock[pat];
     uint32_t m = 0;
     int i;
     for (i = 0; i < NLOCK; i++) if (w[i] >> 22 == LOCK_PUNCH + 1 && (step < 0 || (w[i] >> 16 & 63u) == (uint32_t)step)) m |= w[i] & 65535u;
     return m;
 }
-static void punch_put(int step, uint32_t m)      /* recorded: m more on that step */
+static uint32_t punched(int step) { return punches(clamp(dsp_patn, 0, NPAT - 1), step); }
+static void punch_put(int pat, int step, uint32_t m)     /* recorded: m more on that step */
 {
-    uint32_t was = punched(step);
-    if (m & ~was) lock_set(LOCK_PUNCH, step, (float)(was | m));
+    uint32_t was = punches(pat, step);
+    if (m & ~was) lock_put(pat, LOCK_PUNCH, step, (float)(was | m));
 }
 static int punch_clear(int step, uint32_t m)     /* these gone from a step, or from all of the pattern's (-1): how many steps had one */
 {
@@ -780,18 +784,19 @@ static int punch_clear(int step, uint32_t m)     /* these gone from a step, or f
     return n;
 }
 /* REC on while it plays: the keys down go on the steps they are held over, from the nearest beginning of a step to the nearest;
- * so at the key's own on the step nearest, and on each after it once its middle has gone by with the key still down */
+ * so at the key's own on the step nearest, and on each after it once its middle has gone by with the key still down. In the
+ * pattern that plays, whichever is on the screen */
 static void punch_rec(uint32_t m)
 {
     static uint32_t was;
-    static int at = -1, pat;
-    int near = dsp_view.near, n = cur_pat()->steps, on = dsp_rec && dsp_play && near >= 0 && dsp_view.pat == dsp_patn, i;
-    if (at >= 0 && dsp_rec && dsp_play && dsp_patn == pat && at < n && (!on || at != near) && was & m) {
-        if (!on) punch_put(at, was & m);         /* (the song has gone on) */
-        else for (i = 0; i < n && at != near; i++) { punch_put(at, was & m); at = (at + 1) % n; }
+    static int at = -1;                  /* as dsp_view.near had it */
+    int near = dsp_rec && dsp_play ? dsp_view.near : -1;
+    if (at >= 0 && near >= 0 && near != at && at >> 16 == near >> 16) {      /* (begun anew: what was left out isn't played over) */
+        int pat = at >> 8 & 255, n = dsp_pat[pat].steps, same = pat == (near >> 8 & 255), to = same ? near & 255 : n, k = at & 255, i;
+        for (i = 0; i < n && k != to && was & m; i++) { punch_put(pat, k, was & m); if (++k >= n && same) k = 0; }
     }
-    if (on && m & ~was) punch_put(near, m & ~was);
-    at = on ? near : -1; pat = dsp_patn; was = m;
+    if (near >= 0 && m & ~was) punch_put(near >> 8 & 255, near & 255, m & ~was);
+    at = near; was = m;
 }
 static int blink(void) { return plat_ms() % 320u < 200u; }
 static uint32_t lock_pages(uint32_t on)  /* SEQ held: EDIT, FX and LFO flash where the step picked has locks of theirs */
@@ -1157,6 +1162,7 @@ static void turn_seq(int i, int32_t e)
             if (e > 0) { for (k = p->steps - 1; k > 0; k--) p->s[k] = p->s[k - 1]; p->s[0] = t; }
             else { for (k = 0; k < p->steps - 1; k++) p->s[k] = p->s[k + 1]; p->s[p->steps - 1] = t; }
         }
+        dsp_lock_edits++;                /* (a punch-in's step may be another now) */
     } else if (i == SQ_STEPS) { p->steps = (uint8_t)n; dsp_cur = clamp(dsp_cur, 0, n - 1); }
     else if (i == SQ_RATE) p->rate = (uint8_t)n;
     else if (i == SQ_SWING) p->swing = (uint8_t)n;
@@ -1569,7 +1575,8 @@ static void input(void)
         ui.arp_t = 0;
         show(V_ARP);
     }
-    if (hit >> B_HOME & 1u && ui.dlock) {
+    if (hit >> B_HOME & 1u && ui.dlock && btn >> B_FX & 1u) app_say("PUNCH-INS", "ON SOUND PAGE");        /* (not the drum's locks instead) */
+    else if (hit >> B_HOME & 1u && ui.dlock) {
         int n = dl_clear(cur_drum(), lane, dcur, DL_WHEN);
         if (lane == DR_BASS && cur_drum()->note[dcur]) { cur_drum()->note[dcur] = 0; n++; }
         if (n) ui.pdirty = 1;

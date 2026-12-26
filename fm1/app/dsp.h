@@ -149,7 +149,7 @@ typedef struct {
     volatile uint32_t sounds;            /* goes up when a pattern has brought its sound */
     volatile int song;                   /* where in the song, -1 not in it */
     volatile int step, pat, fx;               /* the sequencer's step, -1 stopped; an effect is on */
-    volatile int near;                   /* the step whose beginning is nearest, -1 stopped */
+    volatile int near;                   /* the step whose beginning is nearest, with its pattern << 8 and how often PLAY has begun << 16 (in one word, so of one moment); -1 stopped */
     volatile uint32_t punch;             /* the punch-ins sounding: keys and steps */
     volatile int dstep;                  /* the drums' step */
     volatile uint32_t dhit[NLANE];       /* and each one's strikes so far */

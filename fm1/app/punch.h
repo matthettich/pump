@@ -5,7 +5,7 @@ volatile uint32_t dsp_punch;             /* a bit each, PU_ */
 static struct {
     float mix[PU_LINE], sweep[2], z[2][2][4];       /* sweep: LOW and HIGH, 0..1 over a bar; z: their two filters' states, a side each */
     float gate, at, hold[2], hn, ph;     /* at: beats since the gate's key went down, while nothing plays */
-    uint32_t was;
+    uint32_t was, live;
     int on;
 } pu = {.gate = 1.0f};
 /* what both sides do with this chunk; each core takes one */
@@ -175,12 +175,12 @@ static void punch_run(float *L, float *R)        /* a chunk */
 {
     static const float K[2] = {1.75f, 0.55f};
     const float inc = 311.13f / SR;      /* RING's */
-    uint32_t now = dsp_punch | pstep.now, hit = now & ~pu.was;
+    uint32_t now = dsp_punch | pstep.now, live = dsp_punch, hit = (now & ~pu.was) | (live & ~pu.live);        /* (a key on what a step has as it is: pressed, too) */
     float beat = bpm * (1.0f / 60.0f) * ((float)CH / SR), to = 1.0f, t;
     int i, k, any = 0;
     dsp_view.punch = now;
     if (!now && !pu.on) return;
-    pu.was = now;
+    pu.was = now; pu.live = live;
     if (now >> PU_LINE) { if (!fx_lent) pl.last[0] = L[0], pl.last[1] = R[0]; }
     if (now >> PU_LINE || fx_lent) { line_run(L, R, now, hit); any = 1; }
     for (i = 0; i < PU_LINE; i++) {

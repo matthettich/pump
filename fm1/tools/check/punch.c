@@ -107,6 +107,12 @@ int main(void)
         ok(k == 3, "the right side again, from what it was", k);
         dsp_punch = 0; for (n = 0; n < 40; n++) for (i = 0; i < 256; i += CH) punch_run(A + i, B + i);
     }
+    {                                    /* a step has HALF; STUTTER by hand, then HALF by hand: the newest */
+        dsp_init(); dsp_punch = 0; sq.on = 0; memset(&pl, 0, sizeof pl);
+        pstep.now = 1u << PU_HALF; punch_run(A, B); k = pl.what == PU_HALF; dsp_punch = 1u << PU_STUT; punch_run(A, B); k += pl.what == PU_STUT; dsp_punch |= 1u << PU_HALF; punch_run(A, B); k += pl.what == PU_HALF;
+        ok(k == 3, "a key on what its step has counts as pressed", k);
+        pstep.now = 0; dsp_punch = 0; for (n = 0; n < 40; n++) for (i = 0; i < 256; i += CH) punch_run(A + i, B + i);
+    }
     {                                    /* recorded: on its steps and no others, as if by hand there; deleted, gone at once; a step that doesn't play has none */
         int wrong = 0, seen = 0, later = 0, ends = 0; pat_t *p = &dsp_pat[0];
         dsp_init(); dsp_punch = 0; dsp_bpm(120); dsp_patn = 0; dsp_song.on = 0;
