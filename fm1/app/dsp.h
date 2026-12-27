@@ -167,6 +167,9 @@ typedef struct {
     volatile uint32_t zgrab;             /* loops grabbed so far */
     volatile float clev[COIL_VOICES];    /* COIL: each voice's level; OPL: its two operators' */
     volatile uint32_t chit[COIL_VOICES]; /* and its kicks so far */
+    volatile uint32_t anotes, mnotes;    /* ACID's and MODAL's notes so far */
+    volatile float ares, aacc;           /* ACID: RESO as it plays, 0..1, and how much of an accent the last note is */
+    volatile uint8_t object;             /* MODAL: its MODEL as it plays */
     volatile uint32_t onotes;            /* OPL: its notes so far, and its operators' settings as they play */
     volatile struct { uint8_t wave[2], ratio[2], fixed[2], add, fb; } oset;
 } dsp_view_t;

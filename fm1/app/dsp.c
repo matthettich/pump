@@ -547,11 +547,11 @@ static void modal_cmd(int kind, int vi, int note, float vel)
 {
     mv_t *v = &mv[vi];
     int was = v->active, k;
-    if (kind == V_GLIDE) { v->target = (float)note; v->note = note; if (!v->stale) v->stale = 1; return; }
+    if (kind == V_GLIDE) { v->target = (float)note; v->note = note; if (!v->stale) v->stale = 1; dsp_view.mnotes++; return; }
     if (kind == V_RELEASE) { v->gate = 0; v->stale = 2; return; }
     if (kind == V_KILL) { v->active = v->gate = 0; return; }
     v->active = v->gate = 1; v->note = note; v->target = (float)note;
-    newest = vi;
+    newest = vi; dsp_view.mnotes++;
     if (vel >= 0.0f) { v->vel = vel; v->ext = 0.0f; v->drive = 0.0f; }
     if (!(P[MO_GLIDE] > 0.0f && was)) v->pitch = (float)note;
     if (!was) for (k = 0; k < MM; k++) v->zr[k] = v->zi[k] = 0.0f;
@@ -562,7 +562,7 @@ static void modal_apply(int fresh)
 {
     int m, i, model = clampi((int)P[MO_MODEL], 0, 7);
     float st = 1.0f + P[MO_STRETCH] * 0.003f, x = P[MO_POSITION] * 0.005f + 0.0025f, br = P[MO_BRIGHT] * 0.012f;
-    m_modes = clampi((int)P[MO_MODES], 1, MM);
+    m_modes = clampi((int)P[MO_MODES], 1, MM); dsp_view.object = (uint8_t)model;
     for (m = 0; m < m_modes; m++) {
         m_rr[m] = fm_powf(mratio[model][m], st);
         m_a[m] = mlevel[model][m] * (fm_fabsf(fm_sinf(FM_PI * (float)(m + 1) * x)) + 0.02f) * fm_powf(m_rr[m], br);
