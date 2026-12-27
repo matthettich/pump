@@ -101,6 +101,7 @@ static int dx_write(int what, const uint8_t *q, uint32_t n)
         dsp_bass.decay = (int8_t)clamp((int8_t)b[0], -100, 100); dsp_bass.level = (int8_t)clamp((int8_t)b[1], -100, 100);
     }
     ui.pdirty = 1; ui.bar = 1;
+    if (ui.one && ui.dlock && what < 2 * NPAT && what % NPAT == (int)(ui.one_at >> 16 & 15u)) ui.one = 2;       /* (HOME went down on that beat, for the old one's locks, whichever the song is at now: letting it go leaves these) */
     if (what < NPAT || what == 2 * NPAT) { char t[12] = "BEAT "; num(t, what + 1); app_say("FROM USB", what < NPAT ? t : "DRUM SOUNDS"); }
     return WHY_DONE;
 }

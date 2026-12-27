@@ -64,7 +64,7 @@ Memory: 1.1 KB is free. A second track's steps take 3.6 KB for the eight pattern
 
 Plan, in steps of a release each:
 
-1. The engines' settings, voices and allocator as a struct each, so that two can play; nothing to hear, every check the same.
-2. The second track with OPL and ACID: its own notes in every pattern, a level, a mute, and MIDI. No locks of its own, dry or through the same effects. Its saves in the free pair at 0xE5000, so older versions leave them alone.
+1. The engines' settings, voices and allocator as a struct each, so that two can play; nothing to hear, every check the same. **Done in r51.**
+2. The second track with OPL and ACID: its own notes in every pattern, a level, a mute, and MIDI. Locks of its own (agreed 27 December: 3.7 KB, so the delay's line gets some 0.53 s), dry or through the same effects. Its saves in the free pair at 0xE5000, so older versions leave them alone.
 3. Its page: SEQ goes notes, second track, drums, sound.
-4. Then, if wanted: its own locks; GLOSS with one note beside the light engines.
+4. Then, if wanted: GLOSS with one note beside the light engines.

@@ -139,7 +139,7 @@ static struct {
     uint32_t fx_t, edit_t;               /* FX too, and EDIT */
     uint8_t one;                         /* HOME is down, with SEQ: 1, and 2 when a knob said which lock goes */
     uint32_t one_at;                       /* and the step that was picked then */
-    uint8_t torn;                        /* the last SAVE failed: what the flash has may be of two minds */
+    uint8_t torn;                        /* a bit a pattern: what the flash has of it may be of two minds (all, once a SAVE failed) */
     uint8_t punch;                       /* FX held: the white keys are punch-ins */
     int live;                            /* a setting being recorded as it is turned: its lock number + 1, where it is, and since when */
     float live_v;
@@ -347,7 +347,7 @@ static uint32_t pat_sum(const pat_t *p)
 }
 static void drum_clear(drum_pat_t *p, int from, int to) { int i, k; for (k = from; k < to; k++) { for (i = 0; i < NSTEP; i++) { p->s[k][i] = 0; if (k == DR_BASS) p->note[i] = 0; } dl_clear(p, k, -1, -1); } }      /* some lanes emptied */
 static uint32_t drum_sum(const drum_pat_t *p) { const uint8_t *b = p->s[0]; uint32_t h = 2166136261u ^ p->len, i; for (i = 0; i < NLANE * NSTEP; i++) h = (h ^ b[i]) * 16777619u; return h; }
-static int drums_load(int only)          /* all of it, or (only >= 0) the kit and that one pattern, into dundo; 0, with the kit left alone, if its two halves are not of one SAVE */
+static void drums_load(int only)         /* all of it, or (only >= 0) the kit and that one pattern, into dundo. All: ui.torn gets a bit for a pattern whose halves are not of one SAVE */
 {
     static const bass_set_t B = BASS_DEFAULTS;
     bass_set_t *b = &pats.b.k, Q;
@@ -381,8 +381,7 @@ static int drums_load(int only)          /* all of it, or (only >= 0) the kit an
         d->note[j] = q >= BASS_LO && q <= BASS_HI ? q : 0;
     }
     n = store_get(OBJ_DRUMX, &pats, sizeof(drumx_t));
-    if (n != (int)sizeof(drumx_t) || pats.x.magic != DRUMX_MAGIC) { dsp_kit = K; dsp_bass = Q; return 1; }
-    if (only >= 0 && pats.x.sum[only] != drum_sum(&dundo)) return 0;
+    if (n != (int)sizeof(drumx_t) || pats.x.magic != DRUMX_MAGIC) { dsp_kit = K; dsp_bass = Q; return; }
     for (i = 0; i < NDRUM; i++) {
         if (pats.x.was == byte && pats.x.kit[i] < NKIT) K.kit[i] = pats.x.kit[i];
         for (k = DK_SWEEP; k < DK_NP; k++) K.knob[i][k] = (int8_t)clamp(pats.x.knob[i][k - DK_SWEEP], -100, 100);
@@ -390,9 +389,9 @@ static int drums_load(int only)          /* all of it, or (only >= 0) the kit an
     dsp_kit = K; dsp_bass = Q;
     for (i = 0; i < NPAT; i++) if (only < 0 || i == only) {
         drum_pat_t *d = only < 0 ? &dsp_drum[i] : &dundo;
-        if (pats.x.sum[i] == drum_sum(d)) for (j = 0; j < NDLOCK; j++) if (dl_ok(pats.x.lock[i][j])) d->lock[j] = pats.x.lock[i][j];
+        if (pats.x.sum[i] == drum_sum(d)) { for (j = 0; j < NDLOCK; j++) if (dl_ok(pats.x.lock[i][j])) d->lock[j] = pats.x.lock[i][j]; }
+        else if (only < 0) ui.torn |= (uint8_t)(1u << i);
     }
-    return 1;
 }
 static int drums_save(void)
 {
@@ -414,7 +413,7 @@ static int drums_save(void)
     for (i = 0; i < NPAT; i++) { pats.x.sum[i] = sum[i]; for (j = 0; j < NDLOCK; j++) pats.x.lock[i][j] = dsp_drum[i].lock[j]; }
     return store_put(OBJ_DRUMX, &pats, sizeof(drumx_t));
 }
-static int patterns_load(int only)       /* all of them and the song, or (only >= 0) that one, into undo; 0 if its locks were saved for other steps (a SAVE that failed half way) */
+static void patterns_load(int only)      /* all of them and the song, or (only >= 0) that one, into undo. All: ui.torn gets a bit for a pattern whose locks were saved for other steps (a SAVE that failed half way) */
 {
     int i, k, n, ok;
     n = store_get(OBJ_SEQ, &pats, sizeof(patterns_t));
@@ -437,10 +436,14 @@ static int patterns_load(int only)       /* all of them and the song, or (only >
         *(only < 0 ? &dsp_pat[i] : &undo) = *p;
     }
     n = store_get(OBJ_LOCK, &pats.l, sizeof(locks_t));
-    for (i = 0; i < NPAT; i++) if (only < 0 || i == only) for (k = 0, ok = n == (int)sizeof(locks_t) ? pats.l.magic == LOCK_MAGIC && pats.l.sum[i] == pat_sum(only < 0 ? &dsp_pat[i] : &undo)
-                                                                          : n == (int)offsetof(locks_t, sum) && pats.l.magic == LOCK_MAGIC1; k < NLOCK; k++)
-        (only < 0 ? dsp_lock[i] : undo_lock)[k] = ok && lock_spec((int)(pats.l.w[i][k] >> 22) - 1) ? pats.l.w[i][k] : 0u;
-    return only < 0 || n != (int)sizeof(locks_t) || pats.l.magic != LOCK_MAGIC || pats.l.sum[only] == pat_sum(&undo);
+    for (i = 0; i < NPAT; i++) if (only < 0 || i == only) {
+        ok = pats.l.magic == LOCK_MAGIC1 && n == (int)offsetof(locks_t, sum);
+        if (pats.l.magic == LOCK_MAGIC && n == (int)sizeof(locks_t)) {
+            ok = pats.l.sum[i] == pat_sum(only < 0 ? &dsp_pat[i] : &undo);
+            if (!ok && only < 0) ui.torn |= (uint8_t)(1u << i);
+        }
+        for (k = 0; k < NLOCK; k++) (only < 0 ? dsp_lock[i] : undo_lock)[k] = ok && lock_spec((int)(pats.l.w[i][k] >> 22) - 1) ? pats.l.w[i][k] : 0u;
+    }
 }
 static int patterns_save(void)
 {
@@ -627,6 +630,7 @@ void app_init(void)
     }
     patterns_load(-1);
     drums_load(-1);
+    ui.pdirty = ui.torn != 0;            /* (the next SAVE mends it) */
     user_scan();
     ok = n == (int)sizeof set && set_fine(&set);
     if (ok) set_settle();
@@ -1472,10 +1476,10 @@ static void snap_back(void)              /* EDIT held: the pattern on the page, 
     int i, n = clamp(dsp_patn, 0, NPAT - 1), e = set.eng, rec = dsp_rec;
     float tempo = set.arp[AR_TEMPO];
     const settings_t *g = &pats.g;
-    if (ui.torn) { app_say("NOT BACK", "SAVE FAILED"); return; }
+    if (ui.torn >> n & 1) { app_say("NOT BACK", "SAVE FAILED"); return; }
     if (plat_store_load(OBJ_SETTINGS, &pats.g, sizeof(settings_t)) != (int)sizeof(settings_t) || !set_fine(&pats.g)) { app_say("NOTHING", "SAVED YET"); return; }
-    undo_of = dundo_of = -1;
-    if (!patterns_load(n) || !drums_load(n)) { app_say("NOT BACK", "SAVE FAILED"); return; }       /* (into the undo buffers, and below the two change places: DICE to the left goes back) */
+    undo_of = dundo_of = -1;             /* (only here: when it doesn't go back, DICE keeps what it had) */
+    patterns_load(n); drums_load(n);     /* (into the undo buffers, and below the two change places: DICE to the left goes back) */
     if (plat_store_load(OBJ_SETTINGS, &pats.g, sizeof(settings_t)) != (int)sizeof(settings_t) || !set_fine(&pats.g)) return;        /* (again: they share the room) */
     set.eng = g->eng; set.preset = g->preset; set.more[MORE_USER] = g->more[MORE_USER];
     for (i = 0; i < MAXP; i++) set.v[i] = g->v[i];
@@ -1742,7 +1746,7 @@ static void input(void)
         if (ok) dirty = 0;
         if (ui.edits != dsp_seq_edits) { ui.edits = dsp_seq_edits; ui.pdirty = 1; if (undo_of == dsp_patn) undo_of = -1; }     /* (recorded since the last look) */
         if (ok && ui.pdirty) { ok = patterns_save() == 0; if (ok) ui.pdirty = 0; }
-        ui.torn = !ok;
+        ui.torn = ok ? 0 : 255;
         app_say(ok ? "SAVED" : "SAVE FAILED", "");
     }
     if ((e = plat_enc(EN_PRESET)) != 0) step_preset(e);
@@ -2412,7 +2416,7 @@ static void draw_view(uint32_t now)
     else if (pg.view == V_SEQ && pg.sub == 5 && !ui.lock) view_song();
     else if (pg.view == V_DRUM) view_drums();
     else if (pg.view == V_SEQ || ui.lock) view_seq(now);
-    else if (dsp_view.eng == set.eng) {
+    else if (dsp_view.playing == set.eng) {
         if (set.eng == ENG_ORBIT) view_orbit(dt);
         else if (set.eng == ENG_MODAL) view_modal(dt);
         else if (set.eng == ENG_WOB) view_wob(dt);
@@ -2613,7 +2617,7 @@ void app_frame(void)
 int app_expect(const char *what, int *got)
 {
     if (!strcmp(what, "eng")) *got = set.eng;
-    else if (!strcmp(what, "playing_eng")) *got = dsp_view.eng;
+    else if (!strcmp(what, "playing_eng")) *got = dsp_view.playing;
     else if (!strcmp(what, "preset")) *got = set.preset;
     else if (!strcmp(what, "users")) { int i, n = 0; for (i = 0; i < NUSER; i++) n += user_eng[i] != 0; *got = n; }
     else if (!strcmp(what, "page")) *got = set.page;
@@ -2625,7 +2629,7 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "song")) *got = dsp_song.n;
     else if (!strcmp(what, "songat")) *got = dsp_view.song;
     else if (!strcmp(what, "playpat")) *got = dsp_view.pat;
-    else if (!strcmp(what, "dspeng")) *got = dsp_view.eng;
+    else if (!strcmp(what, "dspeng")) *got = dsp_view.playing;
     else if (!strcmp(what, "lock")) *got = ui.lock;
     else if (!strcmp(what, "locks")) { int i, n = 0; for (i = 0; i < NLOCK; i++) n += dsp_lock[dsp_patn][i] != 0u; *got = n; }
     else if (!strcmp(what, "see1")) { float *v; int own; *got = knob_see(0, &v, &own) ? (int)(*v + 0.5f) : -1; }

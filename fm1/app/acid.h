@@ -9,7 +9,7 @@ enum { AM_ACID, AM_SOLO, AM_POCKET, AM_STATION, AM_SCREAM };
 #define ACTL 8                           /* samples between looks at the envelopes, as in the plugin */
 #define ASR (2.0f * SR)
 static const float AHB[6] = {-0.000251775535f, 0.00205552570f, -0.00904105710f, 0.0288355355f, -0.0803209523f, 0.308721951f};      /* the half-band's odd taps, the outermost first */
-static struct {
+typedef struct acid {
     env_t e;
     adsr_t a, f;
     lad_t lad;
@@ -21,7 +21,9 @@ static struct {
     float res, glide, up, down, capr, lpitch, mdec, mdeca, drv, dc0, dout, dx, dy, comp, inv;
     float h[22], see;
     int seen, seeing;
-} ac = {.rng = {0xAC1Du}};
+} acid_t;
+static acid_t ac1;                       /* tr1's */
+#define ac (*TK.acid)
 
 static inline float blep(float t, float dt, float rdt)
 {
@@ -59,7 +61,7 @@ static void acid_apply(int fresh)
     ac.mdec = ac_coef(P[AC_DECAY] * 0.001f); ac.mdeca = ac_coef(fm_minf(P[AC_DECAY] * 0.001f, 0.2f));
     ac.up = 1.0f - fm_expf(-1.0f / ((0.006f + 0.03f * (1.0f - a)) * n)); ac.down = 1.0f - fm_expf(-1.0f / (0.32f * n));
     ac.lpitch = P[AC_LFO_PITCH] * P[AC_LFO_PITCH] * 0.0012f;
-    ac.drv = 1.0f + 24.0f * d * d; dsp_view.ares = r;
+    ac.drv = 1.0f + 24.0f * d * d; if (seen()) dsp_view.ares = r;
     ac.dc0 = 0.148885034f; ac.dout = 1.2f / fm_sqrtf(ac.drv);
     vol_to = fm_db2lin(P[AC_VOLUME] - 2.5f);
     if (fresh) {
@@ -75,7 +77,7 @@ static void acid_cmd(int kind, int vi, int note, float vel)
     if (kind == V_KILL) { acid_quiet(); return; }
     ac.note = note; ac.target = (float)note;
     if (vel >= 0.0f) ac.acc = vel * 127.0f + 0.5f >= P[AC_ACCENT_VEL];
-    dsp_view.aacc = ac.acc ? P[AC_ACCENT] * 0.01f : 0.0f; dsp_view.anotes++;
+    if (seen()) { dsp_view.aacc = ac.acc ? P[AC_ACCENT] * 0.01f : 0.0f; dsp_view.anotes++; }
     if (kind != V_GLIDE || !ac.gate) {
         ac.pitch = (float)note;
         ac.meg = 1.0f; ac.atk = 0.0f; ac.megk = ac.acc ? ac.mdeca : ac.mdec;
@@ -142,9 +144,9 @@ static inline float acid_two(float x, float lim, float rlim)      /* a two-pole 
 static void acid_render(float *L, float *R)
 {
     float x[2 * CH + 22], wv = P[AC_WAVE] * 0.01f, sub = P[AC_SUB] * 0.009f, nse = P[AC_NOISE] * 0.008f, o2 = P[AC_OSC2] * 0.01f, hg = 0.00390324f;     /* 110 Hz */
-    int i, j, slope = P[AC_SLOPE] >= 0.5f, m = ac.model;
-    dsp_view.voices = ac.vst != 0;
-    if (!ac.vst) { dsp_view.cut = P[AC_CUTOFF]; return; }
+    int i, j, slope = P[AC_SLOPE] >= 0.5f, m = ac.model, see = seen();
+    if (see) dsp_view.voices = ac.vst != 0;
+    if (!ac.vst) { if (see) dsp_view.cut = P[AC_CUTOFF]; return; }
     for (i = 0; i < 22; i++) x[i] = ac.h[i];
     for (i = 0; i < 2 * CH; i++) {
         float s, y, rdt, saw;
@@ -169,7 +171,7 @@ static void acid_render(float *L, float *R)
             if (sub > 0.0f) s += sub * ac_pulse(ac.phs, 0.5f, 0.5f * ac.inc, 2.0f * rdt);
             if (nse > 0.0f) s += nse * rng_bi(&ac.rng);
         }
-        ac.ph += ac.inc; if (ac.ph >= 1.0f) { ac.ph -= 1.0f; if (!ac.seeing) { ac.seeing = 1; ac.see = 0.0f; ac.seen = 0; } }
+        ac.ph += ac.inc; if (ac.ph >= 1.0f) { ac.ph -= 1.0f; if (see && !ac.seeing) { ac.seeing = 1; ac.see = 0.0f; ac.seen = 0; } }
         ac.phs += 0.5f * ac.inc; if (ac.phs >= 1.0f) ac.phs -= 1.0f;
         ac.ph2 += ac.inc2; if (ac.ph2 >= 1.0f) ac.ph2 -= 1.0f;
         ac.ph3 += ac.inc3; if (ac.ph3 >= 1.0f) ac.ph3 -= 1.0f;
@@ -212,5 +214,5 @@ static void acid_render(float *L, float *R)
     for (i = 0; i < 22; i++) ac.h[i] = x[2 * CH + i];
     if (!(fm_fabsf(ac.y[3]) + fm_fabsf(ac.s1) + fm_fabsf(ac.s2) + fm_fabsf(ac.lad.s[3]) + fm_fabsf(ac.dy) < 1e4f)) acid_quiet();
     if (!ac.vst || (m != AM_ACID && ac.a.st == A_IDLE)) { ac.vst = 0; if (!ac.gate) vm.v[0].active = 0; }
-    dsp_view.cut = ac.cut; dsp_view.wob = m == AM_ACID ? ac.cap : ac.acc ? 0.8f * ac.f.v : 0.0f; dsp_view.f0 = ac.inc * ASR;
+    if (see) dsp_view.cut = ac.cut, dsp_view.wob = m == AM_ACID ? ac.cap : ac.acc ? 0.8f * ac.f.v : 0.0f, dsp_view.f0 = ac.inc * ASR;
 }
