@@ -291,3 +291,31 @@ expect punches 0
 tap REC
 tap PLAY
 wait 60
+# a pattern pasted while HOME is down keeps its locks
+tap SEQ
+wait 60
+tap SEQ
+wait 60
+tap SEQ
+wait 60
+expect view 0
+press SEQ
+wait 400
+key 0 down
+wait 60
+key 0 up
+wait 60
+turn K1 5
+wait 60
+expect locks 1
+tap OCT-
+wait 60
+press HOME
+wait 60
+tap OCT+
+wait 60
+release HOME
+wait 60
+expect locks 1
+release SEQ
+wait 60
