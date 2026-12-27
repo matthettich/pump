@@ -1452,7 +1452,15 @@ static void paste_pattern(void)
     ui.pdirty = 1; ui.bar = 1;
     app_say("PATTERN", "PASTED");
 }
-static void swap(void *a, void *b, int n) { uint8_t *x = a, *y = b, t; while (n-- > 0) { t = *x; *x++ = *y; *y++ = t; } }
+static void swap(void *a, void *b, int n)          /* a word at a time where both lie so: the render reads locks meanwhile, and must see each whole */
+{
+    uint8_t *x = a, *y = b, t;
+    if (!(((uintptr_t)a | (uintptr_t)b | (uintptr_t)n) & 3u)) {
+        volatile uint32_t *p = a, *q = b;
+        for (; n > 0; n -= 4) { uint32_t w = *p; *p++ = *q; *q++ = w; }
+    }
+    for (; n > 0; n--) { t = *x; *x++ = *y; *y++ = t; }
+}
 static void snap_back(void)              /* EDIT held: the pattern on the page, the drums' kit and the sound as they were saved. TEMPO, GLO, the octave and the song stay */
 {
     static float v[MAXP];
