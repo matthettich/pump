@@ -84,6 +84,10 @@ static const int8_t DRUM_PAGE[28] = {DG_TUNE, DG_DECAY, DG_TONE, DG_LEVEL, DG_ST
 static const int8_t BASS_PAGE[20] = {DG_PITCH, DG_DECAY, DG_DRIVE, DG_LEVEL, DG_STEP, DG_OWN, DG_HITS, DG_CHANCE, DG_KIT, DG_PUMP, DG_VOLUME, DG_SHIFT, DG_DICE, DG_EUCLID, DG_MUTE, DG_LENGTH, DG_HOLD, DG_PUNCH, DG_BFALL, -1};
 static const pspec_t SPEED_SPEC = {"SPEED", 0.0f, 1.0f, 1.0f, 0, 1, 0, OFF_ON};       /* (as wide as the page has room for) */
 static const pspec_t CLOCK_SPEC = {"CLK OUT", 0.0f, 1.0f, 1.0f, 0, 1, 0, OFF_ON};
+/* the second track's: which of ACID's and OPL's presets, 0 none */
+enum { TW_SOUND, TW_LEVEL, TW_MUTE, TW_FX, TW_CH, TW_NP };
+static const pspec_t TW_SPEC[TW_NP] = {{"SOUND", 0.0f, AC_NPRESET + OL_NPRESET, 1.0f, 0, 1, 0, 0}, {"LEVEL", 0.0f, 100.0f, 1.0f, 0, 1, 1, 0}, {"MUTE", 0.0f, 1.0f, 1.0f, 0, 1, 0, OFF_ON},
+    {"EFFECTS", 0.0f, 1.0f, 1.0f, 0, 1, 0, OFF_ON}, {"T2 CH", 1.0f, 16.0f, 1.0f, 0, 1, 0, 0}};
 static const int NPS[NENG] = {OR_NP, MO_NP, WO_NP, ZI_NP, CO_NP, AC_NP, OL_NP, GS_NP};
 
 #define SET_MAGIC 0x504D5035u            /* "PMP5" */
@@ -157,7 +161,7 @@ static int page_lo(void) { return pg.view == V_DRUM && pg.sub >= 4 ? 4 : 0; }   
 static int pages(void)
 {
     int n = 0;
-    if (pg.view != V_EDIT) return pg.view == V_SEQ ? 7 : pg.view == V_DRUM ? pg.sub < 4 ? 4 : lane == DR_BASS ? 1 : 3 : pg.view == V_SOUND ? 4 : pg.view == V_FX ? 4 : pg.view == V_ARP || pg.view == V_GLO ? 2 : 1;
+    if (pg.view != V_EDIT) return pg.view == V_SEQ ? 7 : pg.view == V_DRUM ? pg.sub < 4 ? 4 : lane == DR_BASS ? 1 : 3 : pg.view == V_SOUND ? 4 : pg.view == V_FX ? 4 : pg.view == V_GLO ? 3 : pg.view == V_ARP ? 2 : 1;
     while (edit_at(n) >= 0) n++;
     return (n + 3) / 4;
 }
@@ -255,12 +259,34 @@ static void drum_read(void)
         for (i = 0; i < DG_NP; i++) { int w = dl_which(i), at = w < 0 ? -1 : drum_lock_at(d, lane, w, dcur); if (at >= 0) { dgv[i] = (float)(int8_t)(d->lock[at] & 255u); dgo[i] = 1; } }
     } else if (ui.live < 0 && dsp_rec && dsp_play && plat_ms() - ui.live_t < 1500u) { i = -1 - ui.live - lane * 64; if (i >= 0 && i < DG_NP) { dgv[i] = ui.live_v; dgo[i] = 1; } }
 }
+typedef struct { uint8_t eng1, preset, level, mute, fx, ch, spare[2]; } two_set_t;       /* eng1: the engine + 1, 0 none */
+static two_set_t two = {0, 0, 80, 0, 1, 2, {0, 0}};
+static float two_v[MAXP];                /* its settings */
+static float twv[TW_NP];
+static void two_read(void)
+{
+    twv[TW_SOUND] = (float)(two.eng1 == ENG_ACID + 1 ? 1 + two.preset : two.eng1 ? 1 + AC_NPRESET + two.preset : 0);
+    twv[TW_LEVEL] = two.level; twv[TW_MUTE] = two.mute; twv[TW_FX] = two.fx; twv[TW_CH] = two.ch;
+}
+static void two_send(int fresh)          /* to the render */
+{
+    dsp_two_level = two.level; dsp_two_mute = two.mute; dsp_two_fx = two.fx;
+    dsp_two((int)two.eng1 - 1, two_v, fresh);
+}
+static void two_sound(int e, int p)      /* one of the engine's presets; e -1: none */
+{
+    int i;
+    two.eng1 = (uint8_t)(e + 1); two.preset = (uint8_t)p;
+    for (i = 0; i < MAXP; i++) two_v[i] = e >= 0 && i < NPS[e] ? PRE[e][p].v[i] : 0.0f;
+    two_send(1);
+}
 static const pspec_t *knob_of(int k, float **v)     /* what K1..K4 turns: its spec and its value, or none */
 {
     int i = knob(k);
     if (pg.view == V_LFO) { *v = &set.lfo[k]; return &LF_SPEC[k]; }
     if (pg.view == V_ARP) { *v = &set.arp[pg.sub * 4 + k]; return &AR_SPEC[pg.sub * 4 + k]; }
     if (pg.view == V_FX) { *v = set_fx(pg.sub * 4 + k); return &FX_SPEC[pg.sub * 4 + k]; }
+    if (pg.view == V_GLO && (pg.sub == 2 || (pg.sub == 1 && k == 1))) { k = pg.sub == 2 ? k : TW_CH; two_read(); *v = &twv[k]; return &TW_SPEC[k]; }
     if (pg.view == V_GLO && pg.sub) { *v = k == 3 ? &speed_on : &set.more[k]; return k == MORE_CLOCK ? &CLOCK_SPEC : k == 3 ? &SPEED_SPEC : 0; }
     if (pg.view == V_GLO) { *v = k == GL_TEMPO ? &set.arp[AR_TEMPO] : &set.glo[k]; return &GL_SPEC[k]; }
     if (pg.view == V_SEQ) { seq_read(); *v = &sqv[pg.sub * 4 + k]; return &SQ_SPEC[pg.sub * 4 + k]; }
@@ -319,7 +345,12 @@ typedef struct { uint32_t magic; bass_set_t k; struct { uint8_t s[NSTEP], note[N
 #define DRUMX_MAGIC 0x31585244u          /* "DRX1" */
 typedef struct { uint32_t magic; uint8_t kit[NDRUM], was, spare[3]; int8_t knob[NDRUM][DK_NP - DK_SWEEP]; uint32_t sum[NPAT], lock[NPAT][NDLOCK]; } drumx_t;     /* was: drums_t's kit then, sum: of each pattern's steps: another version may have changed them since */
 _Static_assert(sizeof(drums_t) == 2104 && sizeof(bass_t) == 1036 && sizeof(drumx_t) <= PLAT_STORE_MAX, "the drums fit their objects, and are as r26's and r27's");
-static union { settings_t g; patterns_t s; locks_t l; users_t u; drums_t d; bass_t b; drumx_t x; } pats PLAT_SPARE;       /* the patterns, and the user presets, on their way to and from the flash */
+/* the second track, in two objects of its own: older versions leave them alone. Its settings as locks keep theirs; its locks as the synth's */
+#define TWO_MAGIC 0x314F5754u            /* "TWO1" */
+#define TWOLOCK_MAGIC 0x314B4C54u        /* "TLK1" */
+typedef struct { uint32_t magic; two_set_t k; uint16_t v[MAXP]; pat_t p[NPAT]; } two_t;
+_Static_assert(sizeof(two_t) <= PLAT_STORE_MAX, "the second track fits its object");
+static union { settings_t g; patterns_t s; locks_t l; users_t u; drums_t d; bass_t b; drumx_t x; two_t t; } pats PLAT_SPARE;       /* the patterns, and the user presets, on their way to and from the flash */
 /* what the flash has of each object (0: not known), so that SAVE writes only those that changed: every write stops the sound for moments */
 static uint32_t stored[OBJ_NOBJ];
 static uint32_t store_sum(const void *p, int n) { const uint8_t *b = p; uint32_t h = 2166136261u ^ (uint32_t)n; while (n-- > 0) h = (h ^ *b++) * 16777619u; return h ? h : 1u; }
@@ -333,9 +364,10 @@ static int store_put(int obj, const void *p, int n)
     stored[obj] = h;
     return 0;
 }
-static pat_t undo;
+static pat_t undo, undo2;                /* undo2: the second track's, */
 static int undo_of = -1;                 /* the pattern undo holds, -1 none */
-static uint32_t undo_lock[NLOCK];
+static uint32_t undo_lock[NLOCK], undo2_lock[NLOCK];
+static int undo2_of = -1;                /* as undo_of */
 static drum_pat_t dundo, dclip;
 static int dundo_of = -1;
 static uint32_t pat_sum(const pat_t *p)
@@ -413,6 +445,17 @@ static int drums_save(void)
     for (i = 0; i < NPAT; i++) { pats.x.sum[i] = sum[i]; for (j = 0; j < NDLOCK; j++) pats.x.lock[i][j] = dsp_drum[i].lock[j]; }
     return store_put(OBJ_DRUMX, &pats, sizeof(drumx_t));
 }
+static void pat_fine(pat_t *p, int ok)   /* a saved pattern: what it can't have is taken out */
+{
+    int k;
+    if (!ok || p->steps < 1 || p->steps > NSTEP || p->rate > 5 || p->swing > 60 || p->mutate > 100 || p->transpose < -24 || p->transpose > 24) pat_clear(p);
+    if (p->snd_eng > NENG || (p->snd_eng && !(p->snd_pre < NPRE[p->snd_eng - 1] || (p->snd_pre >= 128 && p->snd_pre < 128 + 56)))) p->snd_eng = p->snd_pre = 0;
+    if (p->ramp > 2) p->ramp = 0;
+    for (k = 0; k < NSTEP; k++) {
+        step_t *s = &p->s[k];
+        if (s->n[0] > 127 || s->n[1] > 127 || s->n[2] > 127 || s->n[3] > 127 || (step_when(s->play) ? 0 : (s->play >> 4) > 10 || !(s->play & 15) || (s->play & 15) > 8)) { s->n[0] = s->n[1] = s->n[2] = s->n[3] = 0; s->vel = 100; s->len = 0; s->play = 10 << 4 | 1; }
+    }
+}
 static void patterns_load(int only)      /* all of them and the song, or (only >= 0) that one, into undo. All: ui.torn gets a bit for a pattern whose locks were saved for other steps (a SAVE that failed half way) */
 {
     int i, k, n, ok;
@@ -426,13 +469,7 @@ static void patterns_load(int only)      /* all of them and the song, or (only >
     }
     for (i = 0; i < NPAT; i++) if (only < 0 || i == only) {
         pat_t *p = &pats.s.p[i];
-        if (!ok || p->steps < 1 || p->steps > NSTEP || p->rate > 5 || p->swing > 60 || p->mutate > 100 || p->transpose < -24 || p->transpose > 24) pat_clear(p);
-        if (p->snd_eng > NENG || (p->snd_eng && !(p->snd_pre < NPRE[p->snd_eng - 1] || (p->snd_pre >= 128 && p->snd_pre < 128 + 56)))) p->snd_eng = p->snd_pre = 0;
-        if (p->ramp > 2) p->ramp = 0;
-        for (k = 0; k < NSTEP; k++) {
-            step_t *s = &p->s[k];
-            if (s->n[0] > 127 || s->n[1] > 127 || s->n[2] > 127 || s->n[3] > 127 || (step_when(s->play) ? 0 : (s->play >> 4) > 10 || !(s->play & 15) || (s->play & 15) > 8)) { s->n[0] = s->n[1] = s->n[2] = s->n[3] = 0; s->vel = 100; s->len = 0; s->play = 10 << 4 | 1; }
-        }
+        pat_fine(p, ok);
         *(only < 0 ? &dsp_pat[i] : &undo) = *p;
     }
     n = store_get(OBJ_LOCK, &pats.l, sizeof(locks_t));
@@ -444,6 +481,40 @@ static void patterns_load(int only)      /* all of them and the song, or (only >
         }
         for (k = 0; k < NLOCK; k++) (only < 0 ? dsp_lock[i] : undo_lock)[k] = ok && lock_spec((int)(pats.l.w[i][k] >> 22) - 1) ? pats.l.w[i][k] : 0u;
     }
+}
+static float user_value(int e, int i, uint16_t x);
+static uint8_t two_kept;                 /* the flash has it, or may have */
+static void two_load(int only)           /* as patterns_load: all of it, or (only >= 0) its settings and that one pattern, into undo2 */
+{
+    int i, k, n = store_get(OBJ_TWO, &pats, sizeof(two_t)), ok = n == (int)sizeof(two_t) && pats.t.magic == TWO_MAGIC;
+    two_set_t *q = &pats.t.k;
+    if (n > 0) two_kept = 1;
+    if (ok && (q->eng1 == 0 || (q->eng1 == ENG_ACID + 1 && q->preset < AC_NPRESET) || (q->eng1 == ENG_OPL + 1 && q->preset < OL_NPRESET)) && q->level <= 100 && q->mute <= 1 && q->fx <= 1 && q->ch >= 1 && q->ch <= 16) {
+        two = *q;
+        for (i = 0; i < MAXP; i++) two_v[i] = two.eng1 && i < NPS[two.eng1 - 1] ? user_value(two.eng1 - 1, i, pats.t.v[i]) : 0.0f;
+    }
+    for (i = 0; i < NPAT; i++) if (only < 0 || i == only) { pat_fine(&pats.t.p[i], ok); *(only < 0 ? &dsp_pat2[i] : &undo2) = pats.t.p[i]; }
+    n = store_get(OBJ_TWOLOCK, &pats.l, sizeof(locks_t));
+    for (i = 0; i < NPAT; i++) if (only < 0 || i == only) {
+        int fits = n == (int)sizeof(locks_t) && pats.l.magic == TWOLOCK_MAGIC && pats.l.sum[i] == pat_sum(only < 0 ? &dsp_pat2[i] : &undo2);
+        if (!fits && only < 0 && ok) ui.torn |= (uint8_t)(1u << i);
+        for (k = 0; k < NLOCK; k++) (only < 0 ? dsp_lock2[i] : undo2_lock)[k] = fits && lock_spec((int)(pats.l.w[i][k] >> 22) - 1) ? pats.l.w[i][k] : 0u;
+    }
+}
+static int two_save(void)
+{
+    static uint32_t sum[NPAT];
+    int i, k, any = two_kept || two.eng1;
+    for (i = 0; i < NPAT && !any; i++) for (k = 0; k < NSTEP; k++) any |= dsp_pat2[i].s[k].n[0] != 0;
+    if (!any) return 0;                  /* (never used: SAVE has two objects less to write) */
+    two_kept = 1;
+    pats.t.magic = TWO_MAGIC; pats.t.k = two;
+    for (i = 0; i < MAXP; i++) pats.t.v[i] = two.eng1 && i < NPS[two.eng1 - 1] ? (uint16_t)lock_word(LOCK_ENG(two.eng1 - 1, i), 0, two_v[i]) : 0u;
+    for (i = 0; i < NPAT; i++) { pats.t.p[i] = dsp_pat2[i]; sum[i] = pat_sum(&pats.t.p[i]); }
+    if (store_put(OBJ_TWO, &pats, sizeof(two_t)) != 0) return -1;
+    pats.l.magic = TWOLOCK_MAGIC;
+    for (i = 0; i < NPAT; i++) { pats.l.sum[i] = sum[i]; for (k = 0; k < NLOCK; k++) pats.l.w[i][k] = dsp_lock2[i][k]; }
+    return store_put(OBJ_TWOLOCK, &pats.l, sizeof(locks_t));
 }
 static int patterns_save(void)
 {
@@ -459,7 +530,7 @@ static int patterns_save(void)
     for (i = 0; i < NPAT; i++) { int k; for (k = 0; k < NLOCK; k++) pats.l.w[i][k] = dsp_lock[i][k]; }
     for (i = 0; i < NPAT; i++) pats.l.sum[i] = sum[i];
     if (store_put(OBJ_LOCK, &pats.l, sizeof(locks_t)) != 0) return -1;
-    return drums_save();
+    return drums_save() != 0 ? -1 : two_save();
 }
 static void play_defaults(void)
 {
@@ -478,6 +549,8 @@ static void midi_in(void)
     static uint32_t held[4];             /* the notes that came in and have not ended */
     static uint32_t off[4];              /* those to end, as there is room for them */
     static int pedal;
+    static uint32_t held2[4], off2[4];   /* the second track's, and */
+    static int was2 = -1, pedal2;        /* its channel, 0 none */
     uint32_t pkt;
     int port, ch = (int)set.glo[GL_CHANNEL];
     if (was >= 0 && was != ch) {         /* another channel: the old one's note-offs won't come any more */
@@ -491,11 +564,25 @@ static void midi_in(void)
         for (k = 0; k < 128u; k++) if (off[k >> 5] >> (k & 31u) & 1u && (keys_on[k >> 5] >> (k & 31u) & 1u || dsp_midi(0x80u, k, 0u))) off[k >> 5] &= ~(1u << (k & 31u));
     }
     was = ch;
+    ch = two.eng1 ? two.ch : 0;
+    if (was2 >= 0 && was2 != ch) { uint32_t k; for (k = 0; k < 4u; k++) { off2[k] |= held2[k]; held2[k] = 0u; } pedal2 = 1; }
+    was2 = ch; ch = was;
+    if (pedal2 && dsp_midi(0xF4u, 64u, 0u)) pedal2 = 0;
+    if (off2[0] | off2[1] | off2[2] | off2[3]) { uint32_t k; for (k = 0; k < 128u; k++) if (off2[k >> 5] >> (k & 31u) & 1u && dsp_midi(0xF2u, k, 0u)) off2[k >> 5] &= ~(1u << (k & 31u)); }
     while (plat_midi_in(&pkt, &port)) {
         uint32_t st = (pkt >> 8) & 0xFFu;
         if (st == 0xF8u || (st >= 0xFAu && st <= 0xFCu)) dsp_clock((int)st);
         if ((st & 0xEFu) == 0x89u && ch != 10) {             /* channel 10: the drums, unless the synth is set to it */
             if (st == 0x99u && pkt >> 24 & 0x7Fu) dsp_midi(0xF1u, (pkt >> 16) & 0x7Fu, (pkt >> 24) & 0x7Fu);
+            continue;
+        }
+        if (two.eng1 && st < 0xF0u && (int)(st & 15u) + 1 == two.ch) {       /* the second track's channel: that alone */
+            uint32_t k = (pkt >> 16) & 0x7Fu, v = (pkt >> 24) & 0x7Fu, bit = 1u << (k & 31u);
+            if ((st & 0xE0u) == 0x80u) {
+                int on = (st & 0x10u) && v, in = dsp_midi(0xF2u, k, on ? v : 0u);
+                if (on) { if (in) { held2[k >> 5] |= bit; off2[k >> 5] &= ~bit; } } else { held2[k >> 5] &= ~bit; if (!in) off2[k >> 5] |= bit; }
+            } else if ((st & 0xF0u) == 0xE0u) dsp_midi(0xF3u, k, v);
+            else if ((st & 0xF0u) == 0xB0u) dsp_midi(0xF4u, k, v);
             continue;
         }
         if (st == 0xF8u) {                   /* MIDI clock: the tempo over each 24 (a quarter note) */
@@ -630,6 +717,8 @@ void app_init(void)
     }
     patterns_load(-1);
     drums_load(-1);
+    two_load(-1);
+    two_send(1);
     ui.pdirty = ui.torn != 0;            /* (the next SAVE mends it) */
     user_scan();
     ok = n == (int)sizeof set && set_fine(&set);
@@ -902,6 +991,7 @@ static void keep(void)                   /* the pattern as it is, for DICE to th
     undo = *cur_pat(); undo_of = dsp_patn;
     for (i = 0; i < NLOCK; i++) undo_lock[i] = dsp_lock[clamp(dsp_patn, 0, NPAT - 1)][i];
 }
+static void keep2(void) { int i, n = clamp(dsp_patn, 0, NPAT - 1); undo2 = dsp_pat2[n]; for (i = 0; i < NLOCK; i++) undo2_lock[i] = dsp_lock2[n][i]; undo2_of = dsp_patn; }       /* and the second track's */
 static void dkeep(void) { if (dundo_of != dsp_patn) { dundo = *cur_drum(); dundo_of = dsp_patn; } }
 static void beat(drum_pat_t *p)          /* a new beat: a kick on the one, a backbeat, hats, and something odd; its later bars the same but for a step or two */
 {
@@ -1171,6 +1261,14 @@ static void euclid(pat_t *p, int hits)   /* so many of the steps, as even as the
         p->s[i] = t;
     }
 }
+static void swap(void *a, void *b, int n);
+static void undo2_back(void)             /* the second track's pattern as keep2 had it, and it as it was */
+{
+    int n = clamp(dsp_patn, 0, NPAT - 1);
+    dsp_two_moves[n]++;
+    swap(&dsp_pat2[n], &undo2, sizeof undo2); swap(dsp_lock2[n], undo2_lock, sizeof undo2_lock);
+    undo2_of = -1; dsp_lock_edits++; ui.pdirty = 1;
+}
 static void pat_sound(int n);
 static void turn_seq(int i, int32_t e)
 {
@@ -1251,6 +1349,7 @@ static void turn_seq(int i, int32_t e)
             *p = undo; undo_of = -1;
             for (k = 0; k < PU_N; k++) pfrom[k] = -1;     /* (one being recorded: where it began may have moved, so it takes none away) */
             for (k = 0; k < NLOCK; k++) dsp_lock[clamp(dsp_patn, 0, NPAT - 1)][k] = undo_lock[k];
+            if (undo2_of == dsp_patn) undo2_back();
             dsp_lock_edits++;
             app_say(i == SQ_ACID ? "ACID" : "DICE", "UNDONE");
         }
@@ -1267,6 +1366,21 @@ static float turned(const pspec_t *s, float v, int32_t e)
     if (s->isint) return fm_clampf(v + (float)e, s->lo, s->hi);
     return spec_value(s, spec_norm(s, v) + 0.01f * (float)e);
 }
+static void turn_two(int i, int32_t e)
+{
+    int n;
+    two_read();
+    n = (int)fm_clampf(twv[i] + (float)e, TW_SPEC[i].lo, TW_SPEC[i].hi);
+    ui.pdirty = 1;
+    if (i == TW_SOUND) {
+        if (n == (int)twv[i]) return;
+        if (!n) two_sound(-1, 0); else if (n <= AC_NPRESET) two_sound(ENG_ACID, n - 1); else two_sound(ENG_OPL, n - 1 - AC_NPRESET);
+        app_say(two.eng1 ? ENG_NAME[two.eng1 - 1] : "TRACK 2", two.eng1 ? PRE[two.eng1 - 1][two.preset].name : "OFF");
+        return;
+    }
+    if (i == TW_LEVEL) two.level = (uint8_t)n; else if (i == TW_MUTE) two.mute = (uint8_t)n; else if (i == TW_FX) two.fx = (uint8_t)n; else two.ch = (uint8_t)n;
+    two_send(0);
+}
 static void turn_k(int k, int32_t e)
 {
     float *v;
@@ -1278,6 +1392,7 @@ static void turn_k(int k, int32_t e)
     ui.say = (uint8_t)(k + 1);
     if (pg.view == V_SEQ) { turn_seq(pg.sub * 4 + k, e); return; }
     if (pg.view == V_DRUM) { turn_drum(dg_at(k), e); return; }
+    if (s >= TW_SPEC && s < TW_SPEC + TW_NP) { turn_two((int)(s - TW_SPEC), e); return; }
     {   /* a step's own: SEQ held, for the step picked; REC while it plays, for the one playing */
         int id = lock_id(k), own, st = ui.lock ? clamp(dsp_cur, 0, cur_pat()->steps - 1) : dsp_view.step;
         if (ui.lock && id < 0) { app_say("NO LOCK", "FOR THIS ONE"); return; }
@@ -1437,13 +1552,16 @@ void app_tick_fast(void)
 }
 
 /* ---- a pattern copied */
+static pat_t clip2;
+static uint32_t clip2_lock[NLOCK];
 static pat_t clip PLAT_SPARE;
 static uint32_t clip_lock[NLOCK] PLAT_SPARE;
 static uint8_t clip_full;
 static void copy_pattern(void)
 {
     int i;
-    clip = *cur_pat(); clip_full = 1; dclip = *cur_drum();
+    clip = *cur_pat(); clip_full = 1; dclip = *cur_drum(); clip2 = dsp_pat2[clamp(dsp_patn, 0, NPAT - 1)];
+    for (i = 0; i < NLOCK; i++) clip2_lock[i] = dsp_lock2[clamp(dsp_patn, 0, NPAT - 1)][i];
     for (i = 0; i < NLOCK; i++) clip_lock[i] = dsp_lock[clamp(dsp_patn, 0, NPAT - 1)][i];
     app_say("PATTERN", "COPIED");
 }
@@ -1453,8 +1571,10 @@ static void paste_pattern(void)
     if (!clip_full) { app_say("NOTHING", "COPIED YET"); return; }
     keep();
     dsp_seq_moves[n]++;
-    dkeep();
-    dsp_pat[n] = clip; dsp_drum[n] = dclip;
+    dkeep(); keep2();
+    dsp_two_moves[n]++;
+    dsp_pat[n] = clip; dsp_drum[n] = dclip; dsp_pat2[n] = clip2;
+    for (i = 0; i < NLOCK; i++) dsp_lock2[n][i] = clip2_lock[i];
     for (i = 0; i < NLOCK; i++) dsp_lock[n][i] = clip_lock[i];
     dsp_lock_edits++;
     dsp_cur = clamp(dsp_cur, 0, clip.steps - 1);
@@ -1478,8 +1598,8 @@ static void snap_back(void)              /* EDIT held: the pattern on the page, 
     const settings_t *g = &pats.g;
     if (ui.torn >> n & 1) { app_say("NOT BACK", "SAVE FAILED"); return; }
     if (plat_store_load(OBJ_SETTINGS, &pats.g, sizeof(settings_t)) != (int)sizeof(settings_t) || !set_fine(&pats.g)) { app_say("NOTHING", "SAVED YET"); return; }
-    undo_of = dundo_of = -1;             /* (only here: when it doesn't go back, DICE keeps what it had) */
-    patterns_load(n); drums_load(n);     /* (into the undo buffers, and below the two change places: DICE to the left goes back) */
+    undo_of = dundo_of = undo2_of = -1;  /* (only here: when it doesn't go back, DICE keeps what it had) */
+    patterns_load(n); drums_load(n); two_load(n);        /* (into the undo buffers, and below the two change places: DICE to the left goes back) */
     if (plat_store_load(OBJ_SETTINGS, &pats.g, sizeof(settings_t)) != (int)sizeof(settings_t) || !set_fine(&pats.g)) return;        /* (again: they share the room) */
     set.eng = g->eng; set.preset = g->preset; set.more[MORE_USER] = g->more[MORE_USER];
     for (i = 0; i < MAXP; i++) set.v[i] = g->v[i];
@@ -1492,6 +1612,7 @@ static void snap_back(void)              /* EDIT held: the pattern on the page, 
     key_done();
     dsp_rec = 0;                         /* (the render writes no note into it meanwhile) */
     dsp_seq_moves[n]++;
+    undo2_back(); undo2_of = dsp_patn; two_send(1);
     swap(&dsp_pat[n], &undo, sizeof undo); swap(dsp_lock[n], undo_lock, sizeof undo_lock); swap(&dsp_drum[n], &dundo, sizeof dundo);
     dsp_rec = rec;
     dsp_lock_edits++;
@@ -1688,7 +1809,16 @@ static void input(void)
         app_say("RECORD", OFF_ON[dsp_rec]);
     } else if (ui.rec_t && held_for(ui.rec_t, 1000)) {     /* held: the pattern emptied */
         ui.rec_t = 0;
-        if (pg.view == V_DRUM) { int b = lane == DR_BASS; dkeep(); drum_clear(cur_drum(), b ? DR_BASS : 0, b ? NLANE : NDRUM); dcur = 0; ui.pdirty = 1; app_say(b ? "BASS" : "DRUMS", "CLEARED"); }
+        if (pg.view == V_GLO && pg.sub == 2) {
+            pat_t *p = &dsp_pat2[clamp(dsp_patn, 0, NPAT - 1)];
+            int n = p->steps;
+            keep2(); undo2_of = dsp_patn;
+            dsp_two_moves[clamp(dsp_patn, 0, NPAT - 1)]++;
+            for (k = 0; k < NLOCK; k++) dsp_lock2[clamp(dsp_patn, 0, NPAT - 1)][k] = 0u;
+            pat_clear(p); p->steps = (uint8_t)n; dsp_lock_edits++;
+            ui.pdirty = 1;
+            app_say("TRACK 2", "CLEARED");
+        } else if (pg.view == V_DRUM) { int b = lane == DR_BASS; dkeep(); drum_clear(cur_drum(), b ? DR_BASS : 0, b ? NLANE : NDRUM); dcur = 0; ui.pdirty = 1; app_say(b ? "BASS" : "DRUMS", "CLEARED"); }
         else {
         keep();
         dsp_seq_moves[clamp(dsp_patn, 0, NPAT - 1)]++;
@@ -2430,7 +2560,7 @@ static void draw_view(uint32_t now)
 }
 static const char *page_name(void)
 {
-    return pg.view == V_FX ? pg.sub == 0 ? "FX DELAY" : pg.sub == 1 ? "FX REVERB" : pg.sub == 2 ? "FX DIRT" : "FX MOTION" : pg.view == V_GLO ? "GLOBAL"
+    return pg.view == V_FX ? pg.sub == 0 ? "FX DELAY" : pg.sub == 1 ? "FX REVERB" : pg.sub == 2 ? "FX DIRT" : "FX MOTION" : pg.view == V_GLO ? pg.sub == 2 ? "TRACK 2" : "GLOBAL"
         : pg.view == V_SEQ ? pg.sub == 0 ? "SEQ STEP" : pg.sub == 1 ? "SEQ PLAY" : pg.sub == 2 ? "SEQ WHEN" : pg.sub == 3 ? "SEQ PATT" : pg.sub == 4 ? "SEQ MORE" : pg.sub == 5 ? "SONG" : "SEQ MAKE"
         : pg.view == V_DRUM ? pg.sub == 0 ? LANE_NAME[lane] : pg.sub == 1 ? lane == DR_BASS ? "BASS STEP" : "DR STEP" : pg.sub == 2 ? "DR KIT" : pg.sub == 3 ? "DR MAKE" : lane == DR_BASS ? "BASS TONE" : pg.sub == 4 ? "DR PITCH" : pg.sub == 5 ? "DR TONE" : "DR DIRT"
         : pg.view == V_EDIT ? "EDIT" : pg.view == V_LFO ? "LFO" : pg.view == V_ARP ? set.arp[AR_ON] >= 0.5f ? "ARP ON" : "ARP OFF" : PAGE_NAME[set.eng][set.page];
@@ -2468,6 +2598,7 @@ static void knob_text(int k, char *t)    /* what K1..K4 stands at */
     t[0] = 0;
     if (!s) return;
     if (pg.view == V_LFO && k == LF_TO) moves_text(t);
+    else if (s == &TW_SPEC[TW_SOUND]) cat(t, two.eng1 ? PRE[two.eng1 - 1][two.preset].name : "OFF");
     else if (pg.view == V_SEQ) seq_text(pg.sub * 4 + k, *v, t);
     else if (pg.view == V_DRUM && (dg_at(k) == DG_PITCH || dg_at(k) == DG_OWN)) note_text((int)*v, t);
     else if (pg.view == V_DRUM && dg_at(k) == DG_HOLD) quarters((int)*v, t);
@@ -2664,6 +2795,12 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "ramp")) *got = cur_pat()->ramp;
     else if (!strcmp(what, "len")) *got = cur_step()->len;
     else if (!strcmp(what, "filled")) { int i, n = 0; for (i = 0; i < cur_pat()->steps; i++) n += cur_pat()->s[i].n[0] != 0; *got = n; }
+    else if (!strcmp(what, "two")) *got = two.eng1;
+    else if (!strcmp(what, "twopreset")) *got = two.preset;
+    else if (!strcmp(what, "twolevel")) *got = two.level;
+    else if (!strcmp(what, "twoch")) *got = two.ch;
+    else if (!strcmp(what, "tnotes")) *got = (int)dsp_view.tnotes;
+    else if (!strcmp(what, "twofilled")) { int i, n = 0; const pat_t *p = &dsp_pat2[dsp_patn]; for (i = 0; i < p->steps; i++) n += p->s[i].n[0] != 0; *got = n; }
     else if (!strcmp(what, "view")) *got = pg.view;
     else if (!strcmp(what, "sub")) *got = pg.sub;
     else if (!strcmp(what, "pages")) *got = pages();

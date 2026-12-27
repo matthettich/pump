@@ -2,7 +2,8 @@
  * DRIVE, CRUSH, RING, FLANGE and WARBLE (a tape's wow and flutter) at SR; the delay and the reverb at SR / 2, where their sound is dark
  * anyway, in 16-bit lines: 75 KB of memory in all, and a few per cent of the processor. */
 #pragma once
-#define FXD 15360                        /* the delay's line: 0.69 s a side */
+#define FXD 12160                        /* the delay's line: 0.55 s a side */
+#define FX_LONG ((float)(FXD - 146) * 2.0f / SR)         /* the longest echo; longer ones are halved */
 #define FXR 6600                         /* the reverb's: FX_LINE's sum and one each */
 #define FXW 512                          /* WARBLE's */
 static int16_t fxd[2][FXD] POOL, fxr[FXR] POOL;
@@ -54,10 +55,12 @@ static inline float fx_soft(float x)     /* +-1.9 at most, straight up to about 
     return x < 0.0f ? -a : a;
 }
 static inline int fx_flat(void) { return fxp[FX_MIX] <= 0.0f && fxp[FX_VERB] <= 0.0f; }
-/* fewer voices for the heavy engines while the delay or the reverb runs, or may at any step of the pattern; those over it let go */
+static int two_cap(int e);
+/* fewer voices for the heavy engines while the second track plays, or while the delay or the reverb runs, or may at any step of the pattern; those over it let go */
 static void fx_limit(int fresh)          /* fresh: the voices are still another engine's, and about to be cleared */
 {
-    int i, cap = fx_flat() && !fx.wet && !lk.wet ? 8 : eng == ENG_COIL ? 3 : eng == ENG_MODAL ? 5 : 8;
+    int i, cap = fx_flat() && !fx.wet && !lk.wet ? 8 : eng == ENG_COIL ? 3 : eng == ENG_MODAL ? 5 : 8, two = two_cap(eng);
+    if (two < cap) cap = two; else if (two < 8 && cap == 3) cap = 2;         /* (COIL beside both) */
     if (!fresh && cap < fx_cap && vm.mode == M_POLY)
         for (i = cap; i < vm.n && i < NV[eng]; i++) if (vm.v[i].active && (vm.v[i].held || vm.v[i].sus)) { vm.v[i].held = vm.v[i].sus = 0; voice_cmd(V_RELEASE, i, vm.v[i].note, 0.0f); }
     fx_cap = cap;
@@ -78,7 +81,7 @@ static HOT void fx_wet(float *L, float *R)   /* a chunk through the delay and th
         for (i = 0; i < 14; i++) fx.hi[c][i] = in[CH + i];
     }
     beat = FX_BEATS[clampi((int)fxp[FX_TIME], 0, 8)] * 60.0f / bpm;
-    while (beat > 0.69f) beat *= 0.5f;
+    while (beat > FX_LONG) beat *= 0.5f;
     tm = beat * 0.5f * SR;
     if (fx.ddly < 1.0f) fx.ddly = tm;
     dg = (tm - fx.ddly) * 0.004f;                            /* turned: it slides there like a tape */

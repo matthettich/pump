@@ -121,6 +121,12 @@ static inline int lock_what(int id, int *i)      /* whose it is: an engine, LK_F
 }
 extern const pspec_t LF_SPEC[LF_NP], FX_SPEC[FX_NP];
 extern uint32_t dsp_lock[NPAT][NLOCK];
+/* the second track (two.h): ACID or OPL, its own notes and locks in every pattern */
+extern pat_t dsp_pat2[NPAT];
+extern uint32_t dsp_lock2[NPAT][NLOCK];
+extern volatile uint32_t dsp_two_moves[NPAT];
+extern volatile int dsp_two_level, dsp_two_mute, dsp_two_fx;     /* 0 .. 100; fx: through the effects */
+void dsp_two(int e, const float *v, int fresh);         /* main loop: its engine (-1 none) and settings */
 extern volatile uint32_t dsp_lock_edits; /* goes up with every change to them */
 const pspec_t *lock_spec(int id);        /* 0: there is no such setting, or it can't be locked */
 uint32_t lock_word(int id, int step, float v);
@@ -172,5 +178,7 @@ typedef struct {
     volatile uint8_t object;             /* MODAL: its MODEL as it plays */
     volatile uint32_t onotes;            /* OPL: its notes so far, and its operators' settings as they play */
     volatile struct { uint8_t wave[2], ratio[2], fixed[2], add, fb; } oset;
+    volatile int tstep;                  /* the second track's step, -1 stopped, */
+    volatile uint32_t tnotes;            /* and its notes so far */
 } dsp_view_t;
 extern dsp_view_t dsp_view;

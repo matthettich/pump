@@ -61,6 +61,7 @@ Install files, newest last. Back up the unit first.
 | `firmware/pump-fm1-r51.fwsc` | nothing to hear: ready inside for a second track | the same |
 | `firmware/pump-fm1-r52.fwsc` | r50's first case also while a song plays | the same |
 | `firmware/pump-fm1-r53.fwsc` | nothing to hear: 125 KB of room in the slot there is, and the big start-up name again | the same |
+| `firmware/pump-fm1-r54.fwsc` | and a second track, ACID or OPL beside the synth, over MIDI | the same |
 
 r2: the limiter sees a peak coming and turns down for it (it cut the tops off when loud notes lined up); COIL fades a ringing spring before another note takes it, and is 3 dB lower and lighter; LATE and a count take the place of CPU on the screen if a block was ever not ready in time.
 
@@ -148,6 +149,8 @@ r51: nothing to hear. An engine's settings, notes and allocator are a struct (`t
 
 r53: nothing to hear. ZIP's seven sounds take half the flash (`ZIP_AT`, `ZIP_BITS`: 32 bins at a time, their least and as many bits each as the rest needs), and nothing of them is lost: all presets' samples are r52's to the bit. So there are some 100 KB for what comes next without the bigger slot that r47 tries, and the start-up screen's name is big again. A ZIP loop being made misses the flash's cache less often; no sound is heavier than in r52.
 
+r54: a second track (`two.h`; below): ACID or OPL beside whatever the synth plays, with notes and locks of its own in every pattern. OPL's tables lie where the synth's engine leaves room, and move when it changes. The delay's line gives up memory for the patterns: the longest echo is 0.54 s instead of 0.69 (a quarter note from 111 BPM up; longer ones are halved as before), a held stutter's or tape stop's 0.55 s in mono. Two more objects in the flash, 0xE5000 and 0xCE000: older versions leave them alone, and going back and forth keeps them. With the second track off everything sounds as r53 does. Longest block with a new beat and bass line at 245 MHz (`emu_two.sh`): OPL's four notes add some 7 %, ACID 19; with the voices as below 97 % at most, with the delay and the reverb too (r53 alone comes to 100 there); two punch-ins on COIL beside OPL can make one block late now and then.
+
 **Going back to an older version:** save your own presets to a file with the presets page first. Before r19 the firmware doesn't know ACID, RING or FLANGE, before r22 not OPL, before r24 not SLIDE, WHEN and RAMP (it empties the steps with SLIDE or WHEN, notes and all, and a pattern with RAMP loses its sound and its locks; the presets page doesn't save patterns, so set these to OFF and ALWAYS, and SAVE, before going back), before r26 only one kit for all drums (with several, it starts from DEEP and the drums' knobs at 0; the beats stay), before r30 not GLOSS, before r27 not the bass, before r28 not the drums' locks, edits and new kits (it leaves these alone, plays the new kits as one of the old ones, and they are there again after an update, except the locks of beats changed meanwhile). It leaves out presets, patterns' sounds and locks that use what it doesn't know, and once it saves, they are gone, the mixed kits, the drums' knobs and their mutes too. r15's paste leaves the drums behind. r26 and before paste and empty beats without the bass, r27 without the locks: the bass that was there is back after an update. (SAVE writes the drums, the bass and the locks one after the other: if the power goes in between, look that pattern's bass over.) It also starts from its default sound.
 
 `firmware/SHA256SUMS` has their checksums. Add a file for each release; don't replace one.
@@ -168,7 +171,7 @@ Help, one page with search, easy on a phone: https://matthettich.github.io/pump/
 | PLAY | starts and stops the pattern, on any page |
 | REC | tap: record. Hold a second: empty the pattern (DICE to the left brings it back) |
 | FX | three pages: delay (TIME, FEEDBACK, TONE, DELAY), reverb (SIZE, DECAY, DAMP, REVERB), dirt (DRIVE, CRUSH, WARBLE and PING, the delay's ping-pong). Lit while any is on |
-| GLO | a second page has CLK OUT: MIDI clock, start and stop over USB, unless it follows another's clock. The first: TEMPO, MIDI CH (ALL or one), TOUCH (how hard the keys must be hit), TUNE in cents |
+| GLO | a third page is the second track's. A second has T2 CH, its MIDI channel, and CLK OUT: MIDI clock, start and stop over USB, unless it follows another's clock. The first: TEMPO, MIDI CH (ALL or one), TOUCH (how hard the keys must be hit), TUNE in cents |
 | SAVE | keeps the sound, the LFO, the arpeggiator, the effects, GLO and all eight patterns. Held a second: also a new preset of your own |
 
 TEMPO also times WOB's wobble and ZIP's SYNC; a MIDI clock takes over from it.
@@ -199,6 +202,16 @@ Eight patterns of up to 64 steps, up to 4 notes a step.
 - 116 locks a pattern, of any engine's settings (another engine's wait), the effects' and the LFO's. Not: VOICES, the voice modes, LEGATO, and the LFO's MOVES.
 - Another PATTERN starts when the one playing ends. MIDI start, continue and stop work, and it stays in step with the MIDI clock.
 
+### The second track
+
+ACID (one note) or OPL (four), beside any engine, the drums and the bass.
+
+- GLO's third page, TRACK 2: SOUND (OFF, ACID's presets, OPL's), LEVEL, MUTE, EFFECTS (through the synth's effects, or dry). PUMP and the punch-ins work on it either way. REC held there empties it in this pattern.
+- It has a MIDI channel, T2 CH on GLO's second page, 2 to begin with. While it is on, the synth doesn't hear that one. With REC on and PLAY running its notes are recorded into its own steps.
+- Its steps go with the pattern's RATE and SWING; it goes round by itself, as the drums do. CHANCE, HITS, SLIDE, WHEN, RAMP, TRANSP, MUTATE and locks work as the synth's, and get their knobs with its own page.
+- Copy and paste, songs, SAVE and EDIT held bring it along.
+- While it has notes in the pattern or one sounds, COIL plays 3 notes beside OPL (2 with the delay or the reverb) and 2 beside ACID, MODAL and ZIP 4, GLOSS beside ACID 4.
+
 ### Drums
 
 KICK, SNARE, HAT, PERC and BASS, synthesised, beside whatever the synth plays and dry past its effects. Tap SEQ twice.
@@ -216,7 +229,7 @@ KICK, SNARE, HAT, PERC and BASS, synthesised, beside whatever the synth plays an
 
 ## Source
 
-- `app/dsp.c`: the engines, single precision. `app/play.h`: the LFO and the arpeggiator. `app/seq.h`: the sequencer. `app/locks.h`: parameter locks. `app/fx.h`: the effects. `app/punch.h`: the punch-ins. `app/user.h`: presets of one's own; `app/usb.h`: over USB. `app/app.c`: controls and screen.
+- `app/dsp.c`: the engines, single precision. `app/play.h`: the LFO and the arpeggiator. `app/seq.h`: the sequencer. `app/locks.h`: parameter locks. `app/fx.h`: the effects. `app/punch.h`: the punch-ins. `app/two.h`: the second track. `app/user.h`: presets of one's own; `app/usb.h`: over USB. `app/app.c`: controls and screen.
 - `app/presets.h`, `app/orbit_cal.h`, `presets/spec.js`: generated from the plugins' own tables by `tools/gen_presets.cpp`; `app/zip_frames.c` by `tools/gen_zip.cpp 4` (how: its first lines). Run them again when a plugin's presets change.
 - `site/`: the browser version (without the page's optional built-in reading voice, whose files fm1-base doesn't include). Its page and worklet are fm1-base's (MPL-2.0); the fonts are OFL. `app.wasm` is built by `tools/build.py pumpapp --web`.
 
@@ -233,6 +246,7 @@ KICK, SNARE, HAT, PERC and BASS, synthesised, beside whatever the synth plays an
 - `tools/check/bass.c`: the bass in tune on every note, without a click from one to the next.
 - `tools/check/punch.c`: what each punch-in does to the sound, that it comes and goes without a click, and wild ones for sanitizers.
 - `tools/check/kitlev.c`: every drum of every kit alone, its level beside the others of its lane; `kits.c` writes each kit as a WAV to listen to.
+- `tools/check/two.c`: the second track's steps in time, ties, locks and recording, no note left standing, the same sound whatever engine the synth goes to, and wild ones for sanitizers. `tools/check/same.c`: a sum of every preset's sound, to compare two versions.
 - `tools/check/share.c`: GLOSS works in the memory of ZIP and COIL: they play after it exactly what they play without it.
 - `tools/check/shed.c`: a note taken away for want of time, in every engine, without a click.
 - `tools/check/ocmp.cpp`, `gcmp.cpp`: each OPL preset through pump PHASE and through this one; each GLOSS preset through the plugin and through this one.
@@ -276,7 +290,7 @@ Worst single block seen, with chords changing five times a second:
 
 With the sequencer changing chords eight times a second and five locks on every step: BELL SPRING 94 % dry and 84 % with effects, BOWED STRING 91 % and 85 %.
 
-No late blocks in any. The delay or the reverb limits COIL to 3 notes and MODAL to 5 (`fx_limit` in `fx.h`); and they count until the tails are gone, and through a pattern with either locked on any step; the delay's line is 0.69 s, and a longer TIME is halved until it fits. (r2's and r3's notes said 83 % for BELL SPRING: with all four notes in one block it was 97 %.) The LFO adds up to 4 %. The limits are in `app/dsp.h` (`ORBIT_VOICES`, `MODAL_VOICES`, `COIL_VOICES`, `WOB_PARTIALS`) and `COIL_LOAD` in `dsp.c`. fm1-live's "starved" count is false for a 512-sample ZIP loop (VOWEL BUZZ), which is as long as the DMA buffer.
+No late blocks in any. The delay or the reverb limits COIL to 3 notes and MODAL to 5 (`fx_limit` in `fx.h`); and they count until the tails are gone, and through a pattern with either locked on any step; the delay's line is 0.55 s (0.69 before r54), and a longer TIME is halved until it fits. (r2's and r3's notes said 83 % for BELL SPRING: with all four notes in one block it was 97 %.) The LFO adds up to 4 %. The limits are in `app/dsp.h` (`ORBIT_VOICES`, `MODAL_VOICES`, `COIL_VOICES`, `WOB_PARTIALS`) and `COIL_LOAD` in `dsp.c`. fm1-live's "starved" count is false for a 512-sample ZIP loop (VOWEL BUZZ), which is as long as the DMA buffer.
 
 ## COIL here and in the plugin
 

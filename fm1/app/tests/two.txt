@@ -1,0 +1,102 @@
+# the second track: its sound on GLO's third page, notes over MIDI into its own steps, saved, copied and cleared apart from the synth's
+wait 900
+expect two 0
+tap GLO
+wait 40
+tap SEL
+wait 40
+tap SEL
+wait 40
+expect view 5
+expect sub 2
+turn K1 3
+wait 60
+expect two 6
+expect twopreset 2
+turn K2 -20
+wait 60
+expect twolevel 60
+expect pdirty 1
+# its channel is 2 to begin with: the synth, on ALL, hears that one no more
+midi 91 3C 64
+wait 60
+expect tnotes 1
+expect voices 0
+midi 81 3C 00
+wait 20
+midi 90 3C 64
+wait 40
+expect tnotes 1
+expect voices 1
+midi 80 3C 00
+wait 20
+# recorded while PLAY runs: into its own pattern
+tap REC
+wait 40
+tap PLAY
+wait 40
+midi 91 30 64
+wait 200
+midi 81 30 00
+wait 200
+midi 91 33 64
+wait 100
+midi 81 33 00
+wait 60
+tap PLAY
+wait 40
+tap REC
+wait 40
+expect twofilled 2
+expect filled 0
+tap SAVE
+wait 100
+expect pdirty 0
+flash_dump /tmp/out/two.bin
+# copied to pattern 2 with the rest, and cleared alone (REC held on its page)
+press SEQ
+wait 300
+tap OCT-
+release SEQ
+wait 40
+expect view 6
+tap SEL
+tap SEL
+tap SEL
+wait 40
+expect sub 3
+turn K1 1
+wait 60
+expect pat 1
+expect twofilled 0
+press SEQ
+wait 300
+tap OCT+
+release SEQ
+wait 60
+expect twofilled 2
+tap GLO
+tap SEL
+tap SEL
+wait 40
+expect sub 2
+press REC
+wait 1100
+release REC
+wait 60
+expect twofilled 0
+shot two.png
+# EDIT held: as saved, where that pattern had none
+press EDIT
+wait 800
+release EDIT
+wait 60
+expect twofilled 0
+turn K1 -60
+wait 60
+expect two 0
+# none: the synth has the channel again
+midi 91 3C 64
+wait 40
+expect voices 1
+midi 81 3C 00
