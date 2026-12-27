@@ -1536,6 +1536,9 @@ static void user_store(void)             /* SAVE held: the sound as it is, a new
     app_say(why == WHY_DONE ? "NEW PRESET" : "SAVE FAILED", why == WHY_DONE ? user_now : "");
 }
 #include "usb.h"
+#ifdef SLOT_TEST
+#include "slot.h"
+#endif
 static void input(void)
 {
     uint32_t keys, btn = plat_buttons(), k, hit;
@@ -2554,6 +2557,11 @@ void app_ui_init(void)
     lcd_fill(0, 0, 240, 240, C_BLACK);
     ui.cap = 8;
     ui.bar = 1;
+#ifdef SLOT_TEST
+    k = slot_bad();
+    app_say(k ? "BIG SLOT BAD" : "BIG SLOT OK", k ? "GO BACK TO R46" : "R47 TEST");
+    ui.msg_until += 8000u;
+#endif
 }
 void app_frame(void)
 {

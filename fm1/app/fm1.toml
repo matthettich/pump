@@ -9,4 +9,5 @@ font_trim = true               # the same pixels, half the flash
 ram_layout = "packed"         # one budget: what the RAM code and the pool leave is ordinary RAM
 cpu2 = true                    # half of the voices on the second core (dsp.c, both)
 cpu2_fallback = true           # if it fails, one core until power-off
+app_end = 0xD0000              # a bigger app slot, up to the lowest of the saves (app.h, APP_STORE_MAP); it was 0x93000 up to r46
 tagline = "ORBIT, MODAL, WOB, ZIP, COIL, ACID, OPL and GLOSS in your pocket"

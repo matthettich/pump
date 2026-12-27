@@ -5,6 +5,7 @@
 
 #define APP_NAME "PUMP"
 #define APP_SPLASH_RGB RGB(150, 110, 255)
+#define SLOT_TEST                        /* r47: fills the bigger slot and looks at it (slot.h) */
 #define APP_BLOCK 256u                   /* 5.8 ms at 44.1 kHz */
 #define APP_BIG_FONT FONT_M              /* the splash (9 KB less) */
 #define FM1B_ERASE_SLICED 1              /* a save erases the flash in windows of 1 ms, the sound on between them */
