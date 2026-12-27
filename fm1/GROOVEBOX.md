@@ -49,3 +49,22 @@ Later, each on its own: parameter locks for drums; drum patterns to and from Thu
 
 - The kits' character: closer to analog drum machines, or to the glitchier end of the engines here.
 - Whether losing a COIL and a MODAL note while drums run is fine, or drums should drop out first.
+
+## A second synth track (measured with r46, not built)
+
+Longest block in fm1-emu at 245 MHz, above an engine at rest: OPL 8 % for 4 notes, ACID 19 % (it has one), GLOSS 26 % for a note, 39 for three. With a new beat and bass line beside them, the engines take: ORBIT 32 % (6 notes), WOB 38, MODAL's BOWED STRING 58 (4) and 86 with two punch-ins (6), ZIP's SOFT ZIPPER PAD 74 (4), COIL's BELL SPRING 59 (2), 78 (3), 96 with two punch-ins (4).
+
+| Second track | Beside ORBIT, WOB, ACID, OPL | Beside ZIP, MODAL | Beside COIL |
+|---|---|---|---|
+| OPL, 4 notes | as they are | 4 notes | 3 notes |
+| ACID | as they are | 4 notes | 2 notes |
+| GLOSS, 1 note | as they are | 3 notes, at the limit | no |
+
+Memory: 1.1 KB is free. A second track's steps take 3.6 KB for the eight patterns, its locks another 3.7, OPL's tables 5 (they are in ZIP's and COIL's memory now), its voices and settings about 1. GLOSS would need 12 KB a note more. All of it can only come from the delay's line (60 KB, 0.69 s): some 10 KB without locks of its own makes it 0.57 s, 14 KB with them 0.53.
+
+Plan, in steps of a release each:
+
+1. The engines' settings, voices and allocator as a struct each, so that two can play; nothing to hear, every check the same.
+2. The second track with OPL and ACID: its own notes in every pattern, a level, a mute, and MIDI. No locks of its own, dry or through the same effects. Its saves in the free pair at 0xE5000, so older versions leave them alone.
+3. Its page: SEQ goes notes, second track, drums, sound.
+4. Then, if wanted: its own locks; GLOSS with one note beside the light engines.

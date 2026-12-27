@@ -1,0 +1,321 @@
+# SAVE writes only what changed; EDIT held: the pattern and the sound as saved; SEQ and HOME held, a knob: that lock alone
+wait 900
+turn PRESET 3
+wait 100
+tap SAVE
+wait 100
+# nothing but the sound changed, and once it is saved nothing is written again
+expect store_writes 1
+tap SAVE
+wait 60
+expect store_writes 1
+turn K1 5
+wait 60
+tap SAVE
+wait 60
+expect store_writes 2
+# a note in the pattern: the sequencer's page, REC, a key; the first patterns saved write all of theirs
+tap REC
+wait 60
+key 5 down
+wait 60
+key 5 up
+wait 60
+tap REC
+wait 60
+expect filled 1
+tap SAVE
+wait 60
+expect pdirty 0
+expect store_writes 7
+# one more: the patterns and the locks, which know the steps they are for; not the drums' three
+tap REC
+wait 60
+key 9 down
+wait 60
+key 9 up
+wait 60
+tap REC
+wait 60
+expect filled 2
+tap SAVE
+wait 60
+expect store_writes 9
+# two locks on a step: HOME and a knob takes one, HOME alone the rest
+tap SEQ
+wait 60
+tap SEQ
+wait 60
+expect view 0
+press SEQ
+wait 400
+expect lock 1
+key 7 down
+wait 60
+key 7 up
+wait 60
+expect cur 4
+turn K1 20
+turn K2 15
+wait 60
+expect locks 2
+press HOME
+wait 60
+expect locks 2
+turn K2 1
+wait 60
+expect locks 1
+turn K2 -1
+wait 60
+expect locks 1
+release HOME
+wait 60
+expect locks 1
+press HOME
+wait 60
+release HOME
+wait 60
+expect locks 0
+turn K1 20
+wait 60
+expect locks 1
+# SEQ let go first: as HOME let go
+press HOME
+wait 60
+release SEQ
+wait 60
+expect locks 0
+expect lock 0
+release HOME
+wait 60
+expect preset 3
+# changed all about, then back: the pattern, the drums, the kit, the sound and its engine
+tap REC
+wait 60
+key 12 down
+wait 60
+key 12 up
+wait 60
+tap REC
+wait 60
+expect filled 3
+tap SEQ
+wait 60
+expect view 7
+key 0 down
+wait 60
+key 0 up
+key 1 down
+wait 60
+key 1 up
+wait 60
+expect drums 1
+tap SEQ
+wait 60
+turn ALGO 2
+wait 100
+expect eng 2
+press EDIT
+wait 400
+expect filled 3
+wait 500
+expect eng 0
+expect preset 3
+expect filled 2
+expect drums 0
+expect mute 0
+shot snap.png
+release EDIT
+wait 60
+expect view 0
+expect filled 2
+# DICE to the left: what it was
+tap SEQ
+wait 60
+turn SELECT 4
+wait 60
+expect sub 4
+turn K4 -1
+wait 100
+expect filled 3
+# a tap is the page, as ever, and with SEQ held at once
+tap SEQ
+wait 60
+tap SEQ
+wait 60
+expect view 0
+tap EDIT
+wait 60
+expect view 1
+tap EDIT
+wait 60
+expect view 0
+press SEQ
+wait 400
+press EDIT
+wait 900
+expect lock 1
+expect filled 3
+release EDIT
+release SEQ
+wait 60
+# while it plays
+tap PLAY
+wait 700
+press EDIT
+wait 900
+release EDIT
+wait 300
+expect play 1
+expect filled 2
+tap PLAY
+wait 60
+expect view 1
+tap EDIT
+wait 60
+expect view 0
+# a save that fails is tried again
+turn K1 3
+wait 60
+flash_fail 1
+tap SAVE
+wait 60
+expect dirty 1
+flash_fail 0
+tap SAVE
+wait 60
+expect dirty 0
+# and as saved after a restart
+reboot
+wait 900
+expect eng 0
+expect filled 2
+# another step picked while HOME is down: neither loses its locks
+expect view 0
+press SEQ
+wait 400
+key 0 down
+wait 60
+key 0 up
+wait 60
+turn K1 5
+key 2 down
+wait 60
+key 2 up
+wait 60
+turn K1 5
+wait 60
+expect locks 2
+press HOME
+wait 60
+key 0 down
+wait 60
+key 0 up
+wait 60
+release HOME
+wait 60
+expect locks 2
+release SEQ
+wait 60
+# after a SAVE that failed EDIT leaves all alone; the next one mends it
+flash_fail 1
+tap SAVE
+wait 60
+flash_fail 0
+press EDIT
+wait 900
+release EDIT
+wait 60
+expect locks 2
+tap SAVE
+wait 60
+# the bass of another pattern than the first comes back too
+tap SEQ
+wait 60
+turn SELECT 3
+wait 60
+expect sub 3
+turn K1 2
+wait 100
+expect pat 2
+tap SEQ
+wait 60
+expect view 7
+key 10 down
+wait 60
+key 10 up
+wait 60
+expect lane 4
+key 0 down
+wait 60
+key 0 up
+key 4 down
+wait 60
+key 4 up
+wait 60
+expect bass 2
+tap SAVE
+wait 60
+key 6 down
+wait 60
+key 6 up
+wait 60
+expect bass 3
+press EDIT
+wait 900
+release EDIT
+wait 60
+expect bass 2
+expect pat 2
+# a punch-in held while it goes back is not recorded into what came back
+tap SEQ
+wait 60
+tap PLAY
+wait 60
+tap REC
+wait 60
+press FX
+wait 400
+key 2 down
+wait 600
+expect punches 2
+press EDIT
+wait 900
+release EDIT
+wait 700
+expect punches 0
+key 2 up
+release FX
+wait 60
+expect punches 0
+tap REC
+tap PLAY
+wait 60
+# a pattern pasted while HOME is down keeps its locks
+tap SEQ
+wait 60
+tap SEQ
+wait 60
+tap SEQ
+wait 60
+expect view 0
+press SEQ
+wait 400
+key 0 down
+wait 60
+key 0 up
+wait 60
+turn K1 5
+wait 60
+expect locks 1
+tap OCT-
+wait 60
+press HOME
+wait 60
+tap OCT+
+wait 60
+release HOME
+wait 60
+expect locks 1
+release SEQ
+wait 60
