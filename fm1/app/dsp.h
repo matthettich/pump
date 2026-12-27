@@ -127,6 +127,7 @@ extern uint32_t dsp_lock2[NPAT][NLOCK];
 extern volatile uint32_t dsp_two_moves[NPAT];
 extern volatile int dsp_two_level, dsp_two_mute, dsp_two_fx;     /* 0 .. 100; fx: through the effects */
 void dsp_two(int e, const float *v, int fresh);         /* main loop: its engine (-1 none) and settings */
+void dsp_two_key(int note, int vel);     /* as dsp_key */
 extern volatile uint32_t dsp_lock_edits; /* goes up with every change to them */
 const pspec_t *lock_spec(int id);        /* 0: there is no such setting, or it can't be locked */
 uint32_t lock_word(int id, int step, float v);

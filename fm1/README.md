@@ -62,6 +62,7 @@ Install files, newest last. Back up the unit first.
 | `firmware/pump-fm1-r52.fwsc` | r50's first case also while a song plays | the same |
 | `firmware/pump-fm1-r53.fwsc` | nothing to hear: 125 KB of room in the slot there is, and the big start-up name again | the same |
 | `firmware/pump-fm1-r54.fwsc` | and a second track, ACID or OPL beside the synth, over MIDI | the same |
+| `firmware/pump-fm1-r55.fwsc` | and its own pages, played from the keys; a new look for the sequencer | the same |
 
 r2: the limiter sees a peak coming and turns down for it (it cut the tops off when loud notes lined up); COIL fades a ringing spring before another note takes it, and is 3 dB lower and lighter; LATE and a count take the place of CPU on the screen if a block was ever not ready in time.
 
@@ -151,6 +152,8 @@ r53: nothing to hear. ZIP's seven sounds take half the flash (`ZIP_AT`, `ZIP_BIT
 
 r54: a second track (`two.h`; below): ACID or OPL beside whatever the synth plays, with notes and locks of its own in every pattern. OPL's tables lie where the synth's engine leaves room, and move when it changes. The delay's line gives up memory for the patterns: the longest echo is 0.54 s instead of 0.69 (a quarter note from 111 BPM up; longer ones are halved as before), a held stutter's or tape stop's 0.55 s in mono. Two more objects in the flash, 0xE5000 and 0xCE000: older versions leave them alone, and going back and forth keeps them. With the second track off everything sounds as r53 does. Longest block with a new beat and bass line at 245 MHz (`emu_two.sh`): OPL's four notes add some 7 %, ACID 19; with the voices as below 97 % at most, with the delay and the reverb too (r53 alone comes to 100 there); two punch-ins on COIL beside OPL can make one block late now and then.
 
+r55: the second track's pages. SEQ goes from the notes to it, then to the drums (**one tap further than before**) and back to the sound; GLO's third page is gone. There the keys play it, REC enters its steps or records it, EDIT has all of its sound, SEQ held its locks, PRESETS and ALGORITHM choose its sound. The pages are the synth's own, pointed at the other track (`trk` in `app.c`). The sequencer's screen is drawn anew (`view_seq`): a lit floor, a beam that runs over it and leaves a trail, notes that flare up as they are struck, thick as they are loud and thinning out along their length, slides as lines from note to note, the other track's notes dim behind. It takes no time from the sound. What r54 saved loads, and the other way round.
+
 **Going back to an older version:** save your own presets to a file with the presets page first. Before r19 the firmware doesn't know ACID, RING or FLANGE, before r22 not OPL, before r24 not SLIDE, WHEN and RAMP (it empties the steps with SLIDE or WHEN, notes and all, and a pattern with RAMP loses its sound and its locks; the presets page doesn't save patterns, so set these to OFF and ALWAYS, and SAVE, before going back), before r26 only one kit for all drums (with several, it starts from DEEP and the drums' knobs at 0; the beats stay), before r30 not GLOSS, before r27 not the bass, before r28 not the drums' locks, edits and new kits (it leaves these alone, plays the new kits as one of the old ones, and they are there again after an update, except the locks of beats changed meanwhile). It leaves out presets, patterns' sounds and locks that use what it doesn't know, and once it saves, they are gone, the mixed kits, the drums' knobs and their mutes too. r15's paste leaves the drums behind. r26 and before paste and empty beats without the bass, r27 without the locks: the bass that was there is back after an update. (SAVE writes the drums, the bass and the locks one after the other: if the power goes in between, look that pattern's bass over.) It also starts from its default sound.
 
 `firmware/SHA256SUMS` has their checksums. Add a file for each release; don't replace one.
@@ -167,11 +170,11 @@ Help, one page with search, easy on a phone: https://matthettich.github.io/pump/
 | ARP | tap: on or off. Hold: its two pages, PATTERN, RATE, OCTAVES, GATE and TEMPO, SWING, HOLD, ACCENT |
 | ENV | the last of the sound's pages, and back |
 | HOME | from another page: back to the sound's. There: the preset as it came, the LFO off. Held two seconds on a preset of your own: deletes it |
-| SEQ | tap: the sequencer's page, again: the drums', again: back. Hold: parameter locks (both below) |
+| SEQ | tap: the sequencer's page, again: the second track's, again: the drums', again: back. Hold: parameter locks (both below) |
 | PLAY | starts and stops the pattern, on any page |
 | REC | tap: record. Hold a second: empty the pattern (DICE to the left brings it back) |
 | FX | three pages: delay (TIME, FEEDBACK, TONE, DELAY), reverb (SIZE, DECAY, DAMP, REVERB), dirt (DRIVE, CRUSH, WARBLE and PING, the delay's ping-pong). Lit while any is on |
-| GLO | a third page is the second track's. A second has T2 CH, its MIDI channel, and CLK OUT: MIDI clock, start and stop over USB, unless it follows another's clock. The first: TEMPO, MIDI CH (ALL or one), TOUCH (how hard the keys must be hit), TUNE in cents |
+| GLO | a second page has T2 CH, the second track's MIDI channel, and CLK OUT: MIDI clock, start and stop over USB, unless it follows another's clock. The first: TEMPO, MIDI CH (ALL or one), TOUCH (how hard the keys must be hit), TUNE in cents |
 | SAVE | keeps the sound, the LFO, the arpeggiator, the effects, GLO and all eight patterns. Held a second: also a new preset of your own |
 
 TEMPO also times WOB's wobble and ZIP's SYNC; a MIDI clock takes over from it.
@@ -206,15 +209,17 @@ Eight patterns of up to 64 steps, up to 4 notes a step.
 
 ACID (one note) or OPL (four), beside any engine, the drums and the bass.
 
-- GLO's third page, TRACK 2: SOUND (OFF, ACID's presets, OPL's), LEVEL, MUTE, EFFECTS (through the synth's effects, or dry). PUMP and the punch-ins work on it either way. REC held there empties it in this pattern.
-- It has a MIDI channel, T2 CH on GLO's second page, 2 to begin with. While it is on, the synth doesn't hear that one. With REC on and PLAY running its notes are recorded into its own steps.
-- Its steps go with the pattern's RATE and SWING; it goes round by itself, as the drums do. CHANCE, HITS, SLIDE, WHEN, RAMP, TRANSP, MUTATE and locks work as the synth's, and get their knobs with its own page.
+- Tap SEQ twice. There the keys play it; PRESETS and ALGORITHM choose its sound. SEL goes through TRACK 2 (SOUND, LEVEL, MUTE, EFFECTS: through the synth's effects, or dry), T2 STEP, T2 PLAY and T2 WHEN (as the synth's), T2 PATT (PATTERN, STEPS, TRANSP, MUTATE) and T2 MAKE (DICE, ACID, EUCLID, ROOT). PUMP and the punch-ins work on it with EFFECTS off too.
+- REC, stopped, enters its steps; with PLAY running it is recorded. Held a second, it empties the track in this pattern (DICE to the left brings it back).
+- EDIT: all of its sound, and back. SEQ held: a step's locks, 116 a pattern of its own, for its sound alone.
+- MIDI: T2 CH on GLO's second page, 2 to begin with. While it is on, the synth doesn't hear that channel. Its keys go out on it too.
+- Its steps go with the pattern's RATE and SWING, but it goes round by itself, as the drums do.
 - Copy and paste, songs, SAVE and EDIT held bring it along.
 - While it has notes in the pattern or one sounds, COIL plays 3 notes beside OPL (2 with the delay or the reverb) and 2 beside ACID, MODAL and ZIP 4, GLOSS beside ACID 4.
 
 ### Drums
 
-KICK, SNARE, HAT, PERC and BASS, synthesised, beside whatever the synth plays and dry past its effects. Tap SEQ twice.
+KICK, SNARE, HAT, PERC and BASS, synthesised, beside whatever the synth plays and dry past its effects. Tap SEQ three times.
 
 - The 16 white keys are the bar's steps, for the drum chosen: a tap is a hit, another an accent, another a soft one, another none. OCT- and OCT+ go to the bar before or after.
 - The first five black keys choose a drum and play it, the next five mute it. With REC on and PLAY running they are recorded over the pattern; with it stopped each fills a step and moves on. REC held empties the drums alone.

@@ -6,8 +6,8 @@ c(){ o=""; t=3500; for q in "$@"; do for n in $q; do o="$o $n:$t"; done; t=$((t+
 C4="$(c '30 34 37 3C' '32 35 39 3E' '35 39 3C 41')"; C6="$(c '30 34 37 3C 40 43' '32 35 39 3E 42 45' '30 34 37 3C 40 43')"
 for s in ${TWOS:-none opl:18 acid:3}; do
   K="1150:FX,1190:FX^"; [ -n "$FXON" ] && K="$K,1250:e5:+40"; K="$K,1650:SEL,1690:SEL^"; [ -n "$FXON" ] && K="$K,1750:e5:+40"
-  K="$K,2050:GLO,2080:GLO^,2130:SEL,2160:SEL^,2210:SEL,2240:SEL^"; [ $s != none ] && K="$K,2300:e2:+${s#*:}"
-  K="$K,2600:SEQ,2630:SEQ^,2680:SEQ,2710:SEQ^,2760:SEL,2790:SEL^,2840:SEL,2870:SEL^,2920:SEL,2950:SEL^,3000:e2:+1,3050:D#4@100,3100:D#4^,3150:e2:+1,3250:PLAY,3290:PLAY^"
+  K="$K,2050:GLO,2080:GLO^,2130:SEQ,2160:SEQ^,2210:SEQ,2240:SEQ^"; [ $s != none ] && K="$K,2300:e2:+${s#*:}"; K="$K,2450:HOME,2480:HOME^"
+  K="$K,2600:SEQ,2630:SEQ^,2643:SEQ,2668:SEQ^,2680:SEQ,2710:SEQ^,2760:SEL,2790:SEL^,2840:SEL,2870:SEL^,2920:SEL,2950:SEL^,3000:e2:+1,3050:D#4@100,3100:D#4^,3150:e2:+1,3250:PLAY,3290:PLAY^"
   t=3495; T=""; [ $s != none ] && for q in "3C 40 43 47" "3E 41 45 48" "3C 40 43 47"; do for n in $q; do T="$T,$t:m91${n}64"; [ ${s%%:*} = acid ] && break; done; t=$((t+400)); done
   for e in "a_shim -74 4" "b_bell -65 4" "c_bowed +26 6" "d_pad -87 6" "e_hyper -11 6" "f_fizz -2 6" "g_orbit +1 6" "h_wob +40 6"; do set -- $e; case " ${ENGS:-$1} " in *" $1 "*) ;; *) continue;; esac; C=$C6; [ $3 = 4 ] && C=$C4; echo "${s%%:*}_$1|e6:$2|$K$T$H|$C|${MS:-5000}"; done
 done > /tmp/jobs2; [ -n "$LIST" ] && { cat /tmp/jobs2; exit; }

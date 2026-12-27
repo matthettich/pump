@@ -2043,6 +2043,7 @@ void dsp_key(int note, int vel)
     BARRIER();
     kw++;
 }
+void dsp_two_key(int note, int vel) { dsp_key(note | 128, vel); }
 static uint32_t mq[KQ], mw, mr;          /* MIDI waiting for the block (all in the render) */
 int dsp_midi(uint32_t st, uint32_t d1, uint32_t d2)
 {
@@ -2230,6 +2231,7 @@ void dsp_render(float *l, float *r, int n)
         while (kr != kw) {
             uint32_t k = kq[kr % KQ];
             kr++;
+            if (k & 128u) { two_midi(0xF2u, k & 127u, k >> 8); continue; }
             if (k >> 8) note_in((int)(k & 127u), (float)(k >> 8) / 127.0f); else note_out((int)(k & 127u));
         }
     }

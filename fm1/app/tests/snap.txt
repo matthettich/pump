@@ -46,6 +46,8 @@ tap SEQ
 wait 60
 tap SEQ
 wait 60
+tap SEQ
+wait 60
 expect view 0
 press SEQ
 wait 400
@@ -101,6 +103,9 @@ wait 60
 expect filled 3
 tap SEQ
 wait 60
+expect trk 1
+tap SEQ
+wait 60
 expect view 7
 key 0 down
 wait 60
@@ -139,6 +144,8 @@ turn K4 -1
 wait 100
 expect filled 3
 # a tap is the page, as ever, and with SEQ held at once
+tap SEQ
+wait 60
 tap SEQ
 wait 60
 tap SEQ
@@ -240,6 +247,9 @@ wait 100
 expect pat 2
 tap SEQ
 wait 60
+expect trk 1
+tap SEQ
+wait 60
 expect view 7
 key 10 down
 wait 60
@@ -298,6 +308,8 @@ tap SEQ
 wait 60
 tap SEQ
 wait 60
+tap SEQ
+wait 60
 expect view 0
 press SEQ
 wait 400
@@ -320,6 +332,8 @@ expect locks 1
 release SEQ
 wait 60
 # a beat that comes over USB while HOME is down keeps its locks
+tap SEQ
+wait 60
 tap SEQ
 wait 60
 tap SEQ

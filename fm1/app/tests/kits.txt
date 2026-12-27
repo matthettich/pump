@@ -2,6 +2,7 @@
 wait 900
 tap SEQ
 tap SEQ
+tap SEQ
 wait 60
 tap SEL
 tap SEL
@@ -29,6 +30,7 @@ tap SAVE
 wait 900
 reboot
 wait 900
+tap SEQ
 tap SEQ
 tap SEQ
 wait 60

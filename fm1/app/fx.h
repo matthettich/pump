@@ -2,7 +2,7 @@
  * DRIVE, CRUSH, RING, FLANGE and WARBLE (a tape's wow and flutter) at SR; the delay and the reverb at SR / 2, where their sound is dark
  * anyway, in 16-bit lines: 75 KB of memory in all, and a few per cent of the processor. */
 #pragma once
-#define FXD 12160                        /* the delay's line: 0.55 s a side */
+#define FXD 12096                        /* the delay's line: 0.55 s a side */
 #define FX_LONG ((float)(FXD - 146) * 2.0f / SR)         /* the longest echo; longer ones are halved */
 #define FXR 6600                         /* the reverb's: FX_LINE's sum and one each */
 #define FXW 512                          /* WARBLE's */

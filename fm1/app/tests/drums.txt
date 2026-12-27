@@ -5,6 +5,9 @@ wait 60
 expect view 6
 tap SEQ
 wait 60
+expect trk 1
+tap SEQ
+wait 60
 expect view 7
 expect lane 0
 # F: step 1, a hit; again: an accent; again soft; again none
@@ -125,6 +128,8 @@ tap SEQ
 wait 60
 expect view 0
 # REC held on the page empties them alone
+tap SEQ
+wait 40
 tap SEQ
 wait 40
 tap SEQ

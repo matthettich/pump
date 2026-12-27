@@ -66,5 +66,5 @@ Plan, in steps of a release each:
 
 1. The engines' settings, voices and allocator as a struct each, so that two can play; nothing to hear, every check the same. **Done in r51.**
 2. The second track with OPL and ACID: its own notes in every pattern, a level, a mute, and MIDI. Locks of its own (agreed 27 December: 3.7 KB, so the delay's line gets some 0.53 s), dry or through the same effects. Its saves in the free pair at 0xE5000, so older versions leave them alone. **Done in r54**, in the slot there is (r53 made the room); its locks are at 0xCE000, the delay's line kept 0.55 s, since OPL's tables found room elsewhere.
-3. Its page: SEQ goes notes, second track, drums, sound.
+3. Its page: SEQ goes notes, second track, drums, sound. **Done in r55.**
 4. Then, if wanted: GLOSS with one note beside the light engines.

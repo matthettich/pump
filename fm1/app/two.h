@@ -22,6 +22,7 @@ static struct {
     uint8_t was[4];
     uint32_t live[4], edits;             /* the pitches held over MIDI */
     struct { uint8_t note, step, pat, len; uint32_t mv; float at; } r[8];    /* being recorded */
+    uint8_t ek[8]; int entry, ep, ec; uint32_t emv;      /* stopped: the keys held of the step being entered, its pattern and place, and dsp_two_moves then */
     rng_t rng;
 } tw = {.en = -1, .k = -1, .lstep = -1, .rng = {0x2B1Du}};
 _Static_assert(sizeof zshape >= sizeof(optab_t) && sizeof chf >= sizeof(optab_t), "OPL's tables fit where they are kept");
@@ -178,7 +179,19 @@ static void two_rec(int note, float vel)
     pat_t *p = &dsp_pat2[sq.pat];
     int k, i, n = clampi(p->steps, 1, NSTEP);
     step_t *s;
-    if (!dsp_rec || !sq.on || note - p->transpose < 1 || note - p->transpose > 127) return;
+    if (!dsp_rec) return;
+    if (!sq.on) {                        /* a step at a time, a chord if keys overlap */
+        if (tw.entry && tw.emv != dsp_two_moves[tw.ep]) tw.entry = 0;
+        if (!tw.entry) { tw.ep = clampi(dsp_patn, 0, NPAT - 1); tw.emv = dsp_two_moves[tw.ep]; tw.ec = clampi(dsp_cur, 0, dsp_pat2[tw.ep].steps - 1); }
+        p = &dsp_pat2[tw.ep];
+        if (note - p->transpose < 1 || note - p->transpose > 127 || tw.entry == 8) return;
+        s = &p->s[tw.ec];
+        if (tw.entry++ == 0) { s->n[0] = s->n[1] = s->n[2] = s->n[3] = 0; if (!s->len) s->len = 3; }
+        tw.ek[tw.entry - 1] = (uint8_t)note;
+        rec_put(s, note - p->transpose, vel);
+        return;
+    }
+    if (note - p->transpose < 1 || note - p->transpose > 127) return;
     if (tw.k < 0) k = 0; else if (sq.t >= seq_start(&dsp_pat[sq.pat], sq.k + 1) - 0.5f) k = (tw.k + 1) % n; else k = tw.k;
     tw.skip = tw.k < 0 || k != tw.k || (n == 1 && sq.t >= seq_start(&dsp_pat[sq.pat], sq.k + 1) - 0.5f);
     s = &p->s[k];
@@ -194,7 +207,11 @@ static void two_play(int note, float vel)            /* by hand or over MIDI; ve
     if (vel > 0.0f) { tw.live[note >> 5 & 3] |= 1u << (note & 31); if (!dsp_two_mute) { vm_on(note, vel); dsp_view.tnotes++; } two_rec(note, vel); return; }
     tw.live[note >> 5 & 3] &= ~(1u << (note & 31));
     two_let_go(note);
-    for (i = 0; i < tw.rn; i++) if (tw.r[i].note == note) { two_rec_end(i); break; }
+    if (sq.on) { tw.entry = 0; for (i = 0; i < tw.rn; i++) if (tw.r[i].note == note) { two_rec_end(i); break; } return; }
+    for (i = 0; i < tw.entry && tw.ek[i] != note; i++) { }
+    if (i == tw.entry) return;           /* (held since before) */
+    tw.ek[i] = tw.ek[--tw.entry];
+    if (!tw.entry && dsp_rec && dsp_patn == tw.ep && dsp_cur == tw.ec && tw.emv == dsp_two_moves[tw.ep]) dsp_cur = (dsp_cur + 1) % dsp_pat2[tw.ep].steps;
 }
 static void two_cc(int c, int v)
 {

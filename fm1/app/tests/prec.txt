@@ -89,6 +89,7 @@ expect punched 0
 # one step's: a step with a lock of a knob and one of these
 tap SEQ
 tap SEQ
+tap SEQ
 wait 60
 expect view 0
 press SEQ

@@ -1,14 +1,16 @@
-# the second track: its sound on GLO's third page, notes over MIDI into its own steps, saved, copied and cleared apart from the synth's
+# the second track: SEQ's second page, its sound and level, notes from the keys and over MIDI into its own steps, locks, saved, copied and cleared apart from the synth's
 wait 900
 expect two 0
-tap GLO
+tap SEQ
 wait 40
-tap SEL
+expect view 6
+expect trk 0
+tap SEQ
 wait 40
-tap SEL
-wait 40
-expect view 5
-expect sub 2
+expect view 6
+expect trk 1
+expect sub 0
+expect pages 6
 turn K1 3
 wait 60
 expect two 6
@@ -17,54 +19,139 @@ turn K2 -20
 wait 60
 expect twolevel 60
 expect pdirty 1
+# on its pages the keys play it, and not the synth
+key 7 down
+wait 60
+expect tnotes 1
+expect voices 0
+key 7 up
+wait 40
 # its channel is 2 to begin with: the synth, on ALL, hears that one no more
 midi 91 3C 64
 wait 60
-expect tnotes 1
+expect tnotes 2
 expect voices 0
 midi 81 3C 00
 wait 20
 midi 90 3C 64
 wait 40
-expect tnotes 1
+expect tnotes 2
 expect voices 1
 midi 80 3C 00
 wait 20
-# recorded while PLAY runs: into its own pattern
+# a step at a time: REC, and three keys
 tap REC
 wait 40
-tap PLAY
+key 0 down
 wait 40
-midi 91 30 64
-wait 200
-midi 81 30 00
-wait 200
-midi 91 33 64
-wait 100
-midi 81 33 00
-wait 60
-tap PLAY
+key 0 up
 wait 40
-tap REC
+key 3 down
+key 7 down
 wait 40
+key 3 up
+key 7 up
+wait 40
+expect cur 2
 expect twofilled 2
 expect filled 0
+tap REC
+wait 40
+# DICE to the right, and back
+tap SEL
+wait 20
+tap SEL
+wait 20
+tap SEL
+wait 20
+tap SEL
+wait 20
+tap SEL
+wait 40
+expect sub 5
+turn K1 1
+wait 60
+turn K1 -1
+wait 60
+expect twofilled 2
+expect filled 0
+# an acid line
+turn K2 1
+wait 60
+expect filled 0
+shot two1.png
+turn K2 -1
+wait 60
+expect twofilled 2
+# recorded over MIDI while PLAY runs
+tap REC
+wait 40
+tap PLAY
+wait 400
+midi 91 30 64
+wait 100
+midi 81 30 00
+wait 200
+tap PLAY
+wait 40
+tap REC
+wait 40
+expect twofilled 3
+expect filled 0
+# a lock: SEQ held, the first step, its sound's knobs
+press SEQ
+wait 300
+expect lock 1
+expect view 1
+tapkey 0
+wait 40
+turn K1 4
+turn K2 4
+wait 60
+expect twolocks 2
+expect locks 0
+tap FX
+wait 40
+expect view 1
+shot two2.png
+release SEQ
+wait 60
+expect view 6
+expect trk 1
+expect twolocks 2
+# its sound behind EDIT, and back
+tap EDIT
+wait 40
+expect view 1
+expect trk 1
+turn K1 1
+wait 40
+tap EDIT
+wait 40
+expect view 6
+expect trk 1
 tap SAVE
 wait 100
 expect pdirty 0
 flash_dump /tmp/out/two.bin
+tap PLAY
+wait 700
+shot two3.png
+tap PLAY
+wait 40
 # copied to pattern 2 with the rest, and cleared alone (REC held on its page)
 press SEQ
 wait 300
 tap OCT-
 release SEQ
 wait 40
-expect view 6
 tap SEL
+wait 20
 tap SEL
+wait 20
 tap SEL
-wait 40
-expect sub 3
+wait 20
+expect sub 4
 turn K1 1
 wait 60
 expect pat 1
@@ -74,28 +161,56 @@ wait 300
 tap OCT+
 release SEQ
 wait 60
-expect twofilled 2
-tap GLO
-tap SEL
-tap SEL
-wait 40
-expect sub 2
+expect twofilled 3
+expect twolocks 2
 press REC
 wait 1100
 release REC
 wait 60
 expect twofilled 0
-shot two.png
-# EDIT held: as saved, where that pattern had none
-press EDIT
-wait 800
-release EDIT
+expect twolocks 0
+tap SEL
+wait 40
+expect sub 5
+turn K1 -1
 wait 60
-expect twofilled 0
+expect twofilled 3
+expect twolocks 2
+# the drums are one further, and then the sound
+tap SEQ
+wait 40
+expect view 7
+expect trk 0
+tap SEQ
+wait 40
+expect view 0
+key 7 down
+wait 60
+expect voices 1
+key 7 up
+wait 40
+# off again: the synth has the channel
+tap SEQ
+wait 40
+tap SEQ
+wait 40
+expect trk 1
+expect sub 1
+tap SEL
+tap SEL
+tap SEL
+tap SEL
+tap SEL
+wait 40
+expect sub 0
 turn K1 -60
 wait 60
 expect two 0
-# none: the synth has the channel again
+press SEQ
+wait 300
+expect lock 0
+release SEQ
+wait 40
 midi 91 3C 64
 wait 40
 expect voices 1
