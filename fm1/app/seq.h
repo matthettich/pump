@@ -37,6 +37,11 @@ static struct { uint32_t now, anew; int goes; } pstep;   /* the punch-ins of the
 static void punch_step(int begins);
 static void drums_more(float beat);
 static void bass_stop(void);
+static void two_begin(void);            /* the second track (two.h) */
+static void two_top(void);
+static void two_stop(void);
+static void two_step(int pat, float beat);
+static void two_tick(float beat);
 static void locks_step(int pat, int step);
 static int locks_on(int pat, int step);
 static float seq_start(const pat_t *p, int k) { return (float)k + ((k & 1) ? 0.01f * (float)p->swing : 0.0f); }
@@ -160,8 +165,9 @@ int dsp_next_pat(void)
 static uint32_t seq_begun;
 static void seq_begin(int at)            /* from the top: the pattern chosen, or the song from an entry on */
 {
+    two_top();
     sq.k = -1; sq.t = sq.beats = 0.0f; sq.sp = sq.sr = 0; sq.pass = sq.nwas = 0;
-    drums_begin(); seq_begun++;
+    drums_begin(); two_begin(); seq_begun++;
     if (song_on()) sq.sp = clampi(at, 0, dsp_song.n - 1);
     sq.pat = song_on() ? song_pat(sq.sp) : clampi(dsp_patn, 0, NPAT - 1);
 }
@@ -185,7 +191,7 @@ static void seq_tick(void)               /* a chunk */
         while (sq.rn > 0) rec_end(0);    /* (keys still down: recorded as far as here) */
         seq_quiet(); sq.on = 0; sq.ext = 0;
         ck.stops++;
-        bass_stop();
+        bass_stop(); two_stop();
         locks_step(0, -1);
         pstep.now = pstep.anew = 0; pstep.goes = 0;
     }
@@ -201,14 +207,14 @@ static void seq_tick(void)               /* a chunk */
         for (i = 0; i < sq.sn; i++) sq.s[i].off -= (float)n;
         seq_onward();
         sq.pass = sq.pat == was ? sq.pass + 1 : 0;
-        if (sq.pat != was) { p = &dsp_pat[sq.pat]; if (p->steps < 1 || p->steps > NSTEP) p->steps = 16; sq.skip = -1; drums_begin(); }
+        if (sq.pat != was) { p = &dsp_pat[sq.pat]; if (p->steps < 1 || p->steps > NSTEP) p->steps = 16; sq.skip = -1; drums_begin(); two_begin(); }
     }
-    drums_more(sq.beats);
+    drums_more(sq.beats); two_tick(sq.beats);
     if (vm.mode == M_POLY) seq_offs();   /* (one voice: the next note first, so LEGATO slides into it) */
     if (sq.k + 1 < p->steps && sq.t >= seq_start(p, sq.k + 1)) {
         const step_t *s = &p->s[++sq.k];
         sq.reps = 0;
-        drums_step(sq.pat, sq.beats);
+        drums_step(sq.pat, sq.beats); two_step(sq.pat, sq.beats);
         pstep.goes = sq.skip == sq.k || seq_goes(s);
         punch_step(1);
         if (sq.skip == sq.k) sq.skip = -1;

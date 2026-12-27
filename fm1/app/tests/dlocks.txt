@@ -4,6 +4,8 @@ tap SEQ
 wait 60
 tap SEQ
 wait 60
+tap SEQ
+wait 60
 # the snare
 key 3 down
 wait 60

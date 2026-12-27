@@ -64,6 +64,10 @@ shot lock3.png
 # a tap is still the page's button
 tap SEQ
 wait 60
+expect view 6
+expect trk 1
+tap SEQ
+wait 60
 expect view 7
 tap SEQ
 wait 60

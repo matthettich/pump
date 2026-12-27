@@ -998,7 +998,7 @@ static float zre[4096] POOL, zim[4096] POOL, zshape[2048] POOL;     /* one frame
 static float zpow[256];                                     /* a stored byte as a power */
 static struct { env_t e; uint32_t gen; int len, edge, rot, mode; float tilt, lo, hi; rng_t rng; } zc;
 /* the loop being made, a slice a chunk (zip_job): one at a time, for voice vi */
-static struct { int stage, vi, idx, G, k, i, fl, len, edge, rot, st; const unsigned char *fr[4]; float step, cut, sh, wd, amp, peak; uint32_t gen; uint16_t off[8]; rng_t r; } zj;
+static struct { int stage, vi, idx, G, k, i, fl, len, edge, rot, st; const unsigned *fr[4]; float step, cut, sh, wd, amp, peak; uint32_t gen; uint16_t off[8]; rng_t r; } zj;
 
 #define ZN 4096
 /* x <- the sum over k of X[k] e^{+2 pi i k t / ZN}, in place, one radix-4 pass a call (len 4096, 1024 .. 4), t in bit-reversed order */
@@ -1078,7 +1078,7 @@ static void zip_grab(zv_t *v, int vi, int reseed)
     for (g = 0; g < zj.G; g++) {
         float p = v->pos + (zj.G == 1 ? 0.0f : P[ZI_SPRAY] * 0.0025f * rng_bi(&zj.r));
         p -= fm_floorf(p);
-        zj.fr[g] = ZIP_MAG[si][clampi((int)(p * (float)(ZIP_FRAMES - 1) + 0.5f), 0, ZIP_FRAMES - 1)];
+        zj.fr[g] = ZIP_AT[si][clampi((int)(p * (float)(ZIP_FRAMES - 1) + 0.5f), 0, ZIP_FRAMES - 1)];
     }
     zj.step = SR / 48000.0f * fm_exp2f(-shift * (1.0f / 12.0f));                     /* source bins a bin */
     zj.cut = 0.47f * (float)ZN / fm_maxf(1.0f, rate);
@@ -1122,12 +1122,18 @@ static void zip_part(int hh)
 {
     int k, n, i, g, mid = (zp.a + zp.b) >> 1, from = hh ? mid : zp.a, to = hh ? zp.b : mid;
     if (zj.stage == 1) {                                   /* the spectrum */
+        float p0 = 0.0f, p1 = 0.0f;                        /* its power in bins had and had + 1 */
+        int had = -2;
         for (k = from; k < to; k++) {
-            float at = (float)k * zj.step, p0 = 0.0f, p1 = 0.0f, pw, m, a, b, c, d;
+            float at = (float)k * zj.step, pw, m, a, b, c, d;
             uint32_t pl, pr, r2;
             i = (int)at;
             if (i >= ZIP_BINS - 1 || (float)k > zj.cut) { zre[k] = zim[k] = zre[ZN - k] = zim[ZN - k] = 0.0f; continue; }
-            for (g = 0; g < zj.G; g++) { p0 += zpow[zj.fr[g][i]]; p1 += zpow[zj.fr[g][i + 1]]; }
+            if (i != had) {
+                if (i == had + 1) p0 = p1; else for (p0 = 0.0f, g = 0; g < zj.G; g++) p0 += zpow[zip_bin(zj.fr[g], i)];
+                for (p1 = 0.0f, g = 0; g < zj.G; g++) p1 += zpow[zip_bin(zj.fr[g], i + 1)];
+                had = i;
+            }
             pw = p0 + (p1 - p0) * (at - (float)i);
             if (pw < 1e-9f) { zre[k] = zim[k] = zre[ZN - k] = zim[ZN - k] = 0.0f; continue; }
             m = pw * fm_rsqrtf(pw) * zshape[k];
@@ -1361,6 +1367,7 @@ static void zip_half(int hh)
         else if (v->amp.st == A_IDLE || g1 <= 0.0f) { v->active = 0; vm.v[t].active = 0; }
     }
 }
+static int two_acid(void);               /* the second track plays, with ACID: a slice less (two.h) */
 static void zip_render(float *L, float *R)
 {
     static const float Q[18] = {0.0625f, 0.0833333f, 0.125f, 0.1875f, 0.1666667f, 0.25f, 0.375f, 0.3333333f, 0.5f, 0.75f, 0.6666667f, 1.0f, 1.5f, 1.3333333f, 2.0f, 3.0f, 4.0f, 8.0f};
@@ -1383,7 +1390,7 @@ static void zip_render(float *L, float *R)
     if (zj.stage && !zv[zj.vi].active) zj.stage = 0;
     act = 0;
     for (t = 0; t < ZIP_VOICES; t++) act += zv[t].active;
-    for (i = act < 3 ? 3 : 2; i > 0 && zj.stage; i--) zip_job();         /* slices a chunk: what the voices leave time for */
+    for (i = (act < 3 ? 3 : 2) - two_acid(); i > 0 && zj.stage; i--) zip_job();         /* slices a chunk: what the voices leave time for */
     {
         uint32_t m = 0u;
         for (t = 0; t < ZIP_VOICES; t++) if (zv[t].active) m |= 1u << t;
@@ -1970,8 +1977,10 @@ static void voice_cmd(int kind, int voice, int note, float vel)
     else if (eng == ENG_GLOSS) gloss_cmd(kind, voice, note, vel);
     else coil_cmd(kind, voice, note, vel);
 }
+static void two_move(int e);
 static void apply(int fresh)
 {
+    if (fresh && seen()) two_move(eng);
     if (fresh && seen() && eng != ENG_GLOSS) { gd.done = 0; gd.have = 0u; gd.at = -1; }        /* (its waves' memory is another's now) */
     if (eng == ENG_ORBIT) orbit_apply(fresh);
     else if (eng == ENG_MODAL) modal_apply(fresh);
@@ -2005,6 +2014,7 @@ static const int NV[NENG] = {ORBIT_VOICES, MODAL_VOICES, 1, ZIP_VOICES, COIL_VOI
 #include "play.h"
 #include "fx.h"
 #include "punch.h"
+#include "two.h"
 
 /* the main loop's side: one set of settings waiting (seq odd while it is written), and the keys */
 static float want[MAXP];
@@ -2033,6 +2043,7 @@ void dsp_key(int note, int vel)
     BARRIER();
     kw++;
 }
+void dsp_two_key(int note, int vel) { dsp_key(note | 128, vel); }
 static uint32_t mq[KQ], mw, mr;          /* MIDI waiting for the block (all in the render) */
 int dsp_midi(uint32_t st, uint32_t d1, uint32_t d2)
 {
@@ -2059,6 +2070,7 @@ static void midi_run(uint32_t st, uint32_t d1, uint32_t d2)
 {
     int i;
     if (st == 0xF1u) { drum_in(drum_of((int)d1), (float)d2 / 127.0f, 0); return; }           /* (channel 10's, from midi_in: a number no MIDI message with a note has) */
+    if (st >= 0xF2u && st <= 0xF4u) { two_midi(st, d1, d2); return; }        /* (the second track's channel, the same way) */
     switch (st & 0xF0u) {
     case 0x90: if (d2) { note_in((int)d1, (float)d2 / 127.0f); break; }   /* fall through: velocity 0 is off */
     /* fallthrough */
@@ -2069,7 +2081,7 @@ static void midi_run(uint32_t st, uint32_t d1, uint32_t d2)
         if (dsp_play) seq_start_over(); else { while (sq.rn > 0) rec_end(0); seq_quiet(); seq_begin(0); } break;    /* (MIDI's start, from dsp_clock) */
     case 0xE0: vm.bend = ((float)(d2 << 7 | d1) - 8192.0f) / 8192.0f; break;
     case 0xB0:
-        if (d1 == 120u) drums_quiet();
+        if (d1 == 120u) { drums_quiet(); two_panic(); }
         if (d1 == 1u) vm.wheel = (float)d2 / 127.0f;
         else if (d1 == 64u) {
             int on = d2 >= 64u;
@@ -2121,6 +2133,7 @@ void dsp_panic(void)
 {
     while (mr != mw) { uint32_t m = mq[mr++ % KQ]; if ((m & 0xF0u) > 0x90u) midi_run(m & 0xFFu, (m >> 8) & 0xFFu, m >> 16); }     /* (a bend or a pedal still counts) */
     midi_run(0xB0u, 120u, 0u);
+    two_panic();
     kr = kw;
 }
 void dsp_init(void)
@@ -2128,7 +2141,9 @@ void dsp_init(void)
     int i;
     rng_t r = {0x5EEDu};
     tr1.acid = &ac1; tr1.opl = &opl1; tr1.tab = &zcmem.opl; room = fx_cap = 8;
+    tr2.acid = &ac2; tr2.opl = &opl2; tr2.tab = 0;
     if (!ac1.rng.s) ac1.rng.s = 0xAC1Du;
+    ac2.rng.s = 0xAC2Du;
     for (i = 0; i <= TAB; i++) sint[i] = fm_sinf(FM_TWO_PI * (float)i / (float)TAB);
     modal_tables();
     coil_init();
@@ -2202,9 +2217,10 @@ void dsp_render(float *l, float *r, int n)
         if (fresh) { lf.id = -1; room = 8; wob_room = WOB_PARTIALS; shed = 0; for (i = 0; i < 8; i++) drop[i] = 0; }
         locks_run(1 + fresh);
     }
+    two_block();
     clock_block();
     if (dsp_arp[AR_TEMPO] != tempo) { tempo = dsp_arp[AR_TEMPO]; dsp_bpm(tempo); }     /* (a MIDI clock sets it over again) */
-    coil_room = 2;
+    coil_room = tw.busy ? 1 : 2;         /* (beside the second track's own new notes: one a block) */
     if (!take && !fading) locks_run(0);  /* (a lock changed, or the effects' or the LFO's settings) */
     if (!fading) { arp_switch(); lfo_setting(); }
     drum_keys();
@@ -2215,6 +2231,7 @@ void dsp_render(float *l, float *r, int n)
         while (kr != kw) {
             uint32_t k = kq[kr % KQ];
             kr++;
+            if (k & 128u) { two_midi(0xF2u, k & 127u, k >> 8); continue; }
             if (k >> 8) note_in((int)(k & 127u), (float)(k >> 8) / 127.0f); else note_out((int)(k & 127u));
         }
     }
@@ -2248,7 +2265,9 @@ void dsp_render(float *l, float *r, int n)
             g = (fading || dip ? vol_now * (float)(n - 1 - i) / (float)n : vol_now) * trem;
             l[i] *= g; r[i] *= g;
         }
+        if (dsp_two_fx) two_run(l + c, r + c, n - c);    /* (the second track: over a change of the synth's preset too, and the kick pushes it down) */
         fx_run(l + c, r + c);                            /* (chunk by chunk: a step's locks may change them within the block) */
+        if (!dsp_two_fx) two_run(l + c, r + c, n - c);
         drums_run(l + c, r + c);                         /* (dry, and over a change of preset) */
         punch_run(l + c, r + c);
         peak = fm_maxf(peak, limit(l + c, r + c));

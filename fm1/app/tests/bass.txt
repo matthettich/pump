@@ -4,6 +4,8 @@ tap SEQ
 wait 60
 tap SEQ
 wait 60
+tap SEQ
+wait 60
 expect view 7
 key 10 down
 wait 60

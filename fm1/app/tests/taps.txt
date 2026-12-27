@@ -10,6 +10,10 @@ tap REC
 wait 60
 tap SEQ
 wait 60
+expect view 6
+expect trk 1
+tap SEQ
+wait 60
 expect view 7
 tap SEQ
 wait 60
@@ -78,6 +82,9 @@ expect rec 0
 expect view 6
 tap SEQ
 wait 60
+expect trk 1
+tap SEQ
+wait 60
 expect view 7
 tap SEQ
 wait 60
@@ -135,6 +142,12 @@ wait 30
 expect lock 0
 release SEQ
 wait 40
+expect trk 1
+press SEQ
+wait 30
+expect lock 0
+release SEQ
+wait 40
 expect view 7
 wait 61
 press SEQ
@@ -156,6 +169,12 @@ wait 30
 expect lock 0
 release SEQ
 wait 40
+expect trk 1
+press SEQ
+wait 30
+expect lock 0
+release SEQ
+wait 40
 expect view 7
 wait 82
 press SEQ
@@ -172,6 +191,12 @@ release SEQ
 wait 40
 expect view 6
 wait 96
+press SEQ
+wait 30
+expect lock 0
+release SEQ
+wait 40
+expect trk 1
 press SEQ
 wait 30
 expect lock 0
