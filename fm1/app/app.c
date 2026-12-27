@@ -2416,7 +2416,7 @@ static void draw_view(uint32_t now)
     else if (pg.view == V_SEQ && pg.sub == 5 && !ui.lock) view_song();
     else if (pg.view == V_DRUM) view_drums();
     else if (pg.view == V_SEQ || ui.lock) view_seq(now);
-    else if (dsp_view.eng == set.eng) {
+    else if (dsp_view.playing == set.eng) {
         if (set.eng == ENG_ORBIT) view_orbit(dt);
         else if (set.eng == ENG_MODAL) view_modal(dt);
         else if (set.eng == ENG_WOB) view_wob(dt);
@@ -2617,7 +2617,7 @@ void app_frame(void)
 int app_expect(const char *what, int *got)
 {
     if (!strcmp(what, "eng")) *got = set.eng;
-    else if (!strcmp(what, "playing_eng")) *got = dsp_view.eng;
+    else if (!strcmp(what, "playing_eng")) *got = dsp_view.playing;
     else if (!strcmp(what, "preset")) *got = set.preset;
     else if (!strcmp(what, "users")) { int i, n = 0; for (i = 0; i < NUSER; i++) n += user_eng[i] != 0; *got = n; }
     else if (!strcmp(what, "page")) *got = set.page;
@@ -2629,7 +2629,7 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "song")) *got = dsp_song.n;
     else if (!strcmp(what, "songat")) *got = dsp_view.song;
     else if (!strcmp(what, "playpat")) *got = dsp_view.pat;
-    else if (!strcmp(what, "dspeng")) *got = dsp_view.eng;
+    else if (!strcmp(what, "dspeng")) *got = dsp_view.playing;
     else if (!strcmp(what, "lock")) *got = ui.lock;
     else if (!strcmp(what, "locks")) { int i, n = 0; for (i = 0; i < NLOCK; i++) n += dsp_lock[dsp_patn][i] != 0u; *got = n; }
     else if (!strcmp(what, "see1")) { float *v; int own; *got = knob_see(0, &v, &own) ? (int)(*v + 0.5f) : -1; }

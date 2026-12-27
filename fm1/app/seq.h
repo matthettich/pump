@@ -257,14 +257,14 @@ void dsp_clock(int st)                   /* in the render: MIDI's clock, start, 
 }
 
 /* ---- a pattern's own sound: put here by the main loop before the pattern is due, taken as it begins */
-static struct { volatile uint32_t seq; int pat, eng; float v[MAXP]; } nx[2] = {{.pat = -1}, {.pat = -1}};        /* the next pattern's; the one MIDI's start begins with */
+static struct { volatile uint32_t seq; int pat, en; float v[MAXP]; } nx[2] = {{.pat = -1}, {.pat = -1}};        /* the next pattern's; the one MIDI's start begins with */
 void dsp_next_sound(int at, int pat, int e, const float *v)
 {
     int i;
     nx[at].seq++;
     BARRIER();
     nx[at].pat = pat;
-    if (pat >= 0) { nx[at].eng = e; for (i = 0; i < MAXP; i++) nx[at].v[i] = v[i]; }
+    if (pat >= 0) { nx[at].en = e; for (i = 0; i < MAXP; i++) nx[at].v[i] = v[i]; }
     BARRIER();
     nx[at].seq++;
 }

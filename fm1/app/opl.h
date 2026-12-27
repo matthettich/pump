@@ -8,17 +8,19 @@
 #define OTL 8                            /* samples between looks at the envelopes */
 #define O_SILENT 96.0f                   /* dB down: nothing left */
 #define O_NONE 3584u                     /* the log of no sound at all: 14 octaves down */
-#define olog zcmem.opl.log
-#define oexp zcmem.opl.exp
+#define olog TK.tab->log
+#define oexp TK.tab->exp
 typedef struct { uint32_t ph, inc; int y1, y2, st, was; float att, va; } op_t;       /* att: the envelope, dB down; va: the velocity's; was: all of it, 1/65536 octave */
 typedef struct { int active, note; float vel, pitch, target, penv, rest, last; op_t o[2]; } lv_t;
-static lv_t lv[OPL_VOICES];
-static struct {
+typedef struct opl { lv_t lv[OPL_VOICES]; struct {
     struct { float ka, dr, rr, sus, tl, am, det; } o[2];
     int wave[2], fs, fm, add;            /* the feedback's shift, and its mask: 0 none */
     float lph, vib, tone, t1, t2, dx, dy, rest, gk, pk;
     float see; int seen, seeing;
-} ol;
+} ol; } opl_t;
+static opl_t opl1;                       /* tr1's */
+#define lv TK.opl->lv
+#define ol TK.opl->ol
 
 static void opl_wave(int k)              /* an operator's wave as logs, 1/256 octave, its sign on top */
 {
@@ -29,7 +31,7 @@ static void opl_wave(int k)              /* an operator's wave as logs, 1/256 oc
         if (((w == 1 || w == 4 || w == 5) && i & 512) || (w == 3 && i & 256)) a = O_NONE;
         else if (w == 6) a = 0u;
         else if (w == 7) a = (uint32_t)(i & 512 ? 1023 - i : i) << 3;
-        else a = zcmem.opl.sine[q];
+        else a = TK.tab->sine[q];
         olog[k][i] = (uint16_t)(a | (neg ? 0x8000u : 0u));
     }
 }
@@ -39,7 +41,7 @@ static void opl_apply(int fresh)
     int i, k, fb = (int)P[OL_FEEDBACK];
     if (fresh) {
         for (i = 0; i < 256; i++) {
-            zcmem.opl.sine[i] = (uint16_t)(-256.0f * fm_log2f(fm_sinf(((float)i + 0.5f) * (FM_PI / 512.0f))) + 0.5f);
+            TK.tab->sine[i] = (uint16_t)(-256.0f * fm_log2f(fm_sinf(((float)i + 0.5f) * (FM_PI / 512.0f))) + 0.5f);
             oexp[i] = (uint16_t)(((uint32_t)((fm_exp2f((float)(255 - i) * (1.0f / 256.0f)) - 1.0f) * 1024.0f + 0.5f) | 1024u) << 1);
         }
         for (i = 0; i < OPL_VOICES; i++) { char *c = (char *)&lv[i]; for (k = 0; k < (int)sizeof lv[i]; k++) c[k] = 0; }
@@ -57,11 +59,11 @@ static void opl_apply(int fresh)
         ol.o[k].tl = lev <= 0.0f ? 2.0f * O_SILENT : (99.0f - lev) * 0.75f;
         ol.o[k].det = fm_exp2f(q[OL_OP1_DETUNE - OL_OP1_WAVE] * (1.5f / 1200.0f));
     }
-    for (k = 0; k < 2; k++) {            /* the screen's: as they play, a step's locks and all */
+    if (seen()) for (k = 0; k < 2; k++) {            /* the screen's: as they play, a step's locks and all */
         const float *q = P + F[k];
         dsp_view.oset.wave[k] = (uint8_t)ol.wave[k]; dsp_view.oset.ratio[k] = (uint8_t)clampi((int)q[OL_OP1_RATIO - OL_OP1_WAVE], 0, 15); dsp_view.oset.fixed[k] = q[OL_OP1_FIXED - OL_OP1_WAVE] >= 0.5f;
     }
-    dsp_view.oset.add = P[OL_ALGORITHM] >= 0.5f; dsp_view.oset.fb = (uint8_t)clampi(fb, 0, 7);
+    if (seen()) { dsp_view.oset.add = P[OL_ALGORITHM] >= 0.5f; dsp_view.oset.fb = (uint8_t)clampi(fb, 0, 7); }
     ol.fm = fb > 0 ? -1 : 0; ol.fs = 9 - clampi(fb, 0, 7);
     ol.add = P[OL_ALGORITHM] >= 0.5f;
     ol.tone = P[OL_TONE] >= 99.5f ? 1.0f : 1.0f - fm_expf(-(FM_TWO_PI * 800.0f / SR) * fm_exp2f(0.0464385619f * P[OL_TONE]));
@@ -73,12 +75,12 @@ static void opl_cmd(int kind, int vi, int note, float vel)
 {
     lv_t *v = &lv[vi & 7];
     int was = v->active, k;
-    if (kind == V_GLIDE) { v->target = (float)note; v->note = note; dsp_view.onotes++; return; }
+    if (kind == V_GLIDE) { v->target = (float)note; v->note = note; if (seen()) dsp_view.onotes++; return; }
     if (kind == V_RELEASE) { for (k = 0; k < 2; k++) if (v->o[k].st) v->o[k].st = A_REL; return; }
     if (kind == V_KILL) { if (was) ol.rest += v->last; v->active = 0; v->last = v->rest = 0.0f; return; }
     v->active = 1; v->note = note; v->target = (float)note;
     newest = vi;
-    dsp_view.onotes++;
+    if (seen()) dsp_view.onotes++;
     if (vel >= 0.0f) v->vel = vel;
     if (!(P[OL_GLIDE] > 0.0f && was)) v->pitch = (float)note;
     v->penv = 1.0f;
@@ -150,7 +152,7 @@ static void opl_half(int hh)
                 if (ol.seen >= ZIP_WAVE) { ol.seeing = 0; dsp_view.zgrab++; }
             }
         }
-        if (vi == newest) {
+        if (vi == newest && seen()) {
             for (k = 0; k < 2; k++) dsp_view.clev[k] = 1.0f - (float)v->o[k].was * (1.0f / (4095.0f * 256.0f));
             if (!ol.seeing && v->o[1].ph >> 27 == 0u) { ol.seeing = 1; ol.seen = 0; ol.see = 0.0f; }
         }
@@ -171,8 +173,8 @@ static void opl_render(float *L, float *R)
     ol.vib = (P[OL_LFO_PM] * 0.01f + vm.wheel * P[OL_WHEEL_VIB] * 0.005f) * tri;
     for (i = 0; i < OPL_VOICES; i++) if (lv[i].active) { m |= 1u << i; act++; }
     if (act) { halves(m); both(opl_half); }
-    else { for (i = 0; i < CH; i++) hl[0][i] = hl[1][i] = 0.0f; dsp_view.clev[0] = dsp_view.clev[1] = 0.0f; ol.seeing = 0; }
-    dsp_view.voices = act;
+    else { for (i = 0; i < CH; i++) hl[0][i] = hl[1][i] = 0.0f; if (seen()) dsp_view.clev[0] = dsp_view.clev[1] = 0.0f; ol.seeing = 0; }
+    if (seen()) dsp_view.voices = act;
     for (i = 0; i < CH; i++) {           /* the board's low-pass, and no DC: half the waves have some */
         x = hl[0][i] + hl[1][i] + ol.rest; ol.rest *= 0.93f;
         ol.t1 += ol.tone * (x - ol.t1); ol.t2 += ol.tone * (ol.t1 - ol.t2);

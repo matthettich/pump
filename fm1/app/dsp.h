@@ -129,7 +129,7 @@ float spec_norm(const pspec_t *s, float v);              /* a setting's value <-
 float spec_value(const pspec_t *s, float n);
 void dsp_init(void);
 /* main loop: play these settings from the next block on (another engine or preset: after a short fade) */
-void dsp_set(int eng, const float *v, int fresh);
+void dsp_set(int e, const float *v, int fresh);
 void dsp_key(int note, int vel);         /* main loop: vel 0 = off */
 int dsp_midi(uint32_t st, uint32_t d1, uint32_t d2);    /* render context; 0: no room, it didn't get in */
 void dsp_render(float *l, float *r, int n);             /* render context; n a multiple of DSP_CHUNK */
@@ -145,7 +145,7 @@ void dsp_panic(void);
 
 /* what the screen reads: written by the render, a torn read only misplaces a pixel */
 typedef struct {
-    volatile int eng, voices;
+    volatile int playing, voices;       /* playing: the engine */
     volatile float level, lfo;           /* lfo: where it is, -1..1 */
     volatile uint32_t sounds;            /* goes up when a pattern has brought its sound */
     volatile int song;                   /* where in the song, -1 not in it */

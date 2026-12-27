@@ -9,6 +9,7 @@ for t in seq play fuzz shed punch; do
   grep -v fastmath $O/$t.txt | grep -E "clock out|FAIL|not finite|runtime|Address|error"; if grep -v fastmath $O/$t.txt | grep -qE "FAIL|runtime error|AddressSanitizer"; then no $t; fi
 done
 gcc -O2 -w -DPLAT_HOST -I"$FM1_BASE/include" share.c ../../app/zip_frames.c -o $O/share -lm && $O/share > $O/share.txt || { no "shared memory"; cat $O/share.txt; }
+gcc -O2 -w -DPLAT_HOST -I"$FM1_BASE/include" tracks.c ../../app/zip_frames.c -o $O/tracks -lm && $O/tracks > $O/tracks.txt || { no "two tracks at once"; grep FAIL $O/tracks.txt; }
 gcc -O2 -w -DPLAT_HOST -I"$FM1_BASE/include" bass.c ../../app/zip_frames.c -o $O/bass -lm && $O/bass > $O/bass.txt || { no "the bass"; cat $O/bass.txt; }
 gcc -O2 -w -DPLAT_HOST -I"$FM1_BASE/include" kitlev.c ../../app/zip_frames.c -o $O/kitlev -lm && $O/kitlev > $O/kitlev.txt || { no "the kits' levels"; grep FAIL $O/kitlev.txt; }
 gcc -O2 -w -DPLAT_HOST -I"$FM1_BASE/include" loud.c ../../app/zip_frames.c -o $O/loud -lm && $O/loud check > $O/loud.txt || no loudness; grep -E "==|FAIL" $O/loud.txt

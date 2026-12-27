@@ -97,16 +97,45 @@ static void env_gate(adsr_t *a, int on) { if (on) a->st = A_ATT; else if (a->st 
 /* the notes: poly with stealing, mono and legato with a stack, sustain, bend, wheel (pump's VoiceManager) */
 enum { V_START, V_GLIDE, V_RELEASE, V_KILL };
 enum { M_POLY, M_MONO, M_LEGATO };
-static struct {
-    struct { uint8_t active, held, sus; int note; uint32_t age; } v[8];
-    int n, mode, stack[32], sn, sustain;
-    uint8_t ssoft[32];                   /* v0soft of each note in the stack, in 255ths */
-    float bend, wheel, lfo;              /* lfo: the LFO's part of the pitch, semitones */
-    float sl[8];                         /* SLIDE: how far each voice still is from its note */
-    float soft, v0soft, down;                    /* RAMP, for WOB and ACID, which don't play by velocity: how much softer the next note is; the one playing; and how far down they are now */
-    int from;                            /* and where the next note glides from, 0 it doesn't */
-    uint32_t count;
-} vm;
+/* A track: an engine, its settings and its notes. tr1 is the synth's own. The notes' allocator, ACID and OPL work on the one tk
+ * points at, so that another can play beside it (tools/check/tracks.c); every other engine has one set of voices, and is tr1's.
+ * TK names it: as below, the parts of this file that say (*tk) between them serve any track. The screen is tr1's (seen) */
+typedef struct {
+    struct {
+        struct { uint8_t active, held, sus; int note; uint32_t age; } v[8];
+        int n, mode, stack[32], sn, sustain;
+        uint8_t ssoft[32];                   /* v0soft of each note in the stack, in 255ths */
+        float bend, wheel, lfo;              /* lfo: the LFO's part of the pitch, semitones */
+        float sl[8];                         /* SLIDE: how far each voice still is from its note */
+        float soft, v0soft, down;                    /* RAMP, for WOB and ACID, which don't play by velocity: how much softer the next note is; the one playing; and how far down they are now */
+        int from;                            /* and where the next note glides from, 0 it doesn't */
+        uint32_t count;
+    } vm;
+    float P[MAXP];                       /* the settings playing, as the plugin's parameters */
+    int eng, newest;
+    float vol_now, vol_to;               /* each engine's VOLUME has a trim of its own (vol_to = ...), so that at 0 dB its middling preset is as loud as another's: tools/check/loud.c */
+    int room, shed;                      /* what this sound turned out to leave time for, until another is chosen */
+    int fx_cap;                          /* the voices with the delay or the reverb on */
+    int sliding;                         /* the voices whose slide moved in this chunk, a bit each */
+    uint8_t drop[8];                     /* a voice on its way out to make room: the chunks left */
+    struct acid *acid;                   /* these two engines' voices, */
+    struct opl *opl;
+    struct opl_tab *tab;                 /* and OPL's tables */
+} trk_t;
+static trk_t tr1, *tk = &tr1;
+#define TK tr1
+#define vm TK.vm
+#define P TK.P
+#define eng TK.eng
+#define newest TK.newest
+#define vol_now TK.vol_now
+#define vol_to TK.vol_to
+#define room TK.room
+#define shed TK.shed
+#define fx_cap TK.fx_cap
+#define sliding TK.sliding
+#define drop TK.drop
+static inline int seen(void) { return tk == &tr1; }
 static void voice_cmd(int kind, int voice, int note, float vel);    /* vel < 0: none, a return to a held note */
 /* The FM-1's second core: each engine's voices in two halves, one a core, each into a buffer of its own. The render hands over
  * a half, does the other, and waits. No second core (or it gave up): both here. half: the voices each takes, a bit each */
@@ -132,6 +161,8 @@ static void halves(uint32_t voices)      /* turn about */
     for (i = 0; i < 32; i++) if (voices >> i & 1u) { half[h] |= 1u << i; h ^= 1; }
 }
 static void halves_add(float *L, float *R) { int i; for (i = 0; i < CH; i++) { L[i] += hl[0][i] + hl[1][i]; R[i] += hr[0][i] + hr[1][i]; } }
+#undef TK
+#define TK (*tk)                         /* any track's, from here */
 static void vm_setup(int n, int mode)
 {
     int i;
@@ -152,12 +183,9 @@ static void vm_pop(int note)
 static volatile int voice_cap = 8;
 static int wob_room = 64;                /* and WOB's: partials */
 static int setting;                      /* this block took new settings */
-static int room = 8, shed;               /* what this sound turned out to leave time for, until another is chosen */
 #define BLOCK_TICKS (256u * 240000u / 441u)      /* (24000000 / 44100: that product passes 32 bits) */
 _Static_assert(BLOCK_TICKS == 139319u, "a block in 1/24 us");
 #define DROP 6
-static uint8_t drop[8];                 /* a voice on its way out to make room: the chunks left */
-static int fx_cap = 8;                   /* and with the delay or the reverb on */
 static void vm_on(int note, float vel)
 {
     int i, p = -1, pass, n = clampi(vm.n, 1, voice_cap < fx_cap ? voice_cap : fx_cap);
@@ -209,12 +237,9 @@ static void vm_off(int note)
             if (vm.sustain) vm.v[i].sus = 1; else voice_cmd(V_RELEASE, i, note, 0.0f);
         }
 }
-static int sliding;                      /* the voices whose slide moved in this chunk, a bit each */
+#undef TK
+#define TK tr1                           /* tr1's own again */
 static const int NPS[NENG] = {OR_NP, MO_NP, WO_NP, ZI_NP, CO_NP, AC_NP, OL_NP, GS_NP};
-static float P[MAXP];                    /* the settings playing, as the plugin's parameters */
-static int eng, newest;
-/* each engine's VOLUME has a trim of its own (vol_to = ...), so that at 0 dB its middling preset is as loud as another's: tools/check/loud.c */
-static float vol_now, vol_to;
 
 /* ----------------------------------------------------------------- ORBIT --- */
 typedef struct { float x, y, z; } st_t;
@@ -966,7 +991,8 @@ typedef struct {
     float inv, comp;                     /* the filter's, at the end of the last chunk; inv 0: a new note */
 } zv_t;
 static zv_t zv[ZIP_VOICES];
-static union { int16_t zip[ZIP_VOICES][2][2][ZIP_LOOP]; float coil[COIL_VOICES][3][2048]; struct { uint16_t log[2][1024], exp[256], sine[256]; } opl; struct { float line[GLOSS_VOICES][2][1476]; int16_t wave[6][2080]; } gloss; } zcmem POOL;   /* one engine plays at a time */
+typedef struct opl_tab { uint16_t log[2][1024], exp[256], sine[256]; } optab_t;
+static union { int16_t zip[ZIP_VOICES][2][2][ZIP_LOOP]; float coil[COIL_VOICES][3][2048]; optab_t opl; struct { float line[GLOSS_VOICES][2][1476]; int16_t wave[6][2080]; } gloss; } zcmem POOL;   /* one engine plays at a time */
 #define zbuf zcmem.zip
 static float zre[4096] POOL, zim[4096] POOL, zshape[2048] POOL;     /* one frame's workspace; tilt and the two cuts by bin */
 static float zpow[256];                                     /* a stored byte as a power */
@@ -1837,10 +1863,46 @@ static void coil_half(int hh)
     int i;
     for (i = 0; i < COIL_VOICES; i++) if (half[hh] >> i & 1u) PLAT_FAR(coil_voice)(i, hh);
 }
+static HOT __attribute__((noinline)) void coil_out(float *L, float *R, const int *any)        /* the springs' buses up to SR, and the output */
+{
+    static int tail[2];
+    int i, j, c;
+    for (c = 0; c < 2; c++) {
+        int D = c ? 4 : 2, n = CH / D, p;
+        if (any[c]) tail[c] = COIL_UP;
+        if (tail[c] <= 0) continue;
+        tail[c]--;
+        for (j = 0; j < 2; j++) {
+            float *b = cbus[c][j], *o = j ? R : L;
+            for (i = 0; i < n; i++)
+                for (p = 0; p < D; p++) {
+                    const float *f = cupf[p * (4 / D)], *q = b + i;
+                    *o++ += f[0] * q[0] + f[1] * q[1] + f[2] * q[2] + f[3] * q[3] + f[4] * q[4] + f[5] * q[5]
+                          + f[6] * q[6] + f[7] * q[7] + f[8] * q[8] + f[9] * q[9] + f[10] * q[10] + f[11] * q[11];
+                }
+            for (i = 0; i < COIL_UP - 1; i++) b[i] = b[i + n];
+        }
+    }
+    /* the output transducer: 70 Hz high-pass and DRIP's peak in the chirp band; then WIDTH and VOLUME */
+    for (j = 0; j < 2; j++) {
+        float *o = j ? R : L, h1 = cc.hp[j][0], h2 = cc.hp[j][1], p1 = cc.pk[j][0], p2 = cc.pk[j][1];
+        for (i = 0; i < CH; i++) {
+            float v3 = o[i] - h2, v1 = cc.ha1 * h1 + cc.ha2 * v3, v2 = h2 + cc.ha2 * h1 + cc.ha3 * v3, x = o[i] - 1.41421356f * v1 - v2;
+            h1 = 2.0f * v1 - h1; h2 = 2.0f * v2 - h2;
+            v3 = x - p2; v1 = cc.pa1 * p1 + cc.pa2 * v3; v2 = p2 + cc.pa2 * p1 + cc.pa3 * v3;
+            p1 = 2.0f * v1 - p1; p2 = 2.0f * v2 - p2;
+            o[i] = x + cc.pg * v1;
+        }
+        cc.hp[j][0] = fm_flush(h1); cc.hp[j][1] = fm_flush(h2); cc.pk[j][0] = fm_flush(p1); cc.pk[j][1] = fm_flush(p2);
+    }
+    for (i = 0; i < CH; i++) {
+        float m = 0.5f * (L[i] + R[i]), s = 0.005f * (L[i] - R[i]) * P[CO_WIDTH];
+        L[i] = m + s; R[i] = m - s;
+    }
+}
 static void coil_render(float *L, float *R)
 {
     int i, j, c, act = 0, any[2] = { 0, 0 };
-    static int tail[2];
     for (c = 0; c < 2; c++) for (j = 0; j < 2; j++) for (i = 0; i < CH / (c ? 4 : 2); i++) cbus[c][j][COIL_UP - 1 + i] = cbx[c][j][i] = 0.0f;
     if (cc.bend != vm.bend || cc.lfo != vm.lfo) {
         cc.bend = vm.bend; cc.lfo = vm.lfo;
@@ -1880,46 +1942,21 @@ static void coil_render(float *L, float *R)
         for (i = 0; i < COIL_VOICES; i++) { cvv[i].active = 0; vm.v[i].active = 0; cvv[i].pend = cvv[i].fade = cvv[i].wait = 0; }
         for (i = 0; i < CH; i++) L[i] = R[i] = 0.0f;
     }
-    for (c = 0; c < 2; c++) {
-        int D = c ? 4 : 2, n = CH / D, p;
-        if (any[c]) tail[c] = COIL_UP;
-        if (tail[c] <= 0) continue;
-        tail[c]--;
-        for (j = 0; j < 2; j++) {
-            float *b = cbus[c][j], *o = j ? R : L;
-            for (i = 0; i < n; i++)
-                for (p = 0; p < D; p++) {
-                    const float *f = cupf[p * (4 / D)], *q = b + i;
-                    *o++ += f[0] * q[0] + f[1] * q[1] + f[2] * q[2] + f[3] * q[3] + f[4] * q[4] + f[5] * q[5]
-                          + f[6] * q[6] + f[7] * q[7] + f[8] * q[8] + f[9] * q[9] + f[10] * q[10] + f[11] * q[11];
-                }
-            for (i = 0; i < COIL_UP - 1; i++) b[i] = b[i + n];
-        }
-    }
-    /* the output transducer: 70 Hz high-pass and DRIP's peak in the chirp band; then WIDTH and VOLUME */
-    for (j = 0; j < 2; j++) {
-        float *o = j ? R : L, h1 = cc.hp[j][0], h2 = cc.hp[j][1], p1 = cc.pk[j][0], p2 = cc.pk[j][1];
-        for (i = 0; i < CH; i++) {
-            float v3 = o[i] - h2, v1 = cc.ha1 * h1 + cc.ha2 * v3, v2 = h2 + cc.ha2 * h1 + cc.ha3 * v3, x = o[i] - 1.41421356f * v1 - v2;
-            h1 = 2.0f * v1 - h1; h2 = 2.0f * v2 - h2;
-            v3 = x - p2; v1 = cc.pa1 * p1 + cc.pa2 * v3; v2 = p2 + cc.pa2 * p1 + cc.pa3 * v3;
-            p1 = 2.0f * v1 - p1; p2 = 2.0f * v2 - p2;
-            o[i] = x + cc.pg * v1;
-        }
-        cc.hp[j][0] = fm_flush(h1); cc.hp[j][1] = fm_flush(h2); cc.pk[j][0] = fm_flush(p1); cc.pk[j][1] = fm_flush(p2);
-    }
-    for (i = 0; i < CH; i++) {
-        float m = 0.5f * (L[i] + R[i]), s = 0.005f * (L[i] - R[i]) * P[CO_WIDTH];
-        L[i] = m + s; R[i] = m - s;
-    }
+    PLAT_FAR(coil_out)(L, R, any);
 }
 
 /* ------------------------------------------------------------------ ACID --- */
+#undef TK
+#define TK (*tk)                         /* any track's, from here */
 #include "acid.h"
 /* ------------------------------------------------------------------- OPL --- */
 #include "opl.h"
+#undef TK
+#define TK tr1                           /* tr1's own again */
 /* ----------------------------------------------------------------- GLOSS --- */
 #include "gloss.h"
+#undef TK
+#define TK (*tk)                         /* any track's, from here */
 
 /* ------------------------------------------------------------------ host --- */
 static void voice_cmd(int kind, int voice, int note, float vel)
@@ -1935,7 +1972,7 @@ static void voice_cmd(int kind, int voice, int note, float vel)
 }
 static void apply(int fresh)
 {
-    if (fresh && eng != ENG_GLOSS) { gd.done = 0; gd.have = 0u; gd.at = -1; }        /* (its waves' memory is another's now) */
+    if (fresh && seen() && eng != ENG_GLOSS) { gd.done = 0; gd.have = 0u; gd.at = -1; }        /* (its waves' memory is another's now) */
     if (eng == ENG_ORBIT) orbit_apply(fresh);
     else if (eng == ENG_MODAL) modal_apply(fresh);
     else if (eng == ENG_WOB) wob_apply(fresh);
@@ -1945,7 +1982,7 @@ static void apply(int fresh)
     else if (eng == ENG_GLOSS) gloss_apply(fresh);
     else coil_apply(fresh);
     if (fresh) { vol_now = vol_to; newest = 0; }
-    dsp_view.eng = eng;
+    if (seen()) dsp_view.playing = eng;
 }
 
 static int own_glide(void)               /* the engine glides between tied notes by itself */
@@ -1960,6 +1997,8 @@ static void slide_tick(int c)            /* SLIDE: there in some 80 ms. MODAL an
     if (slow && c) return;
     for (i = 0; i < 8; i++) if (vm.sl[i] != 0.0f) { vm.sl[i] *= slow ? 0.8128f : 0.97442f; if (fm_fabsf(vm.sl[i]) < 0.01f) vm.sl[i] = 0.0f; sliding |= 1 << i; }
 }
+#undef TK
+#define TK tr1                           /* tr1's own again */
 static const int NV[NENG] = {ORBIT_VOICES, MODAL_VOICES, 1, ZIP_VOICES, COIL_VOICES, 1, OPL_VOICES, GLOSS_VOICES};     /* the voices an engine has */
 #include "seq.h"
 #include "drums.h"
@@ -2009,7 +2048,7 @@ static void sound_take(int at)           /* a pattern begins and brings its soun
     seq_quiet();
     for (i = 0; i < MAXP; i++) setv[i] = nx[at].v[i];
     room = 8; wob_room = WOB_PARTIALS; shed = 0; for (i = 0; i < 8; i++) drop[i] = 0;
-    eng = nx[at].eng;
+    eng = nx[at].en;
     lf.id = -1; lk.step = -1;
     locks_run(2);
     nx[at].pat = -1;
@@ -2088,6 +2127,8 @@ void dsp_init(void)
 {
     int i;
     rng_t r = {0x5EEDu};
+    tr1.acid = &ac1; tr1.opl = &opl1; tr1.tab = &zcmem.opl; room = fx_cap = 8;
+    if (!ac1.rng.s) ac1.rng.s = 0xAC1Du;
     for (i = 0; i <= TAB; i++) sint[i] = fm_sinf(FM_TWO_PI * (float)i / (float)TAB);
     modal_tables();
     coil_init();
