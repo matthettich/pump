@@ -48,4 +48,52 @@ const KITS = [
     { f: 1700, sweep: 1, fall: 0.01, ratio: 2.41, fm: 2.8, body: 0.5, bodyt: 0.03, air: 0.6, airt: 0.03, metal: 1, cut: 6800, res: 0.5, high: 0.9, burst: 1, gap: 0, drive: 1.6, hold: 1, wild: 0.3, open: 9, level: 0.42, pan: 0.25 },
     { f: 310, sweep: 1, fall: 0.01, ratio: 1.414, fm: 3.2, body: 0.9, bodyt: 0.6, air: 0.1, airt: 0.05, metal: 1, cut: 2400, res: 0.7, high: 0.3, burst: 1, gap: 0, drive: 1.4, hold: 1, wild: 0.25, open: 1.4, level: 0.44, pan: -0.3 },
   ] },
+  { name: "EIGHT", lanes: [
+    { f: 46, sweep: 2.2, fall: 0.018, ratio: 1, fm: 0, body: 1, bodyt: 1.7, air: 0.12, airt: 0.005, metal: 0, cut: 3000, res: 0.1, high: 0.2, burst: 1, gap: 0, drive: 2, hold: 1, wild: 0, open: 1.4, level: 0.92, pan: 0 },
+    { f: 182, sweep: 1.25, fall: 0.01, ratio: 1.83, fm: 0.1, body: 0.65, bodyt: 0.13, air: 0.95, airt: 0.15, metal: 0, cut: 5600, res: 0.1, high: 0.8, burst: 1, gap: 0, drive: 1.1, hold: 1, wild: 0, open: 1.3, level: 0.64, pan: 0 },
+    { f: 400, sweep: 1, fall: 0.01, ratio: 1, fm: 0, body: 0, bodyt: 0.01, air: 1, airt: 0.05, metal: 1, cut: 9600, res: 0.3, high: 1, burst: 1, gap: 0, drive: 1, hold: 1, wild: 0, open: 10, level: 0.44, pan: 0.15 },
+    { f: 540, sweep: 1, fall: 0.01, ratio: 1.482, fm: 0.9, body: 0.9, bodyt: 0.28, air: 0.12, airt: 0.03, metal: 1, cut: 2600, res: 0.5, high: 0, burst: 1, gap: 0, drive: 2.2, hold: 1, wild: 0, open: 1.3, level: 0.32, pan: -0.2 },
+  ] },
+  { name: "SIX", lanes: [
+    { f: 58, sweep: 2.6, fall: 0.014, ratio: 1, fm: 0, body: 1, bodyt: 0.24, air: 0.2, airt: 0.004, metal: 0, cut: 3600, res: 0.1, high: 0.4, burst: 1, gap: 0, drive: 1.7, hold: 1, wild: 0, open: 1.3, level: 0.92, pan: 0 },
+    { f: 205, sweep: 1.3, fall: 0.008, ratio: 1, fm: 0, body: 0.45, bodyt: 0.07, air: 1.1, airt: 0.11, metal: 0, cut: 6400, res: 0.2, high: 0.9, burst: 1, gap: 0, drive: 1.3, hold: 1, wild: 0, open: 1.3, level: 0.64, pan: 0 },
+    { f: 400, sweep: 1, fall: 0.01, ratio: 1, fm: 0, body: 0, bodyt: 0.01, air: 1, airt: 0.055, metal: 0.85, cut: 11500, res: 0.45, high: 1, burst: 1, gap: 0, drive: 1.4, hold: 1, wild: 0, open: 9, level: 0.42, pan: -0.12 },
+    { f: 168, sweep: 1.35, fall: 0.03, ratio: 1, fm: 0, body: 0.95, bodyt: 0.22, air: 0.1, airt: 0.012, metal: 0, cut: 2800, res: 0.1, high: 0.2, burst: 1, gap: 0, drive: 1.3, hold: 1, wild: 0, open: 1.4, level: 0.6, pan: 0.25 },
+  ] },
+  { name: "CRATE", lanes: [
+    { f: 54, sweep: 2.4, fall: 0.022, ratio: 1, fm: 0, body: 1, bodyt: 0.3, air: 0.5, airt: 0.035, metal: 0, cut: 700, res: 0.2, high: 0, burst: 1, gap: 0, drive: 2.8, hold: 2.6, wild: 0.03, open: 1.2, level: 0.88, pan: 0 },
+    { f: 196, sweep: 1.5, fall: 0.012, ratio: 1.62, fm: 0.4, body: 0.6, bodyt: 0.1, air: 1.2, airt: 0.17, metal: 0, cut: 2300, res: 0.2, high: 0.4, burst: 2, gap: 0.007, drive: 2.2, hold: 2.4, wild: 0.05, open: 1.3, level: 0.62, pan: 0.05 },
+    { f: 400, sweep: 1, fall: 0.01, ratio: 1, fm: 0, body: 0, bodyt: 0.01, air: 1, airt: 0.045, metal: 0.35, cut: 6200, res: 0.2, high: 0.8, burst: 1, gap: 0, drive: 1.8, hold: 2.8, wild: 0.08, open: 5, level: 0.44, pan: 0.2 },
+    { f: 480, sweep: 1.3, fall: 0.004, ratio: 1.71, fm: 0.8, body: 0.9, bodyt: 0.045, air: 0.6, airt: 0.02, metal: 0, cut: 2100, res: 0.5, high: 0.1, burst: 1, gap: 0, drive: 2.4, hold: 2.5, wild: 0.05, open: 1.3, level: 0.6, pan: -0.25 },
+  ] },
+  { name: "HEX", lanes: [
+    { f: 52, sweep: 7, fall: 0.06, ratio: 1, fm: 0, body: 1, bodyt: 0.48, air: 0.3, airt: 0.015, metal: 0, cut: 2400, res: 0.2, high: 0, burst: 1, gap: 0, drive: 1.8, hold: 1, wild: 0, open: 1.3, level: 0.74, pan: 0 },
+    { f: 150, sweep: 3.2, fall: 0.05, ratio: 1, fm: 0, body: 0.8, bodyt: 0.24, air: 0.9, airt: 0.26, metal: 0, cut: 1900, res: 0.4, high: 0.2, burst: 1, gap: 0, drive: 1.5, hold: 1, wild: 0, open: 1.3, level: 0.6, pan: 0 },
+    { f: 3200, sweep: 1.8, fall: 0.006, ratio: 1, fm: 0, body: 0.35, bodyt: 0.02, air: 0.9, airt: 0.035, metal: 0.2, cut: 8800, res: 0.4, high: 0.9, burst: 1, gap: 0, drive: 1.2, hold: 1, wild: 0, open: 6, level: 0.46, pan: 0.2 },
+    { f: 220, sweep: 9, fall: 0.075, ratio: 1, fm: 0, body: 1, bodyt: 0.38, air: 0.05, airt: 0.01, metal: 0, cut: 3000, res: 0.2, high: 0, burst: 1, gap: 0, drive: 1.4, hold: 1, wild: 0.02, open: 1.4, level: 0.36, pan: -0.3 },
+  ] },
+  { name: "MODEM", lanes: [
+    { f: 48, sweep: 5, fall: 0.018, ratio: 8, fm: 0.7, body: 1, bodyt: 0.36, air: 0.25, airt: 0.01, metal: 1, cut: 2400, res: 0.7, high: 0, burst: 1, gap: 0, drive: 2.4, hold: 4, wild: 0.03, open: 1.3, level: 0.84, pan: 0 },
+    { f: 1070, sweep: 1.19, fall: 0.03, ratio: 2.06, fm: 2.6, body: 0.8, bodyt: 0.09, air: 0.5, airt: 0.06, metal: 0.6, cut: 3400, res: 0.75, high: 0.1, burst: 4, gap: 0.021, drive: 1.6, hold: 5, wild: 0.25, open: 1.6, level: 0.54, pan: 0.1 },
+    { f: 4200, sweep: 1, fall: 0.01, ratio: 0.5, fm: 1.5, body: 0.6, bodyt: 0.012, air: 0.5, airt: 0.01, metal: 0, cut: 7600, res: 0.7, high: 0.7, burst: 2, gap: 0.013, drive: 1.4, hold: 3, wild: 0.4, open: 6, level: 0.46, pan: -0.25 },
+    { f: 1270, sweep: 1, fall: 0.01, ratio: 1.73, fm: 0.6, body: 1, bodyt: 0.045, air: 0, airt: 0.01, metal: 0, cut: 3000, res: 0.1, high: 0, burst: 4, gap: 0.033, drive: 1.6, hold: 6, wild: 0.6, open: 1.8, level: 0.42, pan: 0.35 },
+  ] },
+  { name: "FAULT", lanes: [
+    { f: 45, sweep: 8, fall: 0.012, ratio: 2.51, fm: 1.1, body: 1, bodyt: 0.2, air: 0.45, airt: 0.012, metal: 0.3, cut: 1800, res: 0.6, high: 0, burst: 3, gap: 0.031, drive: 3, hold: 3, wild: 0.18, open: 1.6, level: 0.78, pan: 0 },
+    { f: 240, sweep: 4, fall: 0.008, ratio: 5.3, fm: 3.4, body: 0.6, bodyt: 0.05, air: 1.2, airt: 0.045, metal: 0.2, cut: 3000, res: 0.6, high: 0.5, burst: 8, gap: 0.0125, drive: 2.2, hold: 2, wild: 0.6, open: 1.8, level: 0.58, pan: -0.15 },
+    { f: 7000, sweep: 0.4, fall: 0.004, ratio: 0.37, fm: 2.2, body: 0.5, bodyt: 0.01, air: 1, airt: 0.014, metal: 0.5, cut: 7000, res: 0.7, high: 0.9, burst: 2, gap: 0.019, drive: 1.6, hold: 2, wild: 0.8, open: 10, level: 0.46, pan: 0.35 },
+    { f: 880, sweep: 0.3, fall: 0.02, ratio: 3.33, fm: 3, body: 0.9, bodyt: 0.09, air: 0.3, airt: 0.03, metal: 0.7, cut: 2600, res: 0.6, high: 0.2, burst: 6, gap: 0.017, drive: 2, hold: 14, wild: 0.9, open: 2, level: 0.42, pan: -0.35 },
+  ] },
+  { name: "DUST", lanes: [
+    { f: 64, sweep: 1.8, fall: 0.012, ratio: 1, fm: 0, body: 1, bodyt: 0.24, air: 0.2, airt: 0.008, metal: 0, cut: 1100, res: 0.1, high: 0, burst: 1, gap: 0, drive: 1.8, hold: 1, wild: 0.02, open: 1.5, level: 0.94, pan: 0 },
+    { f: 320, sweep: 1, fall: 0.01, ratio: 1, fm: 0, body: 0.25, bodyt: 0.03, air: 1.6, airt: 0.12, metal: 0, cut: 1700, res: 0.3, high: 0, burst: 1, gap: 0, drive: 2.6, hold: 1, wild: 0.12, open: 1.6, level: 0.86, pan: 0.1 },
+    { f: 9000, sweep: 1, fall: 0.01, ratio: 1, fm: 0, body: 0.2, bodyt: 0.002, air: 1.3, airt: 0.006, metal: 0, cut: 9000, res: 0.5, high: 0.8, burst: 1, gap: 0, drive: 1, hold: 1, wild: 0.35, open: 8, level: 0.6, pan: -0.3 },
+    { f: 3000, sweep: 1, fall: 0.01, ratio: 1, fm: 0, body: 0, bodyt: 0.01, air: 1.8, airt: 0.005, metal: 0, cut: 3800, res: 0.6, high: 0.3, burst: 7, gap: 0.017, drive: 2.6, hold: 1, wild: 0.95, open: 1.8, level: 0.72, pan: 0.3 },
+  ] },
+  { name: "TEMPLE", lanes: [
+    { f: 65.4, sweep: 1.5, fall: 0.012, ratio: 2, fm: 0.5, body: 1, bodyt: 0.55, air: 0.15, airt: 0.006, metal: 0, cut: 1600, res: 0.3, high: 0, burst: 1, gap: 0, drive: 1.3, hold: 1, wild: 0.02, open: 1.4, level: 0.9, pan: 0 },
+    { f: 523, sweep: 1.15, fall: 0.004, ratio: 2.76, fm: 0.5, body: 1, bodyt: 0.085, air: 0.4, airt: 0.008, metal: 0, cut: 2600, res: 0.5, high: 0, burst: 1, gap: 0, drive: 1.4, hold: 1, wild: 0.03, open: 1.4, level: 0.62, pan: 0.1 },
+    { f: 2093, sweep: 1, fall: 0.01, ratio: 2.756, fm: 0.8, body: 0.8, bodyt: 0.085, air: 0.3, airt: 0.01, metal: 1, cut: 9000, res: 0.4, high: 1, burst: 1, gap: 0, drive: 1, hold: 1, wild: 0.02, open: 5, level: 0.32, pan: -0.25 },
+    { f: 196, sweep: 1, fall: 0.01, ratio: 1.404, fm: 1.3, body: 1, bodyt: 1.1, air: 0.12, airt: 0.3, metal: 1, cut: 1500, res: 0.6, high: 0.2, burst: 1, gap: 0, drive: 1.2, hold: 1, wild: 0.03, open: 1.5, level: 0.42, pan: 0.3 },
+  ] },
 ];

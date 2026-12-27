@@ -1,0 +1,36 @@
+# all sixteen kits: chosen for all, one for a drum, a lock to one, and kept
+wait 900
+tap SEQ
+tap SEQ
+wait 60
+tap SEL
+tap SEL
+wait 60
+turn K1 20
+wait 60
+expect sound 15
+shot kits.png
+turn K4 -4
+wait 60
+expect sound 11
+key 0 down
+wait 40
+turn K4 3
+wait 40
+key 0 up
+wait 60
+expect dlocks 1
+expect sound 11
+tap PLAY
+wait 600
+tap PLAY
+wait 60
+tap SAVE
+wait 900
+reboot
+wait 900
+tap SEQ
+tap SEQ
+wait 60
+expect sound 11
+expect dlocks 1

@@ -14,7 +14,7 @@ typedef struct {
     float drive, hold, wild, open;       /* hold: samples each value stays; wild: how much a hit may differ; open: an accent's longer ring */
     float level, pan;
 } drum_t;
-const char *const KIT_NAME[NKIT] = {"DEEP", "SHARP", "SPLINTER", "STATIC", "NINE", "TINY", "LIQUID", "RUST"};
+const char *const KIT_NAME[NKIT] = {"DEEP", "SHARP", "SPLINTER", "STATIC", "NINE", "TINY", "LIQUID", "RUST", "EIGHT", "SIX", "CRATE", "HEX", "MODEM", "FAULT", "DUST", "TEMPLE"};
 static const drum_t KIT[NKIT][NDRUM] = {
     {   /* DEEP: a long round kick, a soft snare, thin hats, a tom */
         {47.0f, 3.2f, 0.045f, 1.0f, 0.0f, 1.0f, 0.95f, 0.10f, 0.012f, 0.0f, 2600.0f, 0.1f, 0.0f, 1, 0.0f, 1.3f, 1.0f, 0.0f, 1.3f, 0.95f, 0.0f},
@@ -63,6 +63,54 @@ static const drum_t KIT[NKIT][NDRUM] = {
         {260.0f, 1.5f, 0.020f, 3.70f, 4.0f, 0.5f, 0.14f, 0.9f, 0.160f, 1.0f, 1700.0f, 0.6f, 0.2f, 2, 0.013f, 2.6f, 3.0f, 0.20f, 1.5f, 0.56f, -0.1f},
         {1700.0f, 1.0f, 0.01f, 2.41f, 2.8f, 0.5f, 0.030f, 0.6f, 0.030f, 1.0f, 6800.0f, 0.5f, 0.9f, 1, 0.0f, 1.6f, 1.0f, 0.30f, 9.0f, 0.42f, 0.25f},
         {310.0f, 1.0f, 0.01f, 1.414f, 3.2f, 0.9f, 0.60f, 0.1f, 0.050f, 1.0f, 2400.0f, 0.7f, 0.3f, 1, 0.0f, 1.4f, 1.0f, 0.25f, 1.4f, 0.44f, -0.3f},
+    },
+    {   /* EIGHT: a kick that booms on, a snappy snare, whispering metal, a cowbell */
+        {46.0f, 2.2f, 0.018f, 1.0f, 0.0f, 1.0f, 1.70f, 0.12f, 0.005f, 0.0f, 3000.0f, 0.1f, 0.2f, 1, 0.0f, 2.0f, 1.0f, 0.0f, 1.4f, 0.92f, 0.0f},
+        {182.0f, 1.25f, 0.010f, 1.83f, 0.10f, 0.65f, 0.13f, 0.95f, 0.15f, 0.0f, 5600.0f, 0.1f, 0.8f, 1, 0.0f, 1.1f, 1.0f, 0.0f, 1.3f, 0.64f, 0.0f},
+        {400.0f, 1.0f, 0.01f, 1.0f, 0.0f, 0.0f, 0.01f, 1.0f, 0.050f, 1.0f, 9600.0f, 0.3f, 1.0f, 1, 0.0f, 1.0f, 1.0f, 0.0f, 10.0f, 0.44f, 0.15f},
+        {540.0f, 1.0f, 0.01f, 1.482f, 0.9f, 0.9f, 0.28f, 0.12f, 0.030f, 1.0f, 2600.0f, 0.5f, 0.0f, 1, 0.0f, 2.2f, 1.0f, 0.0f, 1.3f, 0.32f, -0.2f},
+    },
+    {   /* SIX: silver and thin, for a fast line. A tight kick, a papery snare, sizzling hats, a high tom */
+        {58.0f, 2.6f, 0.014f, 1.0f, 0.0f, 1.0f, 0.24f, 0.20f, 0.004f, 0.0f, 3600.0f, 0.1f, 0.4f, 1, 0.0f, 1.7f, 1.0f, 0.0f, 1.3f, 0.92f, 0.0f},
+        {205.0f, 1.3f, 0.008f, 1.0f, 0.0f, 0.45f, 0.07f, 1.1f, 0.11f, 0.0f, 6400.0f, 0.2f, 0.9f, 1, 0.0f, 1.3f, 1.0f, 0.0f, 1.3f, 0.64f, 0.0f},
+        {400.0f, 1.0f, 0.01f, 1.0f, 0.0f, 0.0f, 0.01f, 1.0f, 0.055f, 0.85f, 11500.0f, 0.45f, 1.0f, 1, 0.0f, 1.4f, 1.0f, 0.0f, 9.0f, 0.42f, -0.12f},
+        {168.0f, 1.35f, 0.030f, 1.0f, 0.0f, 0.95f, 0.22f, 0.10f, 0.012f, 0.0f, 2800.0f, 0.1f, 0.2f, 1, 0.0f, 1.3f, 1.0f, 0.0f, 1.4f, 0.60f, 0.25f},
+    },
+    {   /* CRATE: off a dusty record, twelve bits. A thud, a cracking snare with a room, a dull hat, a rim */
+        {54.0f, 2.4f, 0.022f, 1.0f, 0.0f, 1.0f, 0.30f, 0.50f, 0.035f, 0.0f, 700.0f, 0.2f, 0.0f, 1, 0.0f, 2.8f, 2.6f, 0.03f, 1.2f, 0.88f, 0.0f},
+        {196.0f, 1.5f, 0.012f, 1.62f, 0.4f, 0.6f, 0.10f, 1.2f, 0.17f, 0.0f, 2300.0f, 0.2f, 0.4f, 2, 0.007f, 2.2f, 2.4f, 0.05f, 1.3f, 0.62f, 0.05f},
+        {400.0f, 1.0f, 0.01f, 1.0f, 0.0f, 0.0f, 0.01f, 1.0f, 0.045f, 0.35f, 6200.0f, 0.2f, 0.8f, 1, 0.0f, 1.8f, 2.8f, 0.08f, 5.0f, 0.44f, 0.2f},
+        {480.0f, 1.3f, 0.004f, 1.71f, 0.8f, 0.9f, 0.045f, 0.6f, 0.020f, 0.0f, 2100.0f, 0.5f, 0.1f, 1, 0.0f, 2.4f, 2.5f, 0.05f, 1.3f, 0.60f, -0.25f},
+    },
+    {   /* HEX: rubber pads on a stand. All of them dive: a punch, a splash of noise with a tone under it, a tick, a laser */
+        {52.0f, 7.0f, 0.060f, 1.0f, 0.0f, 1.0f, 0.48f, 0.30f, 0.015f, 0.0f, 2400.0f, 0.2f, 0.0f, 1, 0.0f, 1.8f, 1.0f, 0.0f, 1.3f, 0.74f, 0.0f},
+        {150.0f, 3.2f, 0.050f, 1.0f, 0.0f, 0.8f, 0.24f, 0.90f, 0.26f, 0.0f, 1900.0f, 0.4f, 0.2f, 1, 0.0f, 1.5f, 1.0f, 0.0f, 1.3f, 0.60f, 0.0f},
+        {3200.0f, 1.8f, 0.006f, 1.0f, 0.0f, 0.35f, 0.020f, 0.9f, 0.035f, 0.2f, 8800.0f, 0.4f, 0.9f, 1, 0.0f, 1.2f, 1.0f, 0.0f, 6.0f, 0.46f, 0.2f},
+        {220.0f, 9.0f, 0.075f, 1.0f, 0.0f, 1.0f, 0.38f, 0.05f, 0.010f, 0.0f, 3000.0f, 0.2f, 0.0f, 1, 0.0f, 1.4f, 1.0f, 0.02f, 1.4f, 0.36f, -0.3f},
+    },
+    {   /* MODEM: a line being dialled. A kick with a carrier on it, a burst of data, a bit, two tones that talk */
+        {48.0f, 5.0f, 0.018f, 8.0f, 0.7f, 1.0f, 0.36f, 0.25f, 0.010f, 1.0f, 2400.0f, 0.7f, 0.0f, 1, 0.0f, 2.4f, 4.0f, 0.03f, 1.3f, 0.84f, 0.0f},
+        {1070.0f, 1.19f, 0.030f, 2.06f, 2.6f, 0.8f, 0.09f, 0.5f, 0.060f, 0.6f, 3400.0f, 0.75f, 0.1f, 4, 0.021f, 1.6f, 5.0f, 0.25f, 1.6f, 0.54f, 0.1f},
+        {4200.0f, 1.0f, 0.01f, 0.5f, 1.5f, 0.6f, 0.012f, 0.5f, 0.010f, 0.0f, 7600.0f, 0.7f, 0.7f, 2, 0.013f, 1.4f, 3.0f, 0.40f, 6.0f, 0.46f, -0.25f},
+        {1270.0f, 1.0f, 0.01f, 1.73f, 0.6f, 1.0f, 0.045f, 0.0f, 0.010f, 0.0f, 3000.0f, 0.1f, 0.0f, 4, 0.033f, 1.6f, 6.0f, 0.60f, 1.8f, 0.42f, 0.35f},
+    },
+    {   /* FAULT: it skips. A kick that trips over itself, a snare torn into eight, a hat gone wrong each time, a tone that falls apart */
+        {45.0f, 8.0f, 0.012f, 2.51f, 1.1f, 1.0f, 0.20f, 0.45f, 0.012f, 0.3f, 1800.0f, 0.6f, 0.0f, 3, 0.031f, 3.0f, 3.0f, 0.18f, 1.6f, 0.78f, 0.0f},
+        {240.0f, 4.0f, 0.008f, 5.3f, 3.4f, 0.6f, 0.05f, 1.2f, 0.045f, 0.2f, 3000.0f, 0.6f, 0.5f, 8, 0.0125f, 2.2f, 2.0f, 0.60f, 1.8f, 0.58f, -0.15f},
+        {7000.0f, 0.4f, 0.004f, 0.37f, 2.2f, 0.5f, 0.010f, 1.0f, 0.014f, 0.5f, 7000.0f, 0.7f, 0.9f, 2, 0.019f, 1.6f, 2.0f, 0.80f, 10.0f, 0.46f, 0.35f},
+        {880.0f, 0.3f, 0.020f, 3.33f, 3.0f, 0.9f, 0.09f, 0.3f, 0.030f, 0.7f, 2600.0f, 0.6f, 0.2f, 6, 0.017f, 2.0f, 14.0f, 0.90f, 2.0f, 0.42f, -0.35f},
+    },
+    {   /* DUST: hardly there. A soft knock, a puff, a speck, crackle */
+        {64.0f, 1.8f, 0.012f, 1.0f, 0.0f, 1.0f, 0.24f, 0.20f, 0.008f, 0.0f, 1100.0f, 0.1f, 0.0f, 1, 0.0f, 1.8f, 1.0f, 0.02f, 1.5f, 0.94f, 0.0f},
+        {320.0f, 1.0f, 0.01f, 1.0f, 0.0f, 0.25f, 0.03f, 1.6f, 0.120f, 0.0f, 1700.0f, 0.3f, 0.0f, 1, 0.0f, 2.6f, 1.0f, 0.12f, 1.6f, 0.86f, 0.1f},
+        {9000.0f, 1.0f, 0.01f, 1.0f, 0.0f, 0.2f, 0.002f, 1.3f, 0.006f, 0.0f, 9000.0f, 0.5f, 0.8f, 1, 0.0f, 1.0f, 1.0f, 0.35f, 8.0f, 0.60f, -0.3f},
+        {3000.0f, 1.0f, 0.01f, 1.0f, 0.0f, 0.0f, 0.01f, 1.8f, 0.0050f, 0.0f, 3800.0f, 0.6f, 0.3f, 7, 0.017f, 2.6f, 1.0f, 0.95f, 1.8f, 0.72f, 0.3f},
+    },
+    {   /* TEMPLE: wood and bronze, in tune with each other. A log drum, a block, a small bell, a gong */
+        {65.4f, 1.5f, 0.012f, 2.0f, 0.5f, 1.0f, 0.55f, 0.15f, 0.006f, 0.0f, 1600.0f, 0.3f, 0.0f, 1, 0.0f, 1.3f, 1.0f, 0.02f, 1.4f, 0.90f, 0.0f},
+        {523.0f, 1.15f, 0.004f, 2.76f, 0.5f, 1.0f, 0.085f, 0.4f, 0.008f, 0.0f, 2600.0f, 0.5f, 0.0f, 1, 0.0f, 1.4f, 1.0f, 0.03f, 1.4f, 0.62f, 0.1f},
+        {2093.0f, 1.0f, 0.01f, 2.756f, 0.8f, 0.8f, 0.085f, 0.3f, 0.010f, 1.0f, 9000.0f, 0.4f, 1.0f, 1, 0.0f, 1.0f, 1.0f, 0.02f, 5.0f, 0.32f, -0.25f},
+        {196.0f, 1.0f, 0.01f, 1.404f, 1.3f, 1.0f, 1.10f, 0.12f, 0.300f, 1.0f, 1500.0f, 0.6f, 0.2f, 1, 0.0f, 1.2f, 1.0f, 0.03f, 1.5f, 0.42f, 0.3f},
     },
 };
 drum_pat_t dsp_drum[NPAT];
