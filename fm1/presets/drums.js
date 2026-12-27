@@ -49,7 +49,9 @@ function voice(kit, lane, knob) {
   v.level = d.level * (knob[K.LEVEL] <= -99 ? 0 : 2 ** (2 * k[K.LEVEL])); v.pan = clamp(d.pan + k[K.PAN], -1, 1);
   return v;
 }
-/* the nearest the FM-1 comes to a sound: each kit's drum, a knob after the other */
+/* the nearest the FM-1 comes to a sound: each kit's drum, a knob after the other. Of the kits it has: before r45 the first eight */
+let kits = KITS.length;
+function kitsOf(release) { kits = release >= 45 ? KITS.length : 8; }
 function fit(want, lane) {
   const lg = (a, b) => Math.abs(Math.log2(Math.max(1e-4, a) / Math.max(1e-4, b))), tone = want.body > 0.05, noise = want.air > 0.05;
   const off = {
@@ -58,7 +60,7 @@ function fit(want, lane) {
     [K.CUT]: v => noise ? 0.7 * lg(v.cut, want.cut) : 0, [K.RES]: v => noise ? 0.5 * Math.abs(v.res - want.res) : 0, [K.TYPE]: v => noise ? 0.7 * Math.abs(v.high - want.high) : 0,
     [K.DRIVE]: v => 0.4 * lg(v.drive, want.drive), [K.CRUSH]: v => 0.4 * lg(v.hold, want.hold), [K.BURST]: v => 0.3 * Math.abs(v.burst - want.burst), [K.LEVEL]: v => 0.5 * lg(v.level, want.level), [K.PAN]: v => 0.3 * Math.abs(v.pan - want.pan) };
   let best = null;
-  KITS.forEach((_, kit) => {
+  KITS.slice(0, kits).forEach((_, kit) => {
     const knob = Array(16).fill(0), d = KITS[kit].lanes[lane];
     let sum = (noise ? Math.abs(d.metal - want.metal) : 0) + 1.5 * d.wild;                              // (what no knob changes)
     for (const [i, f] of Object.entries(off).map(([i, f]) => [+i, f])) {
@@ -219,6 +221,6 @@ function soundsOf(take, pads, now) {                                   // the FM
     s.bass.pitch = clamp(Math.round(69 + 12 * Math.log2(w.f / 440)), 17, 67); });
   return { sounds: s, done, not };
 }
-return { LANES, K, beatFrom, beatTo, soundsFrom, soundsTo, project, kitTo, songOf, beatOf, soundsOf, guess, voice, fit, heard, pack, unpack };
+return { kitsOf, LANES, K, beatFrom, beatTo, soundsFrom, soundsTo, project, kitTo, songOf, beatOf, soundsOf, guess, voice, fit, heard, pack, unpack };
 })();
 if (typeof module !== "undefined") module.exports = DR;

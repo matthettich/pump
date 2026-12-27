@@ -12,7 +12,7 @@ static const char *const BEAT[4][NDRUM] = {
     {"X..o..x...X..o..X.....x..oX...2.", "....X..o....X.o.....X..3....X.o2", "x2x.xx3xx.x2x.xXx.x4x.x2xx3.x2xX", "...x......2..x.....x..x....3..x."},
     {"X.....X..X......X..2..X...X..3..", "....X....o..X..o....X.......X.32", "xx.x4.xx.x2xx.x.xx.x8.xx.x2x4.x.", "..x....x...2..x.....x..3..x....4"}};
 static const int BPM[4] = {112, 128, 142, 134}, ENG_[4] = {ENG_WOB, ENG_COIL, ENG_ORBIT, ENG_ZIP};
-static const char *const LINE[4] = {"a.....a..c......a.....a..d..e...", "a..a..c..a..e..c..a..a..g..e..c.", "a.......d.....c.a......g..e.....", "a...............c.......d......."};
+static const char *const TUNE[4] = {"a.....a..c......a.....a..d..e...", "a..a..c..a..e..c..a..a..g..e..c.", "a.......d.....c.a......g..e.....", "a...............c.......d......."};
 int main(int c, char **v)
 {
     static const preset_t *const T[NENG] = {OR_PRESET, MO_PRESET, WO_PRESET, ZI_PRESET, CO_PRESET, AC_PRESET, OL_PRESET, GS_PRESET};
@@ -30,7 +30,7 @@ int main(int c, char **v)
             if (s != st && at >= s * step + sw && s < 64) {
                 st = s;
                 for (n = 0; n < NDRUM; n++) { char q = BEAT[k & 3][n][s & 31]; if (q == '.') continue; drum_hit(n, q == 'o' ? 0.45f : q == 'X' ? 1.0f : 0.78f, q == 'X'); if (q >= '2' && q <= '8') { sub[n] = q - '1'; gap[n] = step / (q - '0'); next[n] = at + gap[n]; } }
-                if (s >= 32) { char q = LINE[k & 3][s & 31]; if (q != '.') { static const int N[8] = {33, 0, 36, 38, 40, 0, 43}; int no = N[q - 'a'] + (ENG_[k & 3] == ENG_WOB ? 12 : ENG_[k & 3] == ENG_COIL ? 12 : ENG_[k & 3] == ENG_ORBIT ? 12 : 24); if (last >= 0) note_out(last); note_in(no, 0.8f); last = no; } }
+                if (s >= 32) { char q = TUNE[k & 3][s & 31]; if (q != '.') { static const int N[8] = {33, 0, 36, 38, 40, 0, 43}; int no = N[q - 'a'] + (ENG_[k & 3] == ENG_WOB ? 12 : ENG_[k & 3] == ENG_COIL ? 12 : ENG_[k & 3] == ENG_ORBIT ? 12 : 24); if (last >= 0) note_out(last); note_in(no, 0.8f); last = no; } }
                 if (s == 63 && last >= 0) note_out(last);
             }
             for (n = 0; n < NDRUM; n++) if (sub[n] && at >= next[n]) { drum_hit(n, 0.7f - 0.06f * sub[n], 0); sub[n]--; next[n] += gap[n]; }

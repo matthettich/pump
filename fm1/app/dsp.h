@@ -45,7 +45,7 @@ enum { DK_TUNE, DK_DECAY, DK_TONE, DK_LEVEL, DK_SWEEP, DK_FALL, DK_FM, DK_RATIO,
 enum { DS_NONE, DS_SOFT, DS_HIT, DS_ACCENT };
 #define DS_HITS(s) (((s) >> 2 & 7u) + 1u)
 #define DS_CHANCE(s) (8u - ((s) >> 5 & 7u))
-#define NKIT 8
+#define NKIT 16
 extern const char *const KIT_NAME[NKIT];
 #define NDLOCK 96                        /* the drums' locks, a pattern: 1 << 31 | lane << 19 | which << 14 | step << 8 | value */
 typedef struct { uint8_t len, spare[3], s[NLANE][NSTEP], note[NSTEP]; uint32_t lock[NDLOCK]; } drum_pat_t;      /* note: the bass's in each step, 0: PITCH's */
