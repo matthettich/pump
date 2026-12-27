@@ -138,6 +138,8 @@ static struct {
     uint32_t seq_t;                      /* SEQ went down then, 0 not or done with */
     uint32_t fx_t, edit_t;               /* FX too, and EDIT */
     uint8_t one;                         /* HOME is down, with SEQ: 1, and 2 when a knob said which lock goes */
+    int one_at;                          /* and the step that was picked then */
+    uint8_t torn;                        /* the last SAVE failed: what the flash has may be of two minds */
     uint8_t punch;                       /* FX held: the white keys are punch-ins */
     int live;                            /* a setting being recorded as it is turned: its lock number + 1, where it is, and since when */
     float live_v;
@@ -1467,6 +1469,7 @@ static void snap_back(void)              /* EDIT held: the pattern on the page, 
     int i, n = clamp(dsp_patn, 0, NPAT - 1), e = set.eng;
     float tempo = set.arp[AR_TEMPO];
     const settings_t *g = &pats.g;
+    if (ui.torn) { app_say("NOT BACK", "SAVE FAILED"); return; }
     if (plat_store_load(OBJ_SETTINGS, &pats.g, sizeof(settings_t)) != (int)sizeof(settings_t) || !set_fine(&pats.g)) { app_say("NOTHING", "SAVED YET"); return; }
     set.eng = g->eng; set.preset = g->preset; set.more[MORE_USER] = g->more[MORE_USER];
     for (i = 0; i < MAXP; i++) set.v[i] = g->v[i];
@@ -1482,6 +1485,7 @@ static void snap_back(void)              /* EDIT held: the pattern on the page, 
     dsp_seq_moves[n]++;
     swap(&dsp_pat[n], &undo, sizeof undo); swap(dsp_lock[n], undo_lock, sizeof undo_lock); swap(&dsp_drum[n], &dundo, sizeof dundo);
     dsp_lock_edits++;
+    pkept = dsp_punch;                   /* (punch-ins held now were begun over the other: not recorded into this one) */
     undo_of = dundo_of = dsp_patn;
     dsp_cur = clamp(dsp_cur, 0, dsp_pat[n].steps - 1);
     if (sound_of(n, v)) load_preset(dsp_pat[n].snd_eng - 1, dsp_pat[n].snd_pre);      /* (the pattern's own sound, as when it begins) */
@@ -1490,6 +1494,7 @@ static void snap_back(void)              /* EDIT held: the pattern on the page, 
     dirty = 1; ui.bar = 1;
     app_say("BACK", "AS SAVED");
 }
+static int lock_place(void) { return dsp_patn << 16 | (ui.dlock ? (lane + 1) << 8 | dcur : dsp_cur); }       /* the step SEQ held is at */
 static void edit_page(void)              /* EDIT tapped */
 {
     if (pg.view == V_DRUM) { pg.sub = pg.sub < 4 ? 4 : 0; ui.bar = 1; ui.say = 5; }        /* all there is to the drum's sound, and back */
@@ -1551,7 +1556,7 @@ static void input(void)
     touch_poll();
     keys = touch_keys();
     hit = btn & ~ui.btn;
-    if (ui.one && (btn & (1u << B_HOME | 1u << B_SEQ)) != (1u << B_HOME | 1u << B_SEQ)) { if (ui.one == 1) unlock_all(); ui.one = 0; }
+    if (ui.one && (btn & (1u << B_HOME | 1u << B_SEQ)) != (1u << B_HOME | 1u << B_SEQ)) { if (ui.one == 1 && ui.one_at == lock_place()) unlock_all(); ui.one = 0; }       /* (another step picked meanwhile: neither) */
     if (hit >> B_SEQ & 1u) ui.seq_t = plat_ms() | 1u;
     if (ui.seq_t && btn >> B_SEQ & 1u) {             /* SEQ held: a step's locks. The white keys are the bar's 16 steps, the first black ones the bars */
         if (held_for(ui.seq_t, 250) || (hit & ~(1u << B_SEQ)) || (keys & ~ui.keys)) lock_begin();
@@ -1704,7 +1709,7 @@ static void input(void)
     else if (hit >> B_HOME & 1u && ui.lock && btn >> B_FX & 1u) {      /* (FX held too: only its punch-ins) */
         app_say("PUNCH-INS", punch_clear(clamp(dsp_cur, 0, cur_pat()->steps - 1), ~0u) ? "CLEARED" : "NONE THERE");
         ui.bar = 1;
-    } else if (hit >> B_HOME & 1u && (ui.lock || ui.dlock)) ui.one = 1;          /* the step's locks go when it is let go, unless a knob says which */
+    } else if (hit >> B_HOME & 1u && (ui.lock || ui.dlock)) { ui.one = 1; ui.one_at = lock_place(); }         /* the step's locks go when it is let go, unless a knob says which */
     else if (hit >> B_HOME & 1u && pg.view != V_SOUND) {  /* from another page: back to the sound's own first */
         pg.view = V_SOUND;
         ui.bar = 1;
@@ -1731,6 +1736,7 @@ static void input(void)
         if (ok) dirty = 0;
         if (ui.edits != dsp_seq_edits) { ui.edits = dsp_seq_edits; ui.pdirty = 1; if (undo_of == dsp_patn) undo_of = -1; }     /* (recorded since the last look) */
         if (ok && ui.pdirty) { ok = patterns_save() == 0; if (ok) ui.pdirty = 0; }
+        ui.torn = !ok;
         app_say(ok ? "SAVED" : "SAVE FAILED", "");
     }
     if ((e = plat_enc(EN_PRESET)) != 0) step_preset(e);
