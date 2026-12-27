@@ -213,6 +213,12 @@ static void two_play(int note, float vel)            /* by hand or over MIDI; ve
     tw.ek[i] = tw.ek[--tw.entry];
     if (!tw.entry && dsp_rec && dsp_patn == tw.ep && dsp_cur == tw.ec && tw.emv == dsp_two_moves[tw.ep]) dsp_cur = (dsp_cur + 1) % dsp_pat2[tw.ep].steps;
 }
+static void two_ended(void)              /* every note is over, whoever held it: those being recorded are as long as they were held till now */
+{
+    tw.live[0] = tw.live[1] = tw.live[2] = tw.live[3] = 0u;
+    while (tw.rn > 0) two_rec_end(0);
+    tw.entry = 0;
+}
 static void two_cc(int c, int v)
 {
     int i;
@@ -221,15 +227,13 @@ static void two_cc(int c, int v)
     else if (c == 64) {
         if (vm.sustain && v < 64) for (i = 0; i < 8; i++) if (vm.v[i].active && vm.v[i].sus) { vm.v[i].sus = 0; voice_cmd(V_RELEASE, i, vm.v[i].note, 0.0f); }
         vm.sustain = v >= 64;
-    } else if (c == 120) two_kill();
-    else if (c == 123) { tw.live[0] = tw.live[1] = tw.live[2] = tw.live[3] = 0u; two_quiet(); for (i = 0; i < 128; i++) vm_off(i); }
+    } else if (c == 120) { two_kill(); two_ended(); }
+    else if (c == 123) { two_ended(); two_quiet(); for (i = 0; i < 128; i++) vm_off(i); }
 }
 static void two_gone(void)               /* another sound, or none, from here on */
 {
-    tw.live[0] = tw.live[1] = tw.live[2] = tw.live[3] = 0u;
     two_kill();
-    while (tw.rn > 0) two_rec_end(0);
-    tw.entry = 0;
+    two_ended();
     tw.en = want2_eng;
 }
 #undef TK
@@ -252,7 +256,7 @@ static void two_midi(uint32_t st, uint32_t d1, uint32_t d2)
     else if (st == 0xF3u) TWO(two_cc(-1, (int)(d2 << 7 | d1)));
     else TWO(two_cc((int)d1, (int)d2));
 }
-static void two_panic(void) { TWO(two_kill()); tw.live[0] = tw.live[1] = tw.live[2] = tw.live[3] = 0u; tw.rn = 0; }
+static void two_panic(void) { TWO(two_kill()); two_ended(); }
 void dsp_two(int e, const float *v, int fresh)       /* main loop; e -1: none */
 {
     int i;

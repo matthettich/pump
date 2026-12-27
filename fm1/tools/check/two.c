@@ -68,6 +68,18 @@ int main(void)
     { int n = 0, at = -1; for (k = 0; k < 16; k++) if (dsp_pat2[0].s[k].n[0]) { n++; at = k; } OK(n == 1 && at == 2 && dsp_pat2[0].s[2].len >= 7 && dsp_pat2[0].s[2].len <= 9, "recorded: %d steps, at %d, length %d", n, at, at < 0 ? 0 : dsp_pat2[0].s[at].len);
       for (k = 0, n = 0; k < 16; k++) n += dsp_pat[0].s[k].n[0] != 0; OK(!n, "recorded into the synth's"); }
     dsp_rec = 0; stop();
+    /* all sound off while a note is being recorded, on the synth's channel and on its own, all notes off, and a panic: as long as it was held till then, and what comes after changes nothing */
+    for (i = 0; i < 4; i++) {
+        int len;
+        clear(); dsp_rec = 1; dsp_play = 1; run(43); dsp_midi(0xF2, 60, 100); run(86);
+        if (i == 3) dsp_panic(); else dsp_midi(i ? 0xF4 : 0xB0, i == 2 ? 123 : 120, 0);
+        run(43); len = dsp_pat2[0].s[2].len; dsp_midi(0xF2, 60, 0); run(5); dsp_rec = 0; stop();
+        OK(len >= 15 && len <= 17 && dsp_pat2[0].s[2].len == len && !tw.rn && !up(), "all sound off %d: length %d, then %d", i, len, dsp_pat2[0].s[2].len);
+        /* a step half entered by hand is done with too */
+        clear(); dsp_cur = 0; dsp_rec = 1; run(2); dsp_midi(0xF2, 60, 100); run(2);
+        if (i == 3) dsp_panic(); else dsp_midi(i ? 0xF4 : 0xB0, i == 2 ? 123 : 120, 0);
+        run(2); OK(!tw.entry, "all sound off %d: a step still being entered", i); dsp_midi(0xF2, 60, 0); run(2); dsp_rec = 0; dsp_cur = 0;
+    }
     /* a step ahead of its time isn't played twice */
     clear(); dsp_rec = 1; dsp_play = 1; run(38); { uint32_t n = dsp_view.tnotes; dsp_midi(0xF2, 62, 100); run(20); OK(dsp_view.tnotes == n + 1, "recorded ahead: heard %u times", dsp_view.tnotes - n); dsp_midi(0xF2, 62, 0); run(2); } dsp_rec = 0; stop();
     /* muted: silent at once, and its notes let the synth's voices be */

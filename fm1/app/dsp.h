@@ -147,6 +147,9 @@ typedef struct {
 } dsp_speed_t;
 extern dsp_speed_t dsp_speed;
 void dsp_took(uint32_t ticks);           /* the render, after each block: how long it took */
+#ifdef PLAT_HOST
+int dsp_held(int what);
+#endif
 void dsp_voice_cap(int cap);             /* new notes keep to this many voices */
 void dsp_panic(void);
 

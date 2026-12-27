@@ -1,0 +1,76 @@
+# the second track and what is held over MIDI: only the channel it takes over loses its notes, and the panel's keys keep theirs
+wait 900
+expect two 0
+# the synth on ALL: a note on channel 2, one on 3, one on 2 and then 3 too
+midi 91 3C 64
+midi 92 40 64
+midi 91 43 64
+midi 92 43 64
+wait 40
+expect held 3
+# the second track on (OPL, that plays chords), on channel 2: that one's note ends
+tap SEQ
+wait 40
+tap SEQ
+wait 40
+turn K1 17
+wait 60
+expect two 7
+expect held 2
+# and to channel 3: the rest
+tap GLO
+tap SEL
+wait 40
+turn K2 1
+wait 60
+expect twoch 3
+expect held 0
+midi 82 40 00
+midi 82 43 00
+midi 81 3C 00
+wait 40
+# a pedal down on another channel stays down, on the channel taken over it comes up
+midi 94 3C 64
+midi B4 40 7F
+midi 84 3C 00
+wait 40
+expect sus 1
+turn K2 1
+wait 60
+expect twoch 4
+expect sus 1
+turn K2 1
+wait 60
+expect twoch 5
+expect sus 0
+# the same pitch on the second track's own page and over MIDI: T2 CH turned, the key plays on until it is let go
+tap SEQ
+wait 40
+tap SEQ
+wait 40
+expect trk 1
+key 7 down
+wait 40
+midi 94 3C 64
+midi 94 45 64
+wait 40
+expect twoheld 2
+tap GLO
+tap SEL
+wait 40
+turn K2 1
+wait 60
+expect twoch 6
+expect twoheld 1
+key 7 up
+wait 60
+expect twoheld 0
+# and without the key it ends
+midi 95 3C 64
+wait 40
+expect twoheld 1
+turn K2 1
+wait 60
+expect twoch 7
+expect twoheld 0
+expect held 0
