@@ -144,7 +144,7 @@ async function find() {                                               // (in the
     if (!got) continue;
     const b = got.b;
     if (b[5] !== 2) return say(b[5] < 2 ? "This FM-1 has pump r" + b[6] + ". Update it to r12 or later." : "This FM-1’s pump is newer than this page. Reload the page.", true);
-    dev = { out: o, inp: got.from }; places = b[8]; safe = b[6] >= 13; dev.drums = b[6] >= 29;
+    dev = { out: o, inp: got.from }; places = b[8]; safe = b[6] >= 13; dev.drums = b[6] >= 29; DR.kitsOf(b[6]);
     say("Connected: pump r" + b[6] + ".");
     buttons();
     return;
