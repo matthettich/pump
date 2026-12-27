@@ -998,7 +998,7 @@ static float zre[4096] POOL, zim[4096] POOL, zshape[2048] POOL;     /* one frame
 static float zpow[256];                                     /* a stored byte as a power */
 static struct { env_t e; uint32_t gen; int len, edge, rot, mode; float tilt, lo, hi; rng_t rng; } zc;
 /* the loop being made, a slice a chunk (zip_job): one at a time, for voice vi */
-static struct { int stage, vi, idx, G, k, i, fl, len, edge, rot, st; const unsigned char *fr[4]; float step, cut, sh, wd, amp, peak; uint32_t gen; uint16_t off[8]; rng_t r; } zj;
+static struct { int stage, vi, idx, G, k, i, fl, len, edge, rot, st; const unsigned *fr[4]; float step, cut, sh, wd, amp, peak; uint32_t gen; uint16_t off[8]; rng_t r; } zj;
 
 #define ZN 4096
 /* x <- the sum over k of X[k] e^{+2 pi i k t / ZN}, in place, one radix-4 pass a call (len 4096, 1024 .. 4), t in bit-reversed order */
@@ -1078,7 +1078,7 @@ static void zip_grab(zv_t *v, int vi, int reseed)
     for (g = 0; g < zj.G; g++) {
         float p = v->pos + (zj.G == 1 ? 0.0f : P[ZI_SPRAY] * 0.0025f * rng_bi(&zj.r));
         p -= fm_floorf(p);
-        zj.fr[g] = ZIP_MAG[si][clampi((int)(p * (float)(ZIP_FRAMES - 1) + 0.5f), 0, ZIP_FRAMES - 1)];
+        zj.fr[g] = ZIP_AT[si][clampi((int)(p * (float)(ZIP_FRAMES - 1) + 0.5f), 0, ZIP_FRAMES - 1)];
     }
     zj.step = SR / 48000.0f * fm_exp2f(-shift * (1.0f / 12.0f));                     /* source bins a bin */
     zj.cut = 0.47f * (float)ZN / fm_maxf(1.0f, rate);
@@ -1122,12 +1122,18 @@ static void zip_part(int hh)
 {
     int k, n, i, g, mid = (zp.a + zp.b) >> 1, from = hh ? mid : zp.a, to = hh ? zp.b : mid;
     if (zj.stage == 1) {                                   /* the spectrum */
+        float p0 = 0.0f, p1 = 0.0f;                        /* its power in bins had and had + 1 */
+        int had = -2;
         for (k = from; k < to; k++) {
-            float at = (float)k * zj.step, p0 = 0.0f, p1 = 0.0f, pw, m, a, b, c, d;
+            float at = (float)k * zj.step, pw, m, a, b, c, d;
             uint32_t pl, pr, r2;
             i = (int)at;
             if (i >= ZIP_BINS - 1 || (float)k > zj.cut) { zre[k] = zim[k] = zre[ZN - k] = zim[ZN - k] = 0.0f; continue; }
-            for (g = 0; g < zj.G; g++) { p0 += zpow[zj.fr[g][i]]; p1 += zpow[zj.fr[g][i + 1]]; }
+            if (i != had) {
+                if (i == had + 1) p0 = p1; else for (p0 = 0.0f, g = 0; g < zj.G; g++) p0 += zpow[zip_bin(zj.fr[g], i)];
+                for (p1 = 0.0f, g = 0; g < zj.G; g++) p1 += zpow[zip_bin(zj.fr[g], i + 1)];
+                had = i;
+            }
             pw = p0 + (p1 - p0) * (at - (float)i);
             if (pw < 1e-9f) { zre[k] = zim[k] = zre[ZN - k] = zim[ZN - k] = 0.0f; continue; }
             m = pw * fm_rsqrtf(pw) * zshape[k];

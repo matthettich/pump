@@ -27,7 +27,7 @@ static uint32_t sp_kernel(int k)         /* ticks, 24 a microsecond */
     else if (k == 1) for (i = 0; i < 10; i++) PLAT_FAR(sp_ram)(csec[0][0], sp_x);
     else if (k == 2) for (i = 0; i < 30000; i++) { a = a * 1664525u + 1013904223u; a ^= a >> 7; }
     else if (k == 3) { for (j = 0; j < 8; j++) for (i = 0; i < 4096; i += 4) f += zre[i] + zre[i + 1] + zre[i + 2] + zre[i + 3]; }
-    else for (i = 0; i < 1024; i++) a += ((const unsigned char *)ZIP_MAG)[(uint32_t)i * 64u];
+    else for (i = 0; i < 1024; i++) a += ((const unsigned char *)ZIP_BITS)[(uint32_t)i * 64u];
     t = plat_ticks24() - t;
     sink = a + (uint32_t)(int32_t)fm_clampf(f, -1e6f, 1e6f);
     (void)sink;

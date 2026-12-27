@@ -60,6 +60,7 @@ Install files, newest last. Back up the unit first.
 | `firmware/pump-fm1-r50.fwsc` | two rare cases with HOME and EDIT held | the same |
 | `firmware/pump-fm1-r51.fwsc` | nothing to hear: ready inside for a second track | the same |
 | `firmware/pump-fm1-r52.fwsc` | r50's first case also while a song plays | the same |
+| `firmware/pump-fm1-r53.fwsc` | nothing to hear: 125 KB of room in the slot there is, and the big start-up name again | the same |
 
 r2: the limiter sees a peak coming and turns down for it (it cut the tops off when loud notes lined up); COIL fades a ringing spring before another note takes it, and is 3 dB lower and lighter; LATE and a count take the place of CPU on the screen if a block was ever not ready in time.
 
@@ -145,6 +146,8 @@ r46: SAVE writes only the objects that changed (`store_put`: a sum of each as it
 
 r51: nothing to hear. An engine's settings, notes and allocator are a struct (`trk_t` in `dsp.c`), and ACID and OPL work on the one `tk` points at, so that a second can play beside the synth: `tools/check/tracks.c` plays one beside every engine, and each sounds to the last bit as it does alone. All presets' samples are r50's. COIL's output runs from RAM now, which takes some 1 % off its longest block. r52: a beat over USB while HOME is down counts for the beat HOME went down on, not the one the song has come to.
 
+r53: nothing to hear. ZIP's seven sounds take half the flash (`ZIP_AT`, `ZIP_BITS`: 32 bins at a time, their least and as many bits each as the rest needs), and nothing of them is lost: all presets' samples are r52's to the bit. So there are some 100 KB for what comes next without the bigger slot that r47 tries, and the start-up screen's name is big again. A ZIP loop being made misses the flash's cache less often; no sound is heavier than in r52.
+
 **Going back to an older version:** save your own presets to a file with the presets page first. Before r19 the firmware doesn't know ACID, RING or FLANGE, before r22 not OPL, before r24 not SLIDE, WHEN and RAMP (it empties the steps with SLIDE or WHEN, notes and all, and a pattern with RAMP loses its sound and its locks; the presets page doesn't save patterns, so set these to OFF and ALWAYS, and SAVE, before going back), before r26 only one kit for all drums (with several, it starts from DEEP and the drums' knobs at 0; the beats stay), before r30 not GLOSS, before r27 not the bass, before r28 not the drums' locks, edits and new kits (it leaves these alone, plays the new kits as one of the old ones, and they are there again after an update, except the locks of beats changed meanwhile). It leaves out presets, patterns' sounds and locks that use what it doesn't know, and once it saves, they are gone, the mixed kits, the drums' knobs and their mutes too. r15's paste leaves the drums behind. r26 and before paste and empty beats without the bass, r27 without the locks: the bass that was there is back after an update. (SAVE writes the drums, the bass and the locks one after the other: if the power goes in between, look that pattern's bass over.) It also starts from its default sound.
 
 `firmware/SHA256SUMS` has their checksums. Add a file for each release; don't replace one.
@@ -214,7 +217,7 @@ KICK, SNARE, HAT, PERC and BASS, synthesised, beside whatever the synth plays an
 ## Source
 
 - `app/dsp.c`: the engines, single precision. `app/play.h`: the LFO and the arpeggiator. `app/seq.h`: the sequencer. `app/locks.h`: parameter locks. `app/fx.h`: the effects. `app/punch.h`: the punch-ins. `app/user.h`: presets of one's own; `app/usb.h`: over USB. `app/app.c`: controls and screen.
-- `app/presets.h`, `app/orbit_cal.h`, `presets/spec.js`: generated from the plugins' own tables by `tools/gen_presets.cpp`; `app/zip_frames.c` by `tools/gen_zip.cpp 4`. Run them again when a plugin's presets change.
+- `app/presets.h`, `app/orbit_cal.h`, `presets/spec.js`: generated from the plugins' own tables by `tools/gen_presets.cpp`; `app/zip_frames.c` by `tools/gen_zip.cpp 4` (how: its first lines). Run them again when a plugin's presets change.
 - `site/`: the browser version (without the page's optional built-in reading voice, whose files fm1-base doesn't include). Its page and worklet are fm1-base's (MPL-2.0); the fonts are OFL. `app.wasm` is built by `tools/build.py pumpapp --web`.
 
 ## Building and checking
