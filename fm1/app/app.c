@@ -123,7 +123,8 @@ static uint8_t dirty;
 static struct { uint8_t view, sub; } pg;      /* the page shown when it isn't one of the sound's four, and which of its own */
 static int unused(int e, int i) { return e == ENG_COIL && (i == CO_TANK || i == CO_GRIT); }      /* (nothing here plays them) */
 typedef struct { uint8_t eng1, preset, level, mute, fx, ch, spare[2]; } two_set_t;       /* eng1: the engine + 1, 0 none */
-static two_set_t two = {0, 0, 80, 0, 1, 2, {0, 0}};
+#define TWO_DEFAULTS {0, 0, 80, 0, 1, 2, {0, 0}}
+static two_set_t two = TWO_DEFAULTS;
 static float two_v[MAXP];                /* its settings */
 static uint8_t trk;                      /* the sequencer's pages, and EDIT from there, are the second track's (V_SEQ and V_EDIT alone) */
 static int cur_eng(void) { return trk && two.eng1 ? two.eng1 - 1 : set.eng; }
@@ -156,7 +157,7 @@ static struct {
     uint32_t live_t;
     uint32_t msg_until, keys, btn, view_t, turned[4], cap_t, arp_t;     /* arp_t: ARP went down then, 0 not or done with */
     int8_t down[NKEYS];                  /* the note each held key plays (an octave change must not strand it), -1 none */
-    uint32_t down2;                      /* those of them that play the second track */
+    uint8_t down2[NKEYS];                /* those of them that play the second track: the channel it went out on, 0 the synth's */
     uint8_t say;                         /* for a screen reader: 1..4 that knob's setting, 5 the page */
     uint8_t bar, back;                   /* bar: draw the header, knobs and footer; back: the page ENV came from */
     float spin, glow;                    /* ORBIT's turn, and how lit its path is */
@@ -379,6 +380,7 @@ static pat_t undo, undo2;                /* undo2: the second track's, */
 static int undo_of = -1;                 /* the pattern undo holds, -1 none */
 static uint32_t undo_lock[NLOCK], undo2_lock[NLOCK];
 static int undo2_of = -1;                /* as undo_of */
+static uint8_t undo_both;                /* the two were kept together, by a paste or by going back to what was saved: DICE on the synth's pages undoes both */
 static drum_pat_t dundo, dclip;
 static int dundo_of = -1;
 static uint32_t pat_sum(const pat_t *p)
@@ -498,8 +500,11 @@ static uint8_t two_kept;                 /* the flash has it, or may have */
 static void two_load(int only)           /* as patterns_load: all of it, or (only >= 0) its settings and that one pattern, into undo2 */
 {
     int i, k, n = store_get(OBJ_TWO, &pats, sizeof(two_t)), ok = n == (int)sizeof(two_t) && pats.t.magic == TWO_MAGIC;
+    static const two_set_t D = TWO_DEFAULTS;
     two_set_t *q = &pats.t.k;
     if (n > 0) two_kept = 1;
+    two = D;
+    for (i = 0; i < MAXP; i++) two_v[i] = 0.0f;
     if (ok && (q->eng1 == 0 || (q->eng1 == ENG_ACID + 1 && q->preset < AC_NPRESET) || (q->eng1 == ENG_OPL + 1 && q->preset < OL_NPRESET)) && q->level <= 100 && q->mute <= 1 && q->fx <= 1 && q->ch >= 1 && q->ch <= 16) {
         two = *q;
         for (i = 0; i < MAXP; i++) two_v[i] = two.eng1 && i < NPS[two.eng1 - 1] ? user_value(two.eng1 - 1, i, pats.t.v[i]) : 0.0f;
@@ -515,9 +520,12 @@ static void two_load(int only)           /* as patterns_load: all of it, or (onl
 static int two_save(void)
 {
     static uint32_t sum[NPAT];
-    int i, k, any = two_kept || two.eng1;
-    for (i = 0; i < NPAT && !any; i++) for (k = 0; k < NSTEP; k++) any |= dsp_pat2[i].s[k].n[0] != 0;
-    if (!any) return 0;                  /* (never used: SAVE has two objects less to write) */
+    static const two_set_t D = TWO_DEFAULTS;
+    int i, k, any = two_kept || store_sum(&two, sizeof two) != store_sum(&D, sizeof D);
+    uint32_t none;
+    pat_clear(&pats.t.p[0]); none = pat_sum(&pats.t.p[0]);
+    for (i = 0; i < NPAT && !any; i++) { any = pat_sum(&dsp_pat2[i]) != none; for (k = 0; k < NLOCK; k++) any |= dsp_lock2[i][k] != 0u; }
+    if (!any) return 0;                  /* (as it comes: SAVE has two objects less to write) */
     two_kept = 1;
     pats.t.magic = TWO_MAGIC; pats.t.k = two;
     for (i = 0; i < MAXP; i++) pats.t.v[i] = two.eng1 && i < NPS[two.eng1 - 1] ? (uint16_t)lock_word(LOCK_ENG(two.eng1 - 1, i), 0, two_v[i]) : 0u;
@@ -577,16 +585,13 @@ static void midi_in(void)
     was = ch;
     ch = two.eng1 ? two.ch : 0;
     if (was2 >= 0 && was2 != ch) { uint32_t k; for (k = 0; k < 4u; k++) { off2[k] |= held2[k]; held2[k] = 0u; } pedal2 = 1; }
+    if (ch && was2 != ch && (!was || was == ch)) { uint32_t k; for (k = 0; k < 4u; k++) { off[k] |= held[k]; held[k] = 0u; } pedal = 1; }      /* (it takes that channel over: nor will the synth hear its note-offs) */
     was2 = ch; ch = was;
     if (pedal2 && dsp_midi(0xF4u, 64u, 0u)) pedal2 = 0;
     if (off2[0] | off2[1] | off2[2] | off2[3]) { uint32_t k; for (k = 0; k < 128u; k++) if (off2[k >> 5] >> (k & 31u) & 1u && dsp_midi(0xF2u, k, 0u)) off2[k >> 5] &= ~(1u << (k & 31u)); }
     while (plat_midi_in(&pkt, &port)) {
         uint32_t st = (pkt >> 8) & 0xFFu;
         if (st == 0xF8u || (st >= 0xFAu && st <= 0xFCu)) dsp_clock((int)st);
-        if ((st & 0xEFu) == 0x89u && ch != 10) {             /* channel 10: the drums, unless the synth is set to it */
-            if (st == 0x99u && pkt >> 24 & 0x7Fu) dsp_midi(0xF1u, (pkt >> 16) & 0x7Fu, (pkt >> 24) & 0x7Fu);
-            continue;
-        }
         if (two.eng1 && st < 0xF0u && (int)(st & 15u) + 1 == two.ch) {       /* the second track's channel: that alone */
             uint32_t k = (pkt >> 16) & 0x7Fu, v = (pkt >> 24) & 0x7Fu, bit = 1u << (k & 31u);
             if ((st & 0xE0u) == 0x80u) {
@@ -594,6 +599,10 @@ static void midi_in(void)
                 if (on) { if (in) { held2[k >> 5] |= bit; off2[k >> 5] &= ~bit; } } else { held2[k >> 5] &= ~bit; if (!in) off2[k >> 5] |= bit; }
             } else if ((st & 0xF0u) == 0xE0u) dsp_midi(0xF3u, k, v);
             else if ((st & 0xF0u) == 0xB0u) dsp_midi(0xF4u, k, v);
+            continue;
+        }
+        if ((st & 0xEFu) == 0x89u && ch != 10) {             /* channel 10: the drums, unless the synth is set to it */
+            if (st == 0x99u && pkt >> 24 & 0x7Fu) dsp_midi(0xF1u, (pkt >> 16) & 0x7Fu, (pkt >> 24) & 0x7Fu);
             continue;
         }
         if (st == 0xF8u) {                   /* MIDI clock: the tempo over each 24 (a quarter note) */
@@ -1004,6 +1013,7 @@ static int kept_of(void) { return trk ? undo2_of : undo_of; }
 static void keep(void)                   /* the pattern as it is, for DICE to the left */
 {
     int i;
+    undo_both = 0;
     if (trk) { keep2(); return; }
     undo = *cur_pat(); undo_of = dsp_patn;
     for (i = 0; i < NLOCK; i++) undo_lock[i] = cur_lock()[i];
@@ -1362,12 +1372,13 @@ static void turn_seq(int i, int32_t e)
         if (e > 0 || kept_of() == dsp_patn) cur_moved();
         if (e > 0 && i == SQ_ACID) { acid(p); app_say("ACID", "NEW LINE"); }
         else if (e > 0) { roll(p); app_say("DICE", "NEW PATTERN"); }
-        else if (trk) { if (undo2_of == dsp_patn) { undo2_back(); app_say(i == SQ_ACID ? "ACID" : "DICE", "UNDONE"); } }
+        else if (trk) { if (undo2_of == dsp_patn) { undo2_back(); undo_both = 0; app_say(i == SQ_ACID ? "ACID" : "DICE", "UNDONE"); } }
         else if (undo_of == dsp_patn) {
             *p = undo; undo_of = -1;
             for (k = 0; k < PU_N; k++) pfrom[k] = -1;     /* (one being recorded: where it began may have moved, so it takes none away) */
             for (k = 0; k < NLOCK; k++) dsp_lock[clamp(dsp_patn, 0, NPAT - 1)][k] = undo_lock[k];
-            if (undo2_of == dsp_patn) undo2_back();
+            if (undo_both && undo2_of == dsp_patn) undo2_back();
+            undo_both = 0;
             dsp_lock_edits++;
             app_say(i == SQ_ACID ? "ACID" : "DICE", "UNDONE");
         }
@@ -1603,7 +1614,7 @@ static void paste_pattern(void)
     if (!clip_full) { app_say("NOTHING", "COPIED YET"); return; }
     { uint8_t t = trk; trk = 0; keep(); trk = t; }       /* (all of it, whichever page this is) */
     dsp_seq_moves[n]++;
-    dkeep(); keep2();
+    dkeep(); keep2(); undo_both = 1;
     dsp_two_moves[n]++;
     dsp_pat[n] = clip; dsp_drum[n] = dclip; dsp_pat2[n] = clip2;
     for (i = 0; i < NLOCK; i++) dsp_lock2[n][i] = clip2_lock[i];
@@ -1644,7 +1655,7 @@ static void snap_back(void)              /* EDIT held: the pattern on the page, 
     key_done();
     dsp_rec = 0;                         /* (the render writes no note into it meanwhile) */
     dsp_seq_moves[n]++;
-    undo2_back(); undo2_of = dsp_patn; two_send(1);
+    undo2_back(); undo2_of = dsp_patn; undo_both = 1; two_send(1);
     swap(&dsp_pat[n], &undo, sizeof undo); swap(dsp_lock[n], undo_lock, sizeof undo_lock); swap(&dsp_drum[n], &dundo, sizeof dundo);
     dsp_rec = rec;
     dsp_lock_edits++;
@@ -1774,7 +1785,7 @@ static void input(void)
             if (v < 1u) v = 1u;
             ui.down[k] = (int8_t)note;
             if (trk && two.eng1) {       /* on its pages the keys are the second track's */
-                ui.down2 |= bit;
+                ui.down2[k] = two.ch;
                 dsp_two_key(note, (int)v);
                 plat_midi_send(0x09u | (0x8Fu + two.ch) << 8 | (uint32_t)note << 16 | v << 24, TO_USB);
                 continue;
@@ -1782,10 +1793,10 @@ static void input(void)
             keys_on[note >> 5 & 3] |= 1u << (note & 31);
             dsp_key(note, (int)v);
             plat_midi_send(0x09u | 0x90u << 8 | (uint32_t)note << 16 | v << 24, TO_USB);
-        } else if (!(keys & bit) && (ui.keys & bit) && ui.down[k] >= 0 && ui.down2 & bit) {
+        } else if (!(keys & bit) && (ui.keys & bit) && ui.down[k] >= 0 && ui.down2[k]) {
             dsp_two_key(ui.down[k], 0);
-            plat_midi_send(0x08u | (0x7Fu + two.ch) << 8 | (uint32_t)ui.down[k] << 16, TO_USB);
-            ui.down[k] = -1; ui.down2 &= ~bit;
+            plat_midi_send(0x08u | (0x7Fu + ui.down2[k]) << 8 | (uint32_t)ui.down[k] << 16, TO_USB);
+            ui.down[k] = -1; ui.down2[k] = 0;
         } else if (!(keys & bit) && (ui.keys & bit) && ui.down[k] >= 0) {
             dsp_key(ui.down[k], 0);
             plat_midi_send(0x08u | 0x80u << 8 | (uint32_t)ui.down[k] << 16, TO_USB);

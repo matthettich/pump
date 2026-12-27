@@ -1,7 +1,7 @@
 // Writes app/zip_frames.c: pump's seven built-in frozen sounds as FREEZE cuts them, 24 moments of each, one byte a bin
 // (one of them lies on the edge, 18.4999, and comes out either way by the machine: 19, as it was released), packed: 32 bins at a time, the least
 // of them and as many bits each as the rest needs. Nothing is lost.
-// From fm1/: g++ -O2 -std=c++17 -I../common tools/gen_zip.cpp *.o -lpthread -o gen_zip && ./gen_zip 4   (*.o: gcc -O2 -c ../plugins/freeze/pffft.c ../common/third_party/pffft/pffft_common.c)
+// From fm1/: g++ -O2 -std=c++17 -I../common tools/gen_zip.cpp pffft.o -lpthread -o gen_zip && ./gen_zip 4   (first: gcc -O2 -c ../plugins/freeze/pffft.c)
 #include "../../plugins/freeze/FreezeSources.hpp"
 #include <cstdio>
 using namespace pump;

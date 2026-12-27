@@ -228,6 +228,8 @@ static void two_gone(void)               /* another sound, or none, from here on
 {
     tw.live[0] = tw.live[1] = tw.live[2] = tw.live[3] = 0u;
     two_kill();
+    while (tw.rn > 0) two_rec_end(0);
+    tw.entry = 0;
     tw.en = want2_eng;
 }
 #undef TK

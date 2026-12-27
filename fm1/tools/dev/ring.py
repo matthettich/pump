@@ -6,5 +6,5 @@ sy={l.split()[-1]:int(l.split()[0],16) for l in subprocess.run([nm,E],capture_ou
 v='-v' in sys.argv
 for f in [a for a in sys.argv[1:] if a!='-v']:
     d=open(f,'rb').read(); a=(sy['fm1b_ring']&0xFFFFF); h=(sy['fm1b_dbg']&0xFFFFF)+4; n=int.from_bytes(d[h:h+4],'little')
-    u=int.from_bytes(d[h+24:h+28],'little'); r=[d[a+((n-512+i)&511)] for i in range(512)]; s=sorted(r)
-    print('%-14s longest %3d  95 of 100 under %3d  over 97: %d  screens %d'%(os.path.basename(f)[:-4],s[-1],s[486],sum(x>97 for x in r),u)+('  '+' '.join('%d:%d'%(i-512,x) for i,x in enumerate(r) if x>90) if v else ''))
+    u=int.from_bytes(d[h+24:h+28],'little'); r=[d[a+((n-511+i)&511)] for i in range(512)]; s=sorted(r)
+    print('%-14s longest %3d  95 of 100 under %3d  over 97: %d  screens %d'%(os.path.basename(f)[:-4],s[-1],s[486],sum(x>97 for x in r),u)+('  '+' '.join('%d:%d'%(i-511,x) for i,x in enumerate(r) if x>90) if v else ''))

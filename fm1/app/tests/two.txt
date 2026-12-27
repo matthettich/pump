@@ -215,3 +215,76 @@ midi 91 3C 64
 wait 40
 expect voices 1
 midi 81 3C 00
+# T2 CH: GLO's second page; kept by SAVE though the track is off
+tap GLO
+tap SEL
+wait 40
+expect sub 1
+turn K2 8
+wait 40
+expect twoch 10
+tap SAVE
+wait 80
+expect pdirty 0
+# the synth's DICE undone leaves the second track's own change alone
+tap SEQ
+wait 40
+tap SEQ
+wait 40
+turn K1 3
+wait 40
+expect two 6
+tap SAVE
+wait 80
+tap SEQ
+tap SEQ
+tap SEQ
+wait 40
+expect view 6
+expect trk 0
+tap SEL
+tap SEL
+tap SEL
+tap SEL
+wait 40
+turn K4 1
+wait 40
+tap SEQ
+wait 40
+expect trk 1
+press REC
+wait 1100
+release REC
+wait 40
+expect twofilled 0
+tap SEQ
+tap SEQ
+tap SEQ
+wait 40
+tap SEL
+tap SEL
+tap SEL
+tap SEL
+wait 40
+expect trk 0
+expect sub 4
+turn K4 -1
+wait 40
+expect twofilled 0
+# channel 10 is the second track's now, not the drums'
+midi 99 24 64
+wait 40
+expect dhits 0
+midi 89 24 00
+wait 40
+# EDIT held: its sound as saved
+tap SEQ
+wait 40
+turn PRESET 2
+wait 60
+expect twopreset 4
+press EDIT
+wait 800
+release EDIT
+wait 80
+expect twopreset 2
