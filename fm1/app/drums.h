@@ -322,19 +322,21 @@ static void drums_more(float beat)                       /* several in a step */
 }
 static volatile uint32_t dqw, dqr;
 static volatile uint16_t dq[16];          /* the lane, the bass's note << 3, how hard << 10; lane 7: a step as it is, its number << 3, and */
-static volatile uint8_t dqs[16];          /* its lane, and the pattern << 3 */
+static volatile uint16_t dqs[16];         /* its lane, and the pattern << 3; or where a hit by hand is written, as dat */
 volatile uint16_t dsp_dhand = 0xFFFFu;
 void dsp_drum_key(int lane, int vel)                     /* the main loop: a drum by hand; recorded while it plays, if REC is on */
 {
-    if (dqw - dqr >= 16u) return;
+    if (dqw - dqr >= 16u) { dsp_dhand = 0xFFFFu; return; }
     dq[dqw % 16u] = (uint16_t)(lane | clampi(vel, 1, 127) >> 1 << 10);
+    dqs[dqw % 16u] = dsp_dhand; dsp_dhand = 0xFFFFu;
     BARRIER();
     dqw++;
 }
 void dsp_bass_key(int note, int vel)
 {
-    if (dqw - dqr >= 16u) return;
+    if (dqw - dqr >= 16u) { dsp_dhand = 0xFFFFu; return; }
     dq[dqw % 16u] = (uint16_t)(DR_BASS | clampi(note, 0, 127) << 3 | clampi(vel, 1, 127) >> 1 << 10);
+    dqs[dqw % 16u] = dsp_dhand; dsp_dhand = 0xFFFFu;
     BARRIER();
     dqw++;
 }
@@ -355,10 +357,9 @@ static void locks_of(const drum_pat_t *p, int k)     /* a step's locks into dl *
         if (w >> 31 && (int)(w >> 8 & 63u) == k && (w >> 19 & 7u) < NLANE && (w >> 14 & 31u) < DL_NP) { dl.have[w >> 19 & 7u] |= 1u << (w >> 14 & 31u); dl.v[w >> 19 & 7u][w >> 14 & 31u] = (int8_t)(w & 255u); }
     }
 }
-static void drum_in(int n, float vel, int note)
+static void drum_in(int n, float vel, int note, int hand)
 {
-    int at = sq.on ? 0xFFFF : dsp_dhand;
-    dsp_dhand = 0xFFFFu;
+    int at = sq.on ? 0xFFFF : hand;
     if (dsp_rec && sq.on) {
         drum_pat_t *p = &dsp_drum[sq.pat];
         int len = clampi(p->len, 1, NSTEP), ahead = sq.t >= seq_start(&dsp_pat[sq.pat], sq.k + 1) - 0.5f, k = ds.k < 0 ? 0 : ahead ? (ds.k + 1) % len : ds.k % len;
@@ -385,7 +386,7 @@ static void drum_keys(void)               /* each block, playing or not */
             drum_strike(n, (float)((q >> 10) * 2u + 1u) / 127.0f, (q >> 10) > 54u, p->note[k], dl.have[n], (int)(w >> 3 & 7u) << 6 | k);
             continue;
         }
-        drum_in((int)(q & 7u), (float)((q >> 10) * 2u + 1u) / 127.0f, (int)(q >> 3 & 127u)); }
+        drum_in((int)(q & 7u), (float)((q >> 10) * 2u + 1u) / 127.0f, (int)(q >> 3 & 127u), (int)w); }
 }
 static int drum_of(int note)             /* General MIDI's, channel 10 */
 {

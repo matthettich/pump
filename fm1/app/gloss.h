@@ -214,7 +214,7 @@ static void gloss_cmd(int kind, int vi, int note, float vel)
     if (!(P[GS_GLIDE] > 0.0f && on && vm.mode != M_POLY)) v->pitch = (float)note;
     if (vel < 0.0f && on) return;        /* back to a key still held: no new attack */
     if (vel >= 0.0f) v->vel = vel;
-    newest = vi;
+    newest = vi; dsp_view.gnotes++;
     v->active = v->gate = 1; v->penv = v->fenv = 1.0f;
     env_gate(&v->amp, 1);
     v->rng.s = 0x6105u + 977u * ++gs.count;

@@ -1624,7 +1624,8 @@ static int coil_same(const cv_t *v)
 {
     return v->model == clampi((int)P[CO_MODEL], 0, 3) && v->hz0 == coil_hz(v->note, (int)(v - cvv)) && v->h0 == P[CO_HARMONIC] && v->t0 == P[CO_TENSION] && v->o0 == P[CO_TONE] && v->s0 == P[CO_SPREAD] && v->d0 == P[CO_DRIP];
 }
-static int coil_turn;
+static int coil_turn, coil_nth;            /* (the waiting ones are numbered as they came) */
+static int coil_first(void) { int i, m = 0; for (i = 0; i < COIL_VOICES; i++) if (cvv[i].active && cvv[i].wait && (!m || cvv[i].wait < m)) m = cvv[i].wait; return m; }
 static int coil_waits(void) { int i; for (i = 0; i < COIL_VOICES; i++) if (cvv[i].active && cvv[i].wait) return 1; return 0; }
 static void coil_cmd(int kind, int voice, int note, float vel)
 {
@@ -1643,10 +1644,10 @@ static void coil_cmd(int kind, int voice, int note, float vel)
         return;
     }
     if (!was) {
-        if (coil_room <= 0 || (!coil_turn && coil_waits())) { v->active = v->pend = v->wait = 1; v->pendnote = note; v->pendvel = vel; v->pendoff = 0; v->energy = 0.0f; return; }
+        if (coil_room <= 0 || (!coil_turn && coil_waits())) { v->active = v->pend = 1; v->wait = ++coil_nth; v->pendnote = note; v->pendvel = vel; v->pendoff = 0; v->energy = 0.0f; return; }
         coil_room--;
     }
-    newest = voice; dsp_view.chit[voice]++;
+    newest = voice; dsp_view.cnote[voice] = (uint8_t)clampi(note, 0, 127); dsp_view.chit[voice]++;
     v->note = note; v->freq = coil_hz(note, (int)(v - cvv)); v->held = 1; v->vel = vel; v->quiet = 0;
     coil_design(v, 1);
     if (!was || dec != v->dec || sect != v->sect || model != v->model) coil_clear(voice);
@@ -1953,7 +1954,7 @@ static void coil_render(float *L, float *R)
         if (!cvv[i].active) { dsp_view.clev[i] = 0.0f; continue; }
         act++;
         dsp_view.clev[i] = cvv[i].energy;
-        if (cvv[i].wait ? coil_room > 0 : cvv[i].fade && --cvv[i].fade == 0) {          /* quiet now: the note that took it */
+        if (cvv[i].wait ? coil_room > 0 && cvv[i].wait == coil_first() : cvv[i].fade && --cvv[i].fade == 0) {          /* quiet now: the note that took it */
             int note = cvv[i].pendnote, off = cvv[i].pendoff, next = cvv[i].pend;
             cvv[i].active = cvv[i].pend = cvv[i].wait = 0;
             coil_turn = 1;               /* (it has waited: new ones go after it) */
@@ -2090,7 +2091,7 @@ static void sound_take(int at)           /* a pattern begins and brings its soun
 static void midi_run(uint32_t st, uint32_t d1, uint32_t d2)
 {
     int i;
-    if (st == 0xF1u) { drum_in(drum_of((int)d1), (float)d2 / 127.0f, 0); return; }           /* (channel 10's, from midi_in: a number no MIDI message with a note has) */
+    if (st == 0xF1u) { drum_in(drum_of((int)d1), (float)d2 / 127.0f, 0, 0xFFFF); return; }           /* (channel 10's, from midi_in: a number no MIDI message with a note has) */
     if (st >= 0xF2u && st <= 0xF4u) { two_midi(st, d1, d2); return; }        /* (the second track's channel, the same way) */
     switch (st & 0xF0u) {
     case 0x90: if (d2) { note_in((int)d1, (float)d2 / 127.0f); break; }   /* fall through: velocity 0 is off */
@@ -2122,11 +2123,11 @@ static void midi_run(uint32_t st, uint32_t d1, uint32_t d2)
             ar.n = ar.sn = 0;
             live[0] = live[1] = live[2] = live[3] = 0u;
             while (sq.rn > 0) rec_end(0);
-            both_ = d1 == 120u && sq.entry && !sq.on && tw.entry && tw.ec == sq.ec && tw.ep == sq.ep;
-            if (sq.entry && !sq.on) seq_entered();   /* (or the next note would take the place of these) */
+            if (sq.entry && !sq.on) both_ = seq_entered();   /* (or the next note would take the place of these) */
             sq.sn = sq.reps = sq.entry = 0;
         }
-        if (d1 == 120u) { two_panic(); both_ = 0; }      /* (after the synth: where both are at one step, the synth's length counts, and it moves on once) */
+        if (d1 == 120u) two_panic();
+        both_ = 0;       /* (after the synth: where both are at one step, the synth's length counts, and it moves on once) */
         break;
     default: break;
     }
