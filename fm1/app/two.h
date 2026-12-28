@@ -218,11 +218,12 @@ static void two_play(int note, float vel)            /* by hand or over MIDI; ve
     tw.ek[i] = tw.ek[--tw.entry];
     if (!tw.entry) two_entered();
 }
+static int both_;                        /* the synth has just moved on from a step both were entering */
 static void two_ended(void)              /* every note is over, whoever held it: those being recorded are as long as they were held till now */
 {
     tw.live[0] = tw.live[1] = tw.live[2] = tw.live[3] = 0u;
     while (tw.rn > 0) two_rec_end(0);
-    if (tw.entry && !sq.on) two_entered();           /* (or the next note would take the place of these) */
+    if (tw.entry && !sq.on && !both_) two_entered();           /* (or the next note would take the place of these) */
     tw.entry = 0;
 }
 static void two_cc(int c, int v)

@@ -2122,10 +2122,11 @@ static void midi_run(uint32_t st, uint32_t d1, uint32_t d2)
             ar.n = ar.sn = 0;
             live[0] = live[1] = live[2] = live[3] = 0u;
             while (sq.rn > 0) rec_end(0);
+            both_ = d1 == 120u && sq.entry && !sq.on && tw.entry && tw.ec == sq.ec && tw.ep == sq.ep;
             if (sq.entry && !sq.on) seq_entered();   /* (or the next note would take the place of these) */
             sq.sn = sq.reps = sq.entry = 0;
         }
-        if (d1 == 120u) two_panic();     /* (after the synth: where both are at one step, the synth's length counts, and it moves on once) */
+        if (d1 == 120u) { two_panic(); both_ = 0; }      /* (after the synth: where both are at one step, the synth's length counts, and it moves on once) */
         break;
     default: break;
     }
