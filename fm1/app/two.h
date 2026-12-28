@@ -200,6 +200,10 @@ static void two_rec(int note, float vel)
     for (i = tw.rn - 1; i >= 0; i--) if (tw.r[i].note == note || tw.r[i].mv != dsp_two_moves[tw.r[i].pat]) two_rec_end(i);
     if ((i = tw.rn) < 8) { tw.r[i].note = (uint8_t)note; tw.r[i].step = (uint8_t)k; tw.r[i].pat = (uint8_t)sq.pat; tw.r[i].mv = dsp_two_moves[sq.pat]; tw.r[i].at = sq.beats; tw.r[i].len = s->len; tw.rn++; }
 }
+static void two_entered(void)            /* the step being entered by hand is done: on to the next, if nothing has changed meanwhile */
+{
+    if (dsp_rec && dsp_patn == tw.ep && dsp_cur == tw.ec && tw.emv == dsp_two_moves[tw.ep]) dsp_cur = (dsp_cur + 1) % dsp_pat2[tw.ep].steps;
+}
 static void two_play(int note, float vel)            /* by hand or over MIDI; vel 0: let go */
 {
     int i;
@@ -211,12 +215,13 @@ static void two_play(int note, float vel)            /* by hand or over MIDI; ve
     for (i = 0; i < tw.entry && tw.ek[i] != note; i++) { }
     if (i == tw.entry) return;           /* (held since before) */
     tw.ek[i] = tw.ek[--tw.entry];
-    if (!tw.entry && dsp_rec && dsp_patn == tw.ep && dsp_cur == tw.ec && tw.emv == dsp_two_moves[tw.ep]) dsp_cur = (dsp_cur + 1) % dsp_pat2[tw.ep].steps;
+    if (!tw.entry) two_entered();
 }
 static void two_ended(void)              /* every note is over, whoever held it: those being recorded are as long as they were held till now */
 {
     tw.live[0] = tw.live[1] = tw.live[2] = tw.live[3] = 0u;
     while (tw.rn > 0) two_rec_end(0);
+    if (tw.entry && !sq.on) two_entered();           /* (or the next note would take the place of these) */
     tw.entry = 0;
 }
 static void two_cc(int c, int v)

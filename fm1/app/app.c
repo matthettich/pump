@@ -2519,7 +2519,7 @@ static SMALL void view_drums(uint32_t now)
      * light standing on it, as high as it is hard, cut in as many as it strikes, dim by its chance; it flares when it is heard */
     static uint32_t was[NLANE];
     static float lit[NLANE];
-    static uint8_t on[NLANE];            /* the step each was last heard on */
+    static uint32_t seen;                /* when this was last drawn */
     const drum_pat_t *p = cur_drum();
     int n, i, h, bar = dcur / 16, bars = (p->len + 15) / 16, here = dsp_play && dsp_view.pat == dsp_patn ? dsp_view.dstep : -1, roll_ = lane == DR_BASS, lo = BASS_HI, hi = BASS_LO;
     float run = beam_at(here, now);
@@ -2535,12 +2535,14 @@ static SMALL void view_drums(uint32_t now)
     if (lo > hi) lo = hi = dsp_bass.pitch;
     while (hi - lo < 12) { hi++; lo--; }
     for (i = 0; i < 16; i++) beam.lit[i] = beam.lit[i] < 0.02f ? 0.0f : beam.lit[i] * 0.86f;
+    if (now - seen > 300u) for (n = 0; n < NLANE; n++) { was[n] = dsp_view.dhit[n]; lit[n] = 0.0f; }        /* (what was heard while another page was open is over) */
+    seen = now;
     for (n = 0; n < NLANE; n++) {
         int32_t y = roll_ ? 18 + n * 11 : 18 + n * 23, H = !roll_ ? 21 : n == DR_BASS ? 68 : 9;      /* (the bass chosen: the drums small, its notes large) */
         int off = dsp_kit.mute >> n & 1, hue = H_SEQ + n;
         float own = off ? 0.35f : n == lane ? 1.0f : 0.6f;
         uint16_t fl[2][5];
-        if (was[n] != dsp_view.dhit[n]) { was[n] = dsp_view.dhit[n]; lit[n] = 1.0f; on[n] = (uint8_t)(here < 0 ? 255 : here); } else lit[n] *= 0.86f;
+        if (was[n] != dsp_view.dhit[n]) { was[n] = dsp_view.dhit[n]; lit[n] = 1.0f; } else lit[n] *= 0.86f;
         cv_rect(0, y, 4, H, n == lane ? C_WHITE : shade(hue, 0.25f + 0.75f * lit[n], 0.0f));
         for (i = 0; i < 16; i++) {       /* its floor: brighter towards the foot, the first of each beat most. (Two colours a band but where the beam has just been: this draws beside the sound) */
             int32_t x = 8 + i * 14;
@@ -2568,7 +2570,7 @@ static SMALL void view_drums(uint32_t now)
             s = p->s[n][k]; hard = (int)(s & 3u); hits = (int)DS_HITS(s);
             if (hard) {
                 int32_t w = (12 - hits) / hits, hh = (H - 2) * hard / 3, top = y + H - 1 - hh, cap;
-                float a = (0.35f + 0.65f * (float)DS_CHANCE(s) / 8.0f) * (n == lane ? 1.0f : 0.8f), l = on[n] == k && here >= 0 ? lit[n] : 0.0f;
+                float a = (0.35f + 0.65f * (float)DS_CHANCE(s) / 8.0f) * (n == lane ? 1.0f : 0.8f), l = dsp_view.dat[n] == k && here >= 0 ? lit[n] : 0.0f;
                 if (n == DR_BASS) { int q = p->note[k] ? p->note[k] : dsp_bass.pitch; hh = 1 + hard * (roll_ ? 2 : 1); top = y + H - 5 - hh - (q - lo) * (H - 9 - hh) / (hi - lo); }      /* a note: as high as its pitch, thick as it is hard */
                 if (l > 0.05f) {                 /* heard: it glows, on its own floor and a little past. (Around it: it is drawn over the rest) */
                     uint16_t c = shade(hue, l * 0.13f, 0.0f);
@@ -2928,6 +2930,7 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "dcur")) *got = dcur;
     else if (!strcmp(what, "dstep")) *got = dsp_view.dstep;
     else if (!strcmp(what, "dhits")) *got = (int)(dsp_view.dhit[0] + dsp_view.dhit[1] + dsp_view.dhit[2] + dsp_view.dhit[3]);
+    else if (!strcmp(what, "dat")) *got = dsp_view.dat[lane];
     else if (!strcmp(what, "bhits")) *got = (int)dsp_view.dhit[DR_BASS];
     else if (!strcmp(what, "bnote")) *got = cur_drum()->note[dcur];
     else if (!strcmp(what, "bpitch")) *got = dsp_bass.pitch;

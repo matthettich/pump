@@ -78,7 +78,15 @@ int main(void)
         /* a step half entered by hand is done with too */
         clear(); dsp_cur = 0; dsp_rec = 1; run(2); dsp_midi(0xF2, 60, 100); run(2);
         if (i == 3) dsp_panic(); else dsp_midi(i ? 0xF4 : 0xB0, i == 2 ? 123 : 120, 0);
-        run(2); OK(!tw.entry, "all sound off %d: a step still being entered", i); dsp_midi(0xF2, 60, 0); run(2); dsp_rec = 0; dsp_cur = 0;
+        run(2); OK(!tw.entry, "all sound off %d: a step still being entered", i); dsp_midi(0xF2, 60, 0); run(2);
+        dsp_midi(0xF2, 64, 100); run(2); dsp_midi(0xF2, 64, 0); run(2);          /* the next note goes to the next step: the first keeps its own */
+        OK(dsp_pat2[0].s[0].n[0] == 60 && dsp_pat2[0].s[1].n[0] == 64 && dsp_cur == 2, "all sound off %d: steps %d %d, at %d", i, dsp_pat2[0].s[0].n[0], dsp_pat2[0].s[1].n[0], dsp_cur);
+        dsp_rec = 0; dsp_cur = 0;
+        if (i != 1 && i != 2) {          /* the synth's too */
+            clear(); dsp_rec = 1; run(2); dsp_key(60, 100); run(2); if (i) dsp_panic(); else dsp_midi(0xB0, 120, 0); run(2); dsp_key(60, 0); run(2); dsp_key(64, 100); run(2); dsp_key(64, 0); run(2);
+            OK(dsp_pat[0].s[0].n[0] == 60 && dsp_pat[0].s[1].n[0] == 64 && dsp_cur == 2, "all sound off %d, the synth: steps %d %d, at %d", i, dsp_pat[0].s[0].n[0], dsp_pat[0].s[1].n[0], dsp_cur);
+            dsp_rec = 0; dsp_cur = 0;
+        }
     }
     /* a step ahead of its time isn't played twice */
     clear(); dsp_rec = 1; dsp_play = 1; run(38); { uint32_t n = dsp_view.tnotes; dsp_midi(0xF2, 62, 100); run(20); OK(dsp_view.tnotes == n + 1, "recorded ahead: heard %u times", dsp_view.tnotes - n); dsp_midi(0xF2, 62, 0); run(2); } dsp_rec = 0; stop();

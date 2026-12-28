@@ -163,7 +163,8 @@ typedef struct {
     volatile int near;                   /* the step whose beginning is nearest, with its pattern << 8 and how often PLAY has begun << 16 (in one word, so of one moment); -1 stopped */
     volatile uint32_t punch;             /* the punch-ins sounding: keys and steps */
     volatile int dstep;                  /* the drums' step */
-    volatile uint32_t dhit[NLANE];       /* and each one's strikes so far */
+    volatile uint32_t dhit[NLANE];       /* and each one's strikes so far, */
+    volatile uint8_t dat[NLANE];         /* and the step of its last */
     volatile uint32_t arps;              /* the arpeggiator's steps so far */
     float trail[TRAIL][3];               /* ORBIT: the newest voice's path, centred and scaled */
     volatile uint32_t trail_w;

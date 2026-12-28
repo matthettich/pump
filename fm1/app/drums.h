@@ -292,6 +292,7 @@ static void drum_strike(int n, float vel, int accent, int note, uint32_t have)
 {
     dl_have = have;
     if (n == DR_BASS) bass_hit(note, vel, accent); else drum_hit(n, vel, accent);
+    dsp_view.dat[n] = (uint8_t)ds.k;     /* (255 stopped) */
     dsp_view.dhit[n]++;
 }
 static void locks_of(const drum_pat_t *p, int k);

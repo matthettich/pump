@@ -2101,6 +2101,7 @@ static void midi_run(uint32_t st, uint32_t d1, uint32_t d2)
             ar.n = ar.sn = 0;
             live[0] = live[1] = live[2] = live[3] = 0u;
             while (sq.rn > 0) rec_end(0);
+            if (sq.entry && !sq.on) seq_entered();   /* (or the next note would take the place of these) */
             sq.sn = sq.reps = sq.entry = 0;
         }
         break;
