@@ -1165,6 +1165,7 @@ static void bass_key(int k, uint32_t vel)        /* a note by hand, recorded: by
 {
     int note = 29 + k + 12 * boct;
     char x[8] = "";
+    if (!dsp_play) dsp_dhand = (uint16_t)(dsp_patn << 6 | dcur);
     dsp_bass_key(note, (int)vel);
     ui.bar = 1;
     if (!dsp_play) {
@@ -1200,6 +1201,7 @@ static int drum_key(int k, uint32_t vel) /* a key on the drums' page: white ones
             app_say("BASS", dsp_rec ? "THE KEYS PLAY IT" : x);
             return 1;
         }
+        if (dsp_rec && !dsp_play) dsp_dhand = (uint16_t)(dsp_patn << 6 | dcur);
         dsp_drum_key(n, (int)vel);
         plat_midi_send(0x09u | 0x99u << 8 | (uint32_t)NOTE[n] << 16 | vel << 24, TO_USB);
         plat_midi_send(0x08u | 0x89u << 8 | (uint32_t)NOTE[n] << 16, TO_USB);
@@ -2570,7 +2572,7 @@ static SMALL void view_drums(uint32_t now)
             s = p->s[n][k]; hard = (int)(s & 3u); hits = (int)DS_HITS(s);
             if (hard) {
                 int32_t w = (12 - hits) / hits, hh = (H - 2) * hard / 3, top = y + H - 1 - hh, cap;
-                float a = (0.35f + 0.65f * (float)DS_CHANCE(s) / 8.0f) * (n == lane ? 1.0f : 0.8f), l = dsp_view.dat[n] == k && here >= 0 ? lit[n] : 0.0f;
+                float a = (0.35f + 0.65f * (float)DS_CHANCE(s) / 8.0f) * (n == lane ? 1.0f : 0.8f), l = dsp_view.dat[n] == (dsp_patn << 6 | k) ? lit[n] : 0.0f;
                 if (n == DR_BASS) { int q = p->note[k] ? p->note[k] : dsp_bass.pitch; hh = 1 + hard * (roll_ ? 2 : 1); top = y + H - 5 - hh - (q - lo) * (H - 9 - hh) / (hi - lo); }      /* a note: as high as its pitch, thick as it is hard */
                 if (l > 0.05f) {                 /* heard: it glows, on its own floor and a little past. (Around it: it is drawn over the rest) */
                     uint16_t c = shade(hue, l * 0.13f, 0.0f);
@@ -2930,7 +2932,7 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "dcur")) *got = dcur;
     else if (!strcmp(what, "dstep")) *got = dsp_view.dstep;
     else if (!strcmp(what, "dhits")) *got = (int)(dsp_view.dhit[0] + dsp_view.dhit[1] + dsp_view.dhit[2] + dsp_view.dhit[3]);
-    else if (!strcmp(what, "dat")) *got = dsp_view.dat[lane];
+    else if (!strcmp(what, "dat")) *got = dsp_view.dat[lane] == 0xFFFFu ? -1 : dsp_view.dat[lane];
     else if (!strcmp(what, "bhits")) *got = (int)dsp_view.dhit[DR_BASS];
     else if (!strcmp(what, "bnote")) *got = cur_drum()->note[dcur];
     else if (!strcmp(what, "bpitch")) *got = dsp_bass.pitch;

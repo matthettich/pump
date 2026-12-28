@@ -73,6 +73,7 @@ static inline uint8_t drum_kit_set(uint8_t kit, int n, int to)
 extern drum_pat_t dsp_drum[NPAT];
 extern drum_set_t dsp_kit;
 extern bass_set_t dsp_bass;
+extern volatile uint16_t dsp_dhand;      /* set before the next two while stopped: the step it is written into, as dat (0xFFFF none) */
 void dsp_drum_key(int lane, int vel);    /* main loop */
 void dsp_bass_key(int note, int vel);    /* note 0: PITCH's */
 void dsp_drum_step(int lane, int pat, int step, int vel);       /* as that step has it, locks and all */
@@ -164,7 +165,7 @@ typedef struct {
     volatile uint32_t punch;             /* the punch-ins sounding: keys and steps */
     volatile int dstep;                  /* the drums' step */
     volatile uint32_t dhit[NLANE];       /* and each one's strikes so far, */
-    volatile uint8_t dat[NLANE];         /* and the step of its last */
+    volatile uint16_t dat[NLANE];        /* and where its last was: the pattern << 6 | the step, 0xFFFF nowhere */
     volatile uint32_t arps;              /* the arpeggiator's steps so far */
     float trail[TRAIL][3];               /* ORBIT: the newest voice's path, centred and scaled */
     volatile uint32_t trail_w;

@@ -188,13 +188,16 @@ _Static_assert(BLOCK_TICKS == 139319u, "a block in 1/24 us");
 static uint32_t block_t0;                /* when this block was begun, and */
 static int block_c;                      /* the chunk it is at */
 /* how far behind the block is, for work that can wait: 0 in time, 1 a little, 2 more. In time: done by 90 % if the rest is like what has been */
+#if defined PLAT_HOST || defined __wasm__
+static int late_test;                    /* (0, but for the checks) */
+#endif
 static int behind(void)
 {
 #if !defined PLAT_HOST && !defined __wasm__
     uint32_t t = plat_ticks24() - block_t0, by = BLOCK_TICKS / 100u * (6u + 21u * (uint32_t)block_c / 2u);
     return t <= by ? 0 : t <= by + BLOCK_TICKS / 25u ? 1 : 2;
 #else
-    return 0;                            /* (elsewhere the same notes always sound the same) */
+    return late_test;                    /* (elsewhere the same notes always sound the same) */
 #endif
 }
 #define DROP 6
@@ -1621,6 +1624,8 @@ static int coil_same(const cv_t *v)
 {
     return v->model == clampi((int)P[CO_MODEL], 0, 3) && v->hz0 == coil_hz(v->note, (int)(v - cvv)) && v->h0 == P[CO_HARMONIC] && v->t0 == P[CO_TENSION] && v->o0 == P[CO_TONE] && v->s0 == P[CO_SPREAD] && v->d0 == P[CO_DRIP];
 }
+static int coil_turn;
+static int coil_waits(void) { int i; for (i = 0; i < COIL_VOICES; i++) if (cvv[i].active && cvv[i].wait) return 1; return 0; }
 static void coil_cmd(int kind, int voice, int note, float vel)
 {
     cv_t *v = &cvv[voice];
@@ -1638,7 +1643,7 @@ static void coil_cmd(int kind, int voice, int note, float vel)
         return;
     }
     if (!was) {
-        if (coil_room <= 0) { v->active = v->pend = v->wait = 1; v->pendnote = note; v->pendvel = vel; v->pendoff = 0; v->energy = 0.0f; return; }
+        if (coil_room <= 0 || (!coil_turn && coil_waits())) { v->active = v->pend = v->wait = 1; v->pendnote = note; v->pendvel = vel; v->pendoff = 0; v->energy = 0.0f; return; }
         coil_room--;
     }
     newest = voice; dsp_view.chit[voice]++;
@@ -1951,7 +1956,9 @@ static void coil_render(float *L, float *R)
         if (cvv[i].wait ? coil_room > 0 : cvv[i].fade && --cvv[i].fade == 0) {          /* quiet now: the note that took it */
             int note = cvv[i].pendnote, off = cvv[i].pendoff, next = cvv[i].pend;
             cvv[i].active = cvv[i].pend = cvv[i].wait = 0;
+            coil_turn = 1;               /* (it has waited: new ones go after it) */
             if (next) coil_cmd(V_START, i, note, cvv[i].pendvel);
+            coil_turn = 0;
             if (next && off) coil_cmd(V_RELEASE, i, note, 0.0f);
         }
         if (!cvv[i].active) vm.v[i].active = 0;
@@ -2095,7 +2102,7 @@ static void midi_run(uint32_t st, uint32_t d1, uint32_t d2)
         if (dsp_play) seq_start_over(); else { while (sq.rn > 0) rec_end(0); seq_quiet(); seq_begin(0); } break;    /* (MIDI's start, from dsp_clock) */
     case 0xE0: vm.bend = ((float)(d2 << 7 | d1) - 8192.0f) / 8192.0f; break;
     case 0xB0:
-        if (d1 == 120u) { drums_quiet(); two_panic(); }
+        if (d1 == 120u) drums_quiet();
         if (d1 == 1u) vm.wheel = (float)d2 / 127.0f;
         else if (d1 == 64u) {
             int on = d2 >= 64u;
@@ -2118,6 +2125,7 @@ static void midi_run(uint32_t st, uint32_t d1, uint32_t d2)
             if (sq.entry && !sq.on) seq_entered();   /* (or the next note would take the place of these) */
             sq.sn = sq.reps = sq.entry = 0;
         }
+        if (d1 == 120u) two_panic();     /* (after the synth: where both are at one step, the synth's length counts, and it moves on once) */
         break;
     default: break;
     }
@@ -2229,7 +2237,6 @@ void dsp_render(float *l, float *r, int n)
     static float tempo = 120.0f, trem = 1.0f;
     int i, c, take = want_seq != want_done && !(want_seq & 1u), fresh = 0, due = seq_sound_due(n), dip = due == 1;      /* dip: this block down to silence, for the sound of the pattern after it */
     float peak = 0.0f;
-    static int owed;
     int more;
     int hush = (take && want_fresh && (due != 2 || !sq.on)) || (sq.fa && start_sound());       /* (due 2: the block before went down for it) */
     block_t0 = plat_ticks24();
@@ -2252,9 +2259,8 @@ void dsp_render(float *l, float *r, int n)
     clock_block();
     if (dsp_arp[AR_TEMPO] != tempo) { tempo = dsp_arp[AR_TEMPO]; dsp_bpm(tempo); }     /* (a MIDI clock sets it over again) */
     block_c = 0;
-    coil_room = !tw.busy || owed;        /* springs: one at once, beside the second track's own new notes once there is time for it, a block later at most */
+    coil_room = !tw.busy || coil_waits();        /* springs: one at once, beside the second track once there is time for it; one that waited comes first, so one a block at least */
     more = !coil_room || !tw.busy;       /* another in this block, but not beside the second track */
-    owed = 0;
     if (!take && !fading) locks_run(0);  /* (a lock changed, or the effects' or the LFO's settings) */
     if (!fading) { arp_switch(); lfo_setting(); }
     drum_keys();
@@ -2308,7 +2314,6 @@ void dsp_render(float *l, float *r, int n)
         punch_run(l + c, r + c);
         peak = fm_maxf(peak, limit(l + c, r + c));
     }
-    owed = more && tw.busy;
     seq_near();
     dsp_view.level = fm_maxf(peak, dsp_view.level * 0.9f);
 }

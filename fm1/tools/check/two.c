@@ -95,6 +95,21 @@ int main(void)
         if (i) dsp_key(60, 0); else dsp_midi(0xF2, 60, 0); run(2); OK(dsp_cur == 1, "a pitch twice, track %d: at step %d", 2 - i, dsp_cur);
         dsp_rec = 0; dsp_cur = 0; run(1);
     }
+    /* a panic with a step half entered on both tracks, the second one shorter: on to the synth's next step, once */
+    clear(); dsp_pat2[0].steps = 4; dsp_cur = 3; dsp_rec = 1; run(2); dsp_key(60, 100); dsp_midi(0xF2, 48, 100); run(2); dsp_panic(); run(2);
+    OK(dsp_cur == 4 && !tw.entry && !sq.entry, "a panic, both entering: at step %d", dsp_cur); dsp_rec = 0; dsp_cur = 0; dsp_key(60, 0); dsp_midi(0xF2, 48, 0); run(2);
+    /* COIL's springs beside the second track, with no time to spare: in the order they came, one a block */
+    clear(); dsp_set(ENG_COIL, T[ENG_COIL][0].v, 1); dsp_two(ENG_OPL, T[ENG_OPL][2].v, 1); run(8); late_test = 2;
+    dsp_midi(0xF2, 48, 100); run(2); OK(tw.busy, "the second track isn't busy");
+    {
+        int w[4], na, nb;
+        dsp_key(60, 100); block(); for (na = i = 0; i < COIL_VOICES; i++) na += cvv[i].active && cvv[i].wait;
+        dsp_key(64, 100); block(); for (nb = i = 0; i < COIL_VOICES; i++) { w[i] = cvv[i].active && cvv[i].wait; if (w[i]) nb += cvv[i].pendnote; }
+        OK(na == 1 && nb == 64, "a new spring before one that waits: %d waited, then %d", na, nb);
+        block(); for (nb = i = 0; i < COIL_VOICES; i++) nb += cvv[i].active && cvv[i].wait;
+        OK(!nb, "a spring waits for more than a block");
+    }
+    late_test = 0; dsp_key(60, 0); dsp_key(64, 0); dsp_midi(0xF2, 48, 0); run(400);
     /* a step ahead of its time isn't played twice */
     clear(); dsp_rec = 1; dsp_play = 1; run(38); { uint32_t n = dsp_view.tnotes; dsp_midi(0xF2, 62, 100); run(20); OK(dsp_view.tnotes == n + 1, "recorded ahead: heard %u times", dsp_view.tnotes - n); dsp_midi(0xF2, 62, 0); run(2); } dsp_rec = 0; stop();
     /* muted: silent at once, and its notes let the synth's voices be */

@@ -18,6 +18,27 @@ wait 200
 expect dat 0
 midi 99 24 64
 wait 20
-expect dat 255
+expect dat -1
 tap PLAY
 wait 60
+# stopped, REC on: the step it is written into, then the next; a step tapped: that one
+expect play 0
+tap REC
+wait 60
+key 1 down
+wait 60
+key 1 up
+wait 60
+expect dat 0
+key 1 down
+wait 60
+key 1 up
+wait 60
+expect dat 1
+tap REC
+wait 60
+key 9 down
+wait 60
+key 9 up
+wait 60
+expect dat 5
