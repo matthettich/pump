@@ -88,6 +88,13 @@ int main(void)
             dsp_rec = 0; dsp_cur = 0;
         }
     }
+    /* one pitch by a key and over MIDI is one note of the step being entered: let go of, the next goes to the next step */
+    for (i = 0; i < 2; i++) {
+        clear(); dsp_cur = 0; dsp_rec = 1; run(2);
+        for (k = 0; k < 2; k++) { if (i) dsp_key(60, 100); else dsp_midi(0xF2, 60, 100); run(1); }
+        if (i) dsp_key(60, 0); else dsp_midi(0xF2, 60, 0); run(2); OK(dsp_cur == 1, "a pitch twice, track %d: at step %d", 2 - i, dsp_cur);
+        dsp_rec = 0; dsp_cur = 0; run(1);
+    }
     /* a step ahead of its time isn't played twice */
     clear(); dsp_rec = 1; dsp_play = 1; run(38); { uint32_t n = dsp_view.tnotes; dsp_midi(0xF2, 62, 100); run(20); OK(dsp_view.tnotes == n + 1, "recorded ahead: heard %u times", dsp_view.tnotes - n); dsp_midi(0xF2, 62, 0); run(2); } dsp_rec = 0; stop();
     /* muted: silent at once, and its notes let the synth's voices be */

@@ -187,7 +187,8 @@ static void two_rec(int note, float vel)
         if (note - p->transpose < 1 || note - p->transpose > 127 || tw.entry == 8) return;
         s = &p->s[tw.ec];
         if (tw.entry++ == 0) { s->n[0] = s->n[1] = s->n[2] = s->n[3] = 0; if (!s->len) s->len = 3; }
-        tw.ek[tw.entry - 1] = (uint8_t)note;
+        for (i = 0; i < tw.entry - 1 && tw.ek[i] != note; i++) { }
+        if (i < tw.entry - 1) tw.entry--; else tw.ek[i] = (uint8_t)note;     /* (a pitch is one note, whoever plays it) */
         rec_put(s, note - p->transpose, vel);
         return;
     }

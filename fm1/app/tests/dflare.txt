@@ -1,0 +1,23 @@
+# the drums' flare: on the step that was heard, a drum by hand on the one it is recorded into, else on none
+wait 900
+tap SEQ
+wait 60
+tap SEQ
+wait 60
+tap SEQ
+wait 60
+expect view 7
+# the synth's channel is ALL: channel 10 is the drums'
+key 0 down
+wait 60
+key 0 up
+wait 60
+expect drums 1
+tap PLAY
+wait 200
+expect dat 0
+midi 99 24 64
+wait 20
+expect dat 255
+tap PLAY
+wait 60

@@ -336,10 +336,12 @@ static void rec_on(int note, float vel)
     if (note - p->transpose < 1 || note - p->transpose > 127) return;        /* (a step can't hold it) */
     if (!sq.on) {                        /* stopped: a step at a time, a chord if keys overlap */
         step_t *s;
+        int i;
         if (sq.entry == 8) return;
         s = &p->s[sq.ec];                /* (where its first key went, whatever is chosen meanwhile) */
         if (sq.entry++ == 0) { s->n[0] = s->n[1] = s->n[2] = s->n[3] = 0; if (!s->len) s->len = 3; }
-        sq.en[sq.entry - 1] = (uint8_t)note;
+        for (i = 0; i < sq.entry - 1 && sq.en[i] != note; i++) { }
+        if (i < sq.entry - 1) sq.entry--; else sq.en[i] = (uint8_t)note;     /* (a pitch is one note, a key's and MIDI's together: the first let go of ends it, as it does its sound) */
         rec_put(s, note - p->transpose, vel);
         return;
     }
