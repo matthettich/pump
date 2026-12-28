@@ -397,24 +397,27 @@ static int store_put(int obj, const void *p, int n)
 }
 static mod_t mundo[NMOD];                /* an engine's as they were before DICE or HOME, */
 static int mundo_of = -1;                /* and which engine's, -1 none */
-static void mods_load(void)              /* what isn't right is left out */
+static uint8_t mods_kept;                /* the flash has them, or may have */
+static void mods_load(int only)          /* all, or (only >= 0) that engine's; what isn't right is left out */
 {
     int e, i, ok = store_get(OBJ_MOD, &pats, sizeof(mods_t)) == (int)sizeof(mods_t) && pats.m.magic == MOD_MAGIC;
     mod_amount = ok && pats.m.amount <= 200 ? pats.m.amount : 100;
-    for (e = 0; e < NENG; e++) for (i = 0; i < NMOD; i++) {
+    if (ok) mods_kept = 1;
+    for (e = 0; e < NENG; e++) for (i = 0; i < NMOD && (only < 0 || e == only); i++) {
         static const mod_t NONE = {0, 0, 0, 0};
         mod_t m = pats.m.m[e][i];
         if (!ok || m.from >= MF_N || m.depth < -100 || m.depth > 100 || m.time > 100 || !movable_in(e, m.to)) m = NONE;
         dsp_mod[e][i] = m;
     }
-    mundo_of = -1;
 }
 static int mods_save(void)
 {
-    int e, i, any = stored[OBJ_MOD] != 0u || mod_amount != 100;
+    int e, i, any = mods_kept || mod_amount != 100;
     pats.m.magic = MOD_MAGIC; pats.m.amount = (uint8_t)mod_amount; pats.m.spare[0] = pats.m.spare[1] = pats.m.spare[2] = 0;
     for (e = 0; e < NENG; e++) for (i = 0; i < NMOD; i++) { pats.m.m[e][i] = dsp_mod[e][i]; any |= dsp_mod[e][i].from != 0; }
-    return any ? store_put(OBJ_MOD, &pats, sizeof(mods_t)) : 0;
+    if (!any) return 0;
+    mods_kept = 1;
+    return store_put(OBJ_MOD, &pats, sizeof(mods_t));
 }
 static int mods_on(void) { int i, n = 0; for (i = 0; i < NMOD; i++) n += dsp_mod[set.eng][i].from != MF_NONE; return n; }
 static void mod_keep(void) { int i; for (i = 0; i < NMOD; i++) mundo[i] = dsp_mod[set.eng][i]; mundo_of = set.eng; }
@@ -787,7 +790,7 @@ void app_init(void)
     patterns_load(-1);
     drums_load(-1);
     two_load(-1);
-    mods_load();
+    mods_load(-1);
     two_send(1);
     ui.pdirty = ui.torn != 0;            /* (the next SAVE mends it) */
     user_scan();
@@ -1751,7 +1754,8 @@ static void snap_back(void)              /* EDIT held: the pattern on the page, 
     for (i = 12; i < FX_NP; i++) set.fx2[i - 12] = g->fx2[i - 12];
     set.arp[AR_TEMPO] = tempo;
     set_settle();
-    mods_load();
+    mod_keep(); mods_load(set.eng);      /* (the other engines' stay; MOD MAKE's DICE to the left goes back) */
+    send_play();
     key_done();
     dsp_rec = 0;                         /* (the render writes no note into it meanwhile) */
     dsp_seq_moves[n]++;
@@ -2063,10 +2067,10 @@ static void input(void)
 void app_input_only(void) { input(); }
 
 /* ---- drawing: colours add on the black, so the paths glow where they cross */
-static const uint8_t HUE[NENG + 1 + COIL_VOICES + 5][3] = {{0xBE, 0x8C, 0xFF}, {0xFF, 0xC1, 0x5E}, {0xA3, 0x6B, 0xFF}, {0xF2, 0xFF, 0x3D}, {0x4D, 0xE8, 0xD0}, {0x7C, 0xFF, 0x5A}, {0x4A, 0x9C, 0xFF}, {0xFF, 0x6E, 0xC7},
+static const uint8_t HUE[NENG + 1 + COIL_VOICES + 6][3] = {{0xBE, 0x8C, 0xFF}, {0xFF, 0xC1, 0x5E}, {0xA3, 0x6B, 0xFF}, {0xF2, 0xFF, 0x3D}, {0x4D, 0xE8, 0xD0}, {0x7C, 0xFF, 0x5A}, {0xFF, 0x9A, 0x1E}, {0xFF, 0x6E, 0xC7},
     {0xFF, 0x3D, 0xA8}, {0x4D, 0xE8, 0xD0}, {0xFF, 0x8A, 0x4A}, {0x9B, 0x8C, 0xFF}, {0xE8, 0xF0, 0x5A},
-    {0x2C, 0xD2, 0xC0}, {0xFF, 0x5C, 0xA6}, {0xA8, 0x7A, 0xFF}, {0xE2, 0xAC, 0x2E}, {0x5A, 0xB0, 0xFF}};
-enum { H_LOOP = NENG, H_SPRING, H_SEQ = H_SPRING + COIL_VOICES };         /* past the engines' own: ZIP's loop, COIL's four springs, the sequencer's teal, pink, purple and mustard, and the bass's blue */
+    {0x2C, 0xD2, 0xC0}, {0xFF, 0x5C, 0xA6}, {0xA8, 0x7A, 0xFF}, {0xE2, 0xAC, 0x2E}, {0x5A, 0xB0, 0xFF}, {0x3C, 0xE8, 0x64}};
+enum { H_LOOP = NENG, H_SPRING, H_SEQ = H_SPRING + COIL_VOICES, H_GREEN = H_SEQ + 5 };         /* past the engines' own: ZIP's loop, COIL's four springs, the sequencer's teal, pink, purple and mustard, the bass's blue, and OPL's other operator: green beside its amber, as the screens of its time were */
 static uint16_t shade(int e, float a, float white)
 {
     float r = (float)HUE[e][0], g = (float)HUE[e][1], b = (float)HUE[e][2];
@@ -2412,7 +2416,7 @@ static SMALL void view_opl(float dt)
     }
     both = fm_maxf(lev[0], lev[1]);
     if (on) { wires.run += dt * (3.0f + 5.0f * wires.hit); wires.run -= fm_floorf(wires.run); }
-    hue = add ? ENG_OPL : H_LOOP;
+    hue = add ? ENG_OPL : H_GREEN;
     ax = 16; ay = 48 - (int32_t)(42.0f * way + 0.5f);
     bx = 98 - (int32_t)(82.0f * way + 0.5f); by = 48 + (int32_t)(32.0f * way + 0.5f);
     x0 = add ? 116 : 178;                /* where the sound comes out */
@@ -2567,74 +2571,38 @@ static SMALL void view_gloss(float dt)
 }
 static SMALL void view_coil(float dt)
 {
-    /* Springs at play: each voice a slinky of its own colour, big for a low note, small for a high one. A kick sends it over, end over
-     * end, and rings in it as in the loop, till the sound has died. HARMONIC draws the wire out to a string, TENSION winds it tighter,
-     * MODEL is how many wires there are and SPREAD how far apart, WOBBLE sways it, TONE brightens it, DRIP drips off it, and TANK is the
-     * tank they stand in. The kick drum, or the beat, makes them all hop */
-    static struct { float t, amp, lit, size; uint32_t seen; int side; } sl[COIL_VOICES];
-    static struct { float y, v, sway; uint32_t kick; int step; } hop;
-    static const int16_t AT[COIL_VOICES] = {92, 150, 112, 134}, FLOOR[COIL_VOICES] = {110, 118, 126, 134};
-    float h = set.v[CO_HARMONIC] * 0.01f, turns = (13.0f + 0.05f * set.v[CO_TENSION]) * (1.0f - 0.35f * h), apart = 0.055f * set.v[CO_SPREAD], tone = 0.5f + 0.005f * set.v[CO_TONE], drip = set.v[CO_DRIP] * 0.01f, loud = 0.0f;
-    int v, i, m, w, any = 0, n = (int)fm_minf(set.v[CO_VOICES], (float)COIL_VOICES), wires = (int)set.v[CO_MODEL] & 1 ? 3 : 2, step = dsp_play ? dsp_view.step : -1;
-    dt = fm_minf(dt, 0.06f);
-    if (dsp_view.dhit[DR_KICK] != hop.kick) { hop.kick = dsp_view.dhit[DR_KICK]; hop.v += 60.0f; }
-    else if (step != hop.step && step >= 0 && (step & 3) == 0) hop.v += 32.0f;
-    hop.step = step;
-    for (i = 0; i < 4; i++) { hop.v += (-420.0f * hop.y - 13.0f * hop.v) * dt * 0.25f; hop.y += hop.v * dt * 0.25f; }
-    hop.sway += dt * 0.7f; hop.sway -= fm_floorf(hop.sway);
-    for (v = 0; v < COIL_VOICES; v++) { any |= dsp_view.chit[v] != 0u; loud = fm_maxf(loud, dsp_view.clev[v]); }
-    {                                    /* the tank: its back, its floor and the corners between */
-        uint16_t c = shade(ENG_COIL, 0.18f + 0.0045f * set.v[CO_TANK] * (0.4f + 1.2f * fm_minf(1.0f, fm_sqrtf(loud) * 2.0f)), 0.0f);
-        cv_rect(26, 18, 188, 1, c); cv_rect(26, 100, 188, 1, c); cv_rect(26, 18, 1, 82, c); cv_rect(213, 18, 1, 82, c);
-        add_line(26, 100, 2, 141, c, 0); add_line(213, 100, 237, 141, c, 0); add_line(26, 18, 2, 12, c, 0); add_line(213, 18, 237, 12, c, 0); cv_rect(2, 141, 236, 1, c);
-    }
+    /* the tank: a spring a voice, each its colour. A kick runs up and down it (its fast ripples ahead of the slow ones, as in the
+     * loop) and dies with the sound; HARMONIC draws the wire out straight: a string.
+     * A low note's is wide, a high one's narrow */
+    static float t[COIL_VOICES], amp[COIL_VOICES], lit[COIL_VOICES], wide[COIL_VOICES];
+    static uint32_t seen[COIL_VOICES];
+    float h = set.v[CO_HARMONIC] * 0.01f, turns = 17.0f + 0.05f * set.v[CO_TENSION], fat = 11.0f * (1.0f - 0.86f * h), big;
+    int v, i, m, any = 0, n = (int)fm_minf(set.v[CO_VOICES], (float)COIL_VOICES);
+    for (v = 0; v < COIL_VOICES; v++) any |= dsp_view.chit[v] != 0u;
     for (v = 0; v < n; v++) {
-        float a[5], up = fm_minf(1.0f, fm_sqrtf(dsp_view.clev[v]) * 2.6f), f, R, bx, by, mx, my, cx, cy, r, big;
-        if (sl[v].seen != dsp_view.chit[v]) { sl[v].seen = dsp_view.chit[v]; sl[v].t = 0.0f; sl[v].amp = 0.7f + 0.005f * set.v[CO_EXCITE]; sl[v].lit = 1.0f; sl[v].side ^= 1; }
-        sl[v].t += dt;
-        sl[v].amp += (up - sl[v].amp) * fm_minf(1.0f, dt * 5.0f);
-        sl[v].lit += (0.22f + 0.78f * up - sl[v].lit) * fm_minf(1.0f, dt * 6.0f);
-        big = fm_clampf(88.0f - 1.15f * (float)((sl[v].seen ? dsp_view.cnote[v] : 48 + 5 * v) - 34), 30.0f, 92.0f);
-        sl[v].size = sl[v].size == 0.0f ? big : sl[v].size + (big - sl[v].size) * fm_minf(1.0f, 14.0f * dt);
-        R = sl[v].size * 0.5f; r = (4.5f + 0.13f * R) * (1.0f - 0.90f * h) + 0.6f;
+        int32_t px = 0, py = 0, cy = 72 + (2 * v - n + 1) * 17;
+        float a[5], lv = dsp_view.clev[v], up;
+        if (seen[v] != dsp_view.chit[v]) { seen[v] = dsp_view.chit[v]; t[v] = 0.0f; amp[v] = 1.0f; lit[v] = 1.0f; }
+        t[v] += dt;
+        big = seen[v] ? fm_clampf(1.35f - 0.016f * (float)(dsp_view.cnote[v] - 36), 0.55f, 1.35f) : 1.0f;
+        wide[v] = wide[v] == 0.0f ? big : wide[v] + (big - wide[v]) * fm_minf(1.0f, 14.0f * dt);
+        up = fm_minf(1.0f, fm_sqrtf(lv) * 2.6f);
+        amp[v] += (up - amp[v]) * fm_minf(1.0f, dt * 5.0f);
+        lit[v] += (0.20f + 0.80f * up - lit[v]) * fm_minf(1.0f, dt * 6.0f);
         for (m = 0; m < 5; m++) {
-            float k = (float)(m + 1), q = 0.9f * k * (1.0f + (1.0f - h) * 0.07f * k * k);      /* the overtones run sharp */
-            a[m] = sl[v].amp * fm_sin_turns(q * sl[v].t - fm_floorf(q * sl[v].t)) / (0.6f + 0.4f * k) * (m & 1 ? -1.0f : 1.0f);
+            float k = (float)(m + 1), w = 0.9f * k * (1.0f + (1.0f - h) * 0.07f * k * k);      /* the overtones run sharp */
+            a[m] = amp[v] * fm_sin_turns(w * t[v]) / (0.6f + 0.4f * k) * (m & 1 ? -1.0f : 1.0f);
         }
-        /* one end stands, the other goes over it: from the one side to the other in 0.38 s, slower at the ends */
-        f = sl[v].seen ? fm_minf(1.0f, sl[v].t * 2.6f) : 1.0f; f = f * f * (3.0f - 2.0f * f);
-        bx = (float)AT[v]; by = (float)FLOOR[v] - r * 0.3f;
-        {
-            float g = sl[v].side ? 0.5f * f : 0.5f - 0.5f * f, c = fm_sin_turns(g + 0.25f), s = fm_sin_turns(g), mid = c < 0.0f ? -c : c, hopy = hop.y * (0.7f + 0.3f * (float)v);
-            mx = bx + 2.0f * R * c; my = by - 2.0f * R * s;
-            cx = 0.5f * (bx + mx) + (sl[v].side ? 1.0f : -1.0f) * -1.1f * R * s + 0.09f * set.v[CO_WOBBLE] * fm_sin_turns(hop.sway) * mid; cy = 0.5f * (by + my) - R * (0.5f + 2.7f * mid) - hopy;
-        }
-        for (w = 0; w < wires; w++) {
-            int32_t px = 0, py = 0;
-            float off = ((float)w - 0.5f * (float)(wires - 1)) * apart;
-            for (i = 0; i <= 100; i++) {
-                float u = (float)i * 0.01f, o = 1.0f - u, d = 0.0f, e = 0.0f, tx, ty, l, th, s, c, X, Y, end = fm_minf(1.0f, 10.0f * fm_minf(u, o));
-                int32_t x, y;
-                if (sl[v].amp > 0.01f) for (m = 0; m < 5; m++) { float q = fm_sin_turns(0.5f * u * (float)(m + 1) - (m == 4 && u > 0.4f ? 1.0f : m > 1 && u > 0.6f ? 1.0f : 0.0f)); d += a[m] * q; e += a[m] * q * (m & 1 ? 1.0f : 0.6f); }
-                X = o * o * bx + 2.0f * o * u * cx + u * u * mx; Y = o * o * by + 2.0f * o * u * cy + u * u * my;
-                tx = o * (cx - bx) + u * (mx - cx); ty = o * (cy - by) + u * (my - cy); l = tx * tx + ty * ty; l = l > 0.01f ? 1.0f / fm_sqrtf(l) : 0.0f; tx *= l; ty *= l;       /* along it; across is (-ty, tx) */
-                th = turns * u + 0.9f * e * end + (float)w / (float)wires; th -= fm_floorf(th);
-                s = fm_sin_turns(th); c = fm_sin_turns(th < 0.75f ? th + 0.25f : th - 0.75f);
-                l = r * s + off * end + 7.0f * d * end;
-                x = (int32_t)(X - ty * l + tx * r * 0.42f * c + 0.5f); y = (int32_t)(Y + tx * l + ty * r * 0.42f * c + 0.5f);
-                if (i) add_line(px, py, x, y, shade(H_SPRING + v, sl[v].lit * (c > 0.0f ? 0.95f : 0.34f), (c > 0.0f ? 0.30f * tone : 0.0f) + 0.45f * fm_minf(1.0f, fm_fabsf(d)) * sl[v].amp), 0);        /* the far side of each turn is dimmer */
-                px = x; py = y;
-            }
-        }
-        if (sl[v].seen && sl[v].t < 1.3f) for (i = 0; i < (int)(drip * 7.0f + 0.5f); i++) {     /* drops: off it on the way over, down, and a splash */
-            uint32_t q = (sl[v].seen * 7u + (uint32_t)i + 1u) * 2654435761u;
-            float u = 0.15f + 0.7f * (float)(q >> 24) / 255.0f, o = 1.0f - u, t = sl[v].t - 0.16f - 0.04f * (float)i, Y = o * o * by + 2.0f * o * u * cy + u * u * my;
-            int32_t x = (int32_t)(o * o * bx + 2.0f * o * u * cx + u * u * mx), y;
-            uint16_t c = shade(H_SPRING + v, 0.9f, 0.45f);
-            if (t < 0.0f) continue;
-            Y += 30.0f * t + 210.0f * t * t; y = (int32_t)Y;
-            if (y < FLOOR[v]) { cv_rect(x, y - 2, 1, 2, c); cv_rect(x - 1, y, 3, 2, c); }
-            else if (Y < (float)FLOOR[v] + 34.0f) { int32_t z = 2 + (y - FLOOR[v]) / 5; cv_rect(x - z, FLOOR[v] + 1, 2 * z + 1, 1, shade(H_SPRING + v, 0.8f - 0.02f * (float)(y - FLOOR[v]), 0.2f)); }
+        cv_rect(3, cy - 6, 2, 13, C_GRAY); cv_rect(235, cy - 6, 2, 13, C_GRAY);
+        for (i = 0; i <= 160; i++) {
+            float u = (float)i * (1.0f / 160.0f), d = 0.0f, e = 0.0f, th = turns * u, s = fm_sin_turns(th), c = fm_sin_turns(th + 0.25f), end = fm_minf(1.0f, 12.0f * fm_minf(u, 1.0f - u));
+            int32_t x, y;
+            if (amp[v] > 0.01f)
+                for (m = 0; m < 5; m++) { float q = fm_sin_turns(0.5f * u * (float)(m + 1)); d += a[m] * q; e += a[m] * q * (m & 1 ? 1.0f : 0.6f); }
+            x = 5 + (int32_t)(230.0f * u + end * (4.5f * (1.0f - h) * c + 6.0f * e) + 0.5f);
+            y = cy - (int32_t)(end * fat * wide[v] * s * (1.0f - 0.25f * fm_fabsf(d)) + 6.0f * d);
+            if (i) add_line(px, py, x, y, shade(H_SPRING + v, lit[v] * (c > 0.0f ? 0.95f : 0.45f), 0.55f * fm_minf(1.0f, fm_fabsf(d)) * amp[v]), 0);    /* the far side of each turn is dimmer */
+            px = x; py = y;
         }
     }
     if (!any) cv_text((VW - text_w(&FONT_XS, "PLAY A NOTE")) / 2, 2, &FONT_XS, "PLAY A NOTE", C_GRAY);
@@ -2935,7 +2903,7 @@ static SMALL void view_mod(uint32_t now)  /* the connections: what plays plucks 
         int32_t y = 17 + i * 36, x, py = y, px = 78;
         int both = !(m.from <= MF_TWO || m.from == MF_VEL), ln = m.from >= MF_RKICK && m.from <= MF_RTWO ? m.from - MF_RKICK : m.from - MF_KICK;
         int hue = ln >= 0 && ln < NLANE ? H_SEQ + ln : ln == NLANE ? two.eng1 ? two.eng1 - 1 : ENG_ACID : H_SPRING + (m.from & 3);
-        float v = 0.01f * (float)dsp_view.mod[i], a = fm_fabsf(v), lit = i == on || on < 0 ? 1.0f : 0.55f, d = 0.0001f * (float)m.depth * (float)mod_amount, k, s;
+        float v = 0.01f * (float)dsp_view.mod[i], a = fm_fabsf(v), lit = i == on || on < 0 ? 1.0f : 0.55f, d = fm_clampf(0.0001f * (float)m.depth * (float)mod_amount, -1.0f, 1.0f), k, s;
         uint16_t c;
         if (i == on) cv_rect(0, y - 9, 2, 19, C_WHITE);
         if (!m.from) {

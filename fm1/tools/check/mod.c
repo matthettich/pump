@@ -49,6 +49,11 @@ int main(void)
         put(e, 1, MF_KICK, 3 + i, -40 * k, 40); run(2);
         dsp_drum_key(DR_KICK, 127); run(2); is(fabsf(spec_norm(&SPECS[e][i], P[i]) - was) < 1e-3f, "two that pull apart cancel out", e);
         dsp_mod_amount = 0; put(e, 1, 0, 0, 0, 0); run(80); dsp_drum_key(DR_KICK, 127); run(2); is(P[i] == base[i], "AMOUNT at none", e); dsp_mod_amount = 100;
+        /* a lock takes the LFO's DEPTH away and moves another setting: the first is at its knob at once, a connection on it stays */
+        put(e, 0, 0, 0, 0, 0); dsp_lfo[LF_SHAPE] = LS_SQUARE; dsp_lfo[LF_RATE] = 0.05f; dsp_lfo[LF_DEPTH] = 60.0f * k; dsp_lfo[LF_TO] = 3 + i; lf.ph = 0.0f; run(3);
+        is(fabsf(spec_norm(&SPECS[e][i], P[i]) - was) > 0.25f, "the LFO moves it", e);
+        lfop[LF_DEPTH] = 0.0f; lfo_over(); is(P[i] == base[i], "its DEPTH locked at none", e);
+        dsp_lfo[LF_TO] = 0; dsp_lfo[LF_DEPTH] = 30; run(2); is(P[i] == base[i], "and off", e);
         put(e, 0, MF_KICK, 1, 100, 60); run(80); dsp_drum_key(DR_KICK, 127); run(2); is(vm.lfo > 10.0f && vm.lfo <= 12.0f, "an octave on the pitch", e);
         run(400); is(vm.lfo == 0.0f, "and back", e);
         put(e, 0, MF_KICK, 2, -100, 40); run(2); dsp_midi(0x90, 60, 110); run(10); dsp_drum_key(DR_KICK, 127); run(1); is(lf.trem < 0.3f, "the kick ducks the level", e); run(90); is(lf.trem == 1.0f, "which comes back", e);

@@ -9,7 +9,7 @@ volatile int dsp_mod_amount = 100;
 static struct { float v, a, b, c; uint16_t at, seen; uint8_t from, of; } md[NMOD];      /* v: where it is, 0..1 or -1..1 (mod_both); at: when that was; seen: the strikes so far */
 static uint32_t mod_now = 1;             /* chunks */
 static rng_t mod_rng = {0x3D0Du};
-static struct { float add[NMOD + 1]; uint8_t n, id[NMOD + 1]; } mo;       /* the settings moved now, and how far along their knobs */
+static struct { float add[NMOD + 1], lfo; uint8_t n, id[NMOD + 1]; } mo;       /* the settings moved now, and how far along their knobs; lfo: its part of that */
 
 float dsp_mod_sec(int time) { return 0.01f * fm_exp2f(0.0996578f * (float)clampi(time, 0, 100)); }       /* 10 ms .. 10 s */
 static int mod_both(int from) { return !(from <= MF_TWO || from == MF_VEL); }      /* it goes both ways */

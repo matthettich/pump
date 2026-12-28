@@ -30,8 +30,12 @@ float spec_value(const pspec_t *s, float n)
 static struct { float ph, a, b, w, trem; rng_t rng; } lf = {0.0f, 0.0f, 0.0f, 0.0f, 1.0f, {0x1F0u}};
 static void lfo_over(void)               /* settings worked out anew: what moves them over their own again */
 {
+    float x = 0.5f * (lfop[LF_DEPTH] * 0.01f) * lf.w - mo.lfo;       /* (a step's lock may just have changed its DEPTH) */
     int j;
-    for (j = 0; j < mo.n; j++) if (mo.id[j] < NPS[eng]) P[mo.id[j]] = mod_value(j);
+    for (j = 0; j < mo.n; j++) if (mo.id[j] < NPS[eng]) {
+        if (mo.lfo != 0.0f && mo.id[j] == (int)lfop[LF_TO] - 3) { mo.add[j] = fm_fabsf(mo.add[j] + x) < 1e-6f ? 0.0f : mo.add[j] + x; mo.lfo += x; }
+        P[mo.id[j]] = mod_value(j);
+    }
 }
 /* the settings under the LFO and the connections, once a block: worked out again from where their knobs stand */
 static void lfo_setting(void)
@@ -40,7 +44,8 @@ static void lfo_setting(void)
     float d = lfop[LF_DEPTH] * 0.01f;
     for (i = 0; i < n; i++) was[i] = mo.id[i];
     mo.n = 0;
-    if (d != 0.0f) mod_add((int)lfop[LF_TO] - 3, 0.5f * d * lf.w);
+    mo.lfo = lfop[LF_TO] >= 3.0f ? 0.5f * d * lf.w : 0.0f;
+    if (d != 0.0f) mod_add((int)lfop[LF_TO] - 3, mo.lfo);
     mod_settings();
     for (i = 0; i < n; i++) {            /* let go: back to its knob */
         for (j = 0; j < mo.n && mo.id[j] != was[i]; j++) { }
