@@ -100,6 +100,8 @@ int main(void)
     OK(dsp_cur == 4 && !tw.entry && !sq.entry, "a panic, both entering: at step %d", dsp_cur); dsp_rec = 0; dsp_cur = 0; dsp_key(60, 0); dsp_midi(0xF2, 48, 0); run(2);
     clear(); dsp_pat[0].steps = 1; dsp_cur = 0; dsp_rec = 1; run(2); dsp_key(60, 100); dsp_midi(0xF2, 48, 100); run(2); dsp_panic(); run(2);
     OK(dsp_cur == 0, "a panic, both entering, the synth's one step long: at step %d", dsp_cur); dsp_rec = 0; dsp_cur = 0; dsp_key(60, 0); dsp_midi(0xF2, 48, 0); run(2);
+    clear(); dsp_cur = 0; dsp_rec = 1; run(2); dsp_key(60, 100); dsp_midi(0xF2, 48, 100); run(2); dsp_seq_moves[0]++; dsp_panic(); run(2);
+    OK(dsp_cur == 1, "a panic, the synth's step moved meanwhile: at step %d", dsp_cur); dsp_rec = 0; dsp_cur = 0; dsp_key(60, 0); dsp_midi(0xF2, 48, 0); run(2);
     /* COIL's springs beside the second track, with no time to spare: in the order they came, one a block */
     clear(); dsp_set(ENG_COIL, T[ENG_COIL][0].v, 1); dsp_two(ENG_OPL, T[ENG_OPL][2].v, 1); run(8); late_test = 2;
     dsp_midi(0xF2, 48, 100); run(2); OK(tw.busy, "the second track isn't busy");
@@ -111,6 +113,9 @@ int main(void)
         block(); for (nb = i = 0; i < COIL_VOICES; i++) nb += cvv[i].active && cvv[i].wait;
         OK(!nb, "a spring waits for more than a block");
     }
+    dsp_key(60, 0); dsp_key(64, 0); late_test = 0; run(60); dsp_midi(0xB0, 120, 0); run(2); dsp_midi(0xF2, 48, 100); run(2); late_test = 2;
+    cvv[0].active = cvv[0].pend = cvv[1].active = cvv[1].pend = 1; cvv[0].wait = 9; cvv[1].wait = 7; cvv[0].pendnote = 64; cvv[1].pendnote = 60;       /* the newer one in the lower voice */
+    block(); OK(cvv[0].wait && !cvv[1].wait, "of two that wait the newer spring first"); block(); OK(!cvv[0].wait, "and then not the other");
     late_test = 0; dsp_key(60, 0); dsp_key(64, 0); dsp_midi(0xF2, 48, 0); run(400);
     /* a step ahead of its time isn't played twice */
     clear(); dsp_rec = 1; dsp_play = 1; run(38); { uint32_t n = dsp_view.tnotes; dsp_midi(0xF2, 62, 100); run(20); OK(dsp_view.tnotes == n + 1, "recorded ahead: heard %u times", dsp_view.tnotes - n); dsp_midi(0xF2, 62, 0); run(2); } dsp_rec = 0; stop();

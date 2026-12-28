@@ -2356,7 +2356,7 @@ static SMALL void view_opl(float dt)
  * twists it, WIDTH draws it apart in two colours, DRIVE makes it glow, a note makes it glint and sends off a squiggle, which is the
  * wave too, as it goes on sounding; its shade is the MACHINE's */
 #define LIP_N 40
-static struct { uint32_t kick, seed; int step; float spin, v, hit, was, out, twist; float x, y, c, s; float age[4]; uint8_t way[4]; } lip = {.age = {9.0f, 9.0f, 9.0f, 9.0f}};     /* (x, y: where the thing being drawn stands; c, s: how it leans) */
+static struct { uint32_t kick, seed, notes; int step; float spin, v, hit, out, twist; float x, y, c, s; float age[4]; uint8_t way[4]; } lip = {.age = {9.0f, 9.0f, 9.0f, 9.0f}};     /* (x, y: where the thing being drawn stands; c, s: how it leans) */
 static float cos_turns(float u) { u += 0.25f; return fm_sin_turns(u - fm_floorf(u)); }
 static void lip_at(float x, float y, float lean) { lip.x = x; lip.y = y; lip.c = cos_turns(lean); lip.s = fm_sin_turns(lean < 0.0f ? lean + 1.0f : lean); }
 static void lip_pt(float r, float u, float h, int32_t *x, int32_t *y)       /* a point of it: r from its axis, u round it, h up it; seen from a little above */
@@ -2428,9 +2428,10 @@ static SMALL void view_gloss(float dt)
     if (dsp_view.dhit[DR_KICK] != lip.kick) { lip.kick = dsp_view.dhit[DR_KICK]; lip.v = 1.5f; }
     else if (step != lip.step && step >= 0 && (step & 3) == 0) lip.v = 1.1f;
     lip.step = step;
-    k = now > lip.was + 0.15f || (on && now > 0.3f && lip.age[0] > 0.4f && lip.age[1] > 0.4f && lip.age[2] > 0.4f && lip.age[3] > 0.4f);        /* (a long note sends more) */
-    if (now > lip.was + 0.15f) { lip.hit = 0.0f; lip.seed = lip.seed * 1664525u + 1013904223u; if (step < 0) lip.v = 1.1f; }        /* a note */
-    lip.was = now; lip.hit += dt;
+    i = lip.notes != dsp_view.gnotes; lip.notes = dsp_view.gnotes;
+    k = i || (on && now > 0.3f && lip.age[0] > 0.4f && lip.age[1] > 0.4f && lip.age[2] > 0.4f && lip.age[3] > 0.4f);        /* (a long note sends more) */
+    if (i) { lip.hit = 0.0f; lip.seed = lip.seed * 1664525u + 1013904223u; if (step < 0) lip.v = 1.1f; }        /* a note */
+    lip.hit += dt;
     lip.v += ((on || step >= 0 ? 0.16f : 0.05f) - lip.v) * fm_minf(1.0f, 7.0f * dt);
     lip.spin += lip.v * dt; lip.spin -= fm_floorf(lip.spin);
     lip.out += (fm_clampf(fm_log2f(fm_maxf(40.0f, set.v[GS_CUTOFF]) * 0.025f) * 0.115f, 0.0f, 1.0f) - lip.out) * fm_minf(1.0f, 8.0f * dt);

@@ -187,5 +187,6 @@ typedef struct {
     volatile struct { uint8_t wave[2], ratio[2], fixed[2], add, fb; } oset;
     volatile int tstep;                  /* the second track's step, -1 stopped, */
     volatile uint32_t tnotes;            /* and its notes so far */
+    volatile uint32_t gnotes;            /* GLOSS's */
 } dsp_view_t;
 extern dsp_view_t dsp_view;
