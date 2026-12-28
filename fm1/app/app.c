@@ -560,14 +560,15 @@ static void play_defaults(void)
 }
 
 /* ---------------------------------------------------------------- audio --- */
-static volatile uint32_t keys_on[4];       /* the pitches the panel's own keys hold */
+static volatile uint32_t keys_on[4], keys_on2[4];      /* the pitches the panel's own keys hold, the synth's and the second track's */
 static void midi_in(void)
 {
     static uint32_t clocks, t0;
     static int was = -1;
     static uint32_t held[4];             /* the notes that came in and have not ended */
     static uint32_t off[4];              /* those to end, as there is room for them */
-    static int pedal;
+    static uint8_t from[64];             /* the channel each of those held came in on last, 0 to 15, two pitches a byte: a pitch is one note, whoever plays it */
+    static int pedal, down = -1;         /* a pedal to let go of; the channel that has it down, -1 none */
     static uint32_t held2[4], off2[4];   /* the second track's, and */
     static int was2 = -1, pedal2;        /* its channel, 0 none */
     uint32_t pkt;
@@ -577,7 +578,7 @@ static void midi_in(void)
         for (k = 0; k < 4u; k++) { off[k] |= held[k]; held[k] = 0u; }
         pedal = 1;
     }
-    if (pedal && dsp_midi(0xB0u, 64u, 0u)) pedal = 0;
+    if (pedal && dsp_midi(0xB0u, 64u, 0u)) { pedal = 0; down = -1; }
     if (off[0] | off[1] | off[2] | off[3]) {
         uint32_t k;
         for (k = 0; k < 128u; k++) if (off[k >> 5] >> (k & 31u) & 1u && (keys_on[k >> 5] >> (k & 31u) & 1u || dsp_midi(0x80u, k, 0u))) off[k >> 5] &= ~(1u << (k & 31u));
@@ -585,10 +586,14 @@ static void midi_in(void)
     was = ch;
     ch = two.eng1 ? two.ch : 0;
     if (was2 >= 0 && was2 != ch) { uint32_t k; for (k = 0; k < 4u; k++) { off2[k] |= held2[k]; held2[k] = 0u; } pedal2 = 1; }
-    if (ch && was2 != ch && (!was || was == ch)) { uint32_t k; for (k = 0; k < 4u; k++) { off[k] |= held[k]; held[k] = 0u; } pedal = 1; }      /* (it takes that channel over: nor will the synth hear its note-offs) */
+    if (ch && was2 != ch && (!was || was == ch)) {       /* it takes that channel over: nor will the synth hear its note-offs. What other channels hold stays */
+        uint32_t k;
+        for (k = 0; k < 128u; k++) if (held[k >> 5] >> (k & 31u) & 1u && (int)(from[k >> 1] >> 4u * (k & 1u) & 15u) == ch - 1) { held[k >> 5] &= ~(1u << (k & 31u)); off[k >> 5] |= 1u << (k & 31u); }
+        if (down == ch - 1) pedal = 1;
+    }
     was2 = ch; ch = was;
     if (pedal2 && dsp_midi(0xF4u, 64u, 0u)) pedal2 = 0;
-    if (off2[0] | off2[1] | off2[2] | off2[3]) { uint32_t k; for (k = 0; k < 128u; k++) if (off2[k >> 5] >> (k & 31u) & 1u && dsp_midi(0xF2u, k, 0u)) off2[k >> 5] &= ~(1u << (k & 31u)); }
+    if (off2[0] | off2[1] | off2[2] | off2[3]) { uint32_t k; for (k = 0; k < 128u; k++) if (off2[k >> 5] >> (k & 31u) & 1u && (keys_on2[k >> 5] >> (k & 31u) & 1u || dsp_midi(0xF2u, k, 0u))) off2[k >> 5] &= ~(1u << (k & 31u)); }
     while (plat_midi_in(&pkt, &port)) {
         uint32_t st = (pkt >> 8) & 0xFFu;
         if (st == 0xF8u || (st >= 0xFAu && st <= 0xFCu)) dsp_clock((int)st);
@@ -618,8 +623,9 @@ static void midi_in(void)
             uint32_t k = (pkt >> 16) & 0x7Fu, v = (pkt >> 24) & 0x7Fu;
             uint32_t bit = 1u << (k & 31u);
             int in = dsp_midi(st, k, v);
-            if ((st & 0xF0u) == 0x90u && v) { if (in) { held[k >> 5] |= bit; off[k >> 5] &= ~bit; } }      /* (refused: a release still waiting stays so) */
+            if ((st & 0xF0u) == 0x90u && v) { if (in) { held[k >> 5] |= bit; off[k >> 5] &= ~bit; from[k >> 1] = (uint8_t)((from[k >> 1] & 0xF0u >> 4u * (k & 1u)) | (st & 15u) << 4u * (k & 1u)); } }      /* (refused: a release still waiting stays so) */
             else if ((st & 0xE0u) == 0x80u) { held[k >> 5] &= ~bit; if (!in) off[k >> 5] |= bit; }        /* (no room for a note-off: later, unless the panel holds it) */
+            else if ((st & 0xF0u) == 0xB0u && k == 64u && in) down = v >= 64u ? (int)(st & 15u) : -1;
         }
     }
 }
@@ -1786,6 +1792,7 @@ static void input(void)
             ui.down[k] = (int8_t)note;
             if (trk && two.eng1) {       /* on its pages the keys are the second track's */
                 ui.down2[k] = two.ch;
+                keys_on2[note >> 5 & 3] |= 1u << (note & 31);
                 dsp_two_key(note, (int)v);
                 plat_midi_send(0x09u | (0x8Fu + two.ch) << 8 | (uint32_t)note << 16 | v << 24, TO_USB);
                 continue;
@@ -1796,6 +1803,7 @@ static void input(void)
         } else if (!(keys & bit) && (ui.keys & bit) && ui.down[k] >= 0 && ui.down2[k]) {
             dsp_two_key(ui.down[k], 0);
             plat_midi_send(0x08u | (0x7Fu + ui.down2[k]) << 8 | (uint32_t)ui.down[k] << 16, TO_USB);
+            keys_on2[ui.down[k] >> 5 & 3] &= ~(1u << (ui.down[k] & 31));
             ui.down[k] = -1; ui.down2[k] = 0;
         } else if (!(keys & bit) && (ui.keys & bit) && ui.down[k] >= 0) {
             dsp_key(ui.down[k], 0);
@@ -2906,6 +2914,9 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "twopreset")) *got = two.preset;
     else if (!strcmp(what, "twolevel")) *got = two.level;
     else if (!strcmp(what, "twoch")) *got = two.ch;
+    else if (!strcmp(what, "held")) *got = dsp_held(0);
+    else if (!strcmp(what, "twoheld")) *got = dsp_held(1);
+    else if (!strcmp(what, "sus")) *got = dsp_held(2);
     else if (!strcmp(what, "tnotes")) *got = (int)dsp_view.tnotes;
     else if (!strcmp(what, "twofilled")) { int i, n = 0; const pat_t *p = &dsp_pat2[dsp_patn]; for (i = 0; i < p->steps; i++) n += p->s[i].n[0] != 0; *got = n; }
     else if (!strcmp(what, "view")) *got = pg.view;

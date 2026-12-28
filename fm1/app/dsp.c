@@ -2129,6 +2129,19 @@ void dsp_took(uint32_t t)
 #endif
 }
 void dsp_voice_cap(int cap) { voice_cap = clampi(cap, 1, 8); }
+#ifdef PLAT_HOST
+#undef TK
+#define TK (*t)
+int dsp_held(int what)                   /* the notes held: the synth's, the second track's; 2: the synth's that only the pedal holds (the simulator's checks) */
+{
+    const trk_t *t = what == 1 ? &tr2 : &tr1;
+    int i, n = 0;
+    for (i = 0; i < 8; i++) n += vm.v[i].active && (what == 2 ? vm.v[i].sus : vm.v[i].held);
+    return n;
+}
+#undef TK
+#define TK tr1
+#endif
 void dsp_panic(void)
 {
     while (mr != mw) { uint32_t m = mq[mr++ % KQ]; if ((m & 0xF0u) > 0x90u) midi_run(m & 0xFFu, (m >> 8) & 0xFFu, m >> 16); }     /* (a bend or a pedal still counts) */
