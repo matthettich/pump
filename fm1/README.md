@@ -73,6 +73,7 @@ Install files, newest last. Back up the unit first.
 | `firmware/pump-fm1-r63.fwsc` | GLOSS's screen: a lipstick that shows the sound | the same |
 | `firmware/pump-fm1-r64.fwsc` | COIL's screen: slinkies that show the sound | the same |
 | `firmware/pump-fm1-r65.fwsc` | the same, with a review's fixes | the same |
+| `firmware/pump-fm1-r66.fwsc` | the drums play the synth: four connections an engine | the same |
 
 r2: the limiter sees a peak coming and turns down for it (it cut the tops off when loud notes lined up); COIL fades a ringing spring before another note takes it, and is 3 dB lower and lighter; LATE and a count take the place of CPU on the screen if a block was ever not ready in time.
 
@@ -184,6 +185,8 @@ r64: COIL's screen (`view_coil`) is its tank with a slinky a voice, big for a lo
 
 r65: two drums played in at once while stopped each flare on their own step; COIL's springs that wait start in the order they were played whichever voices they have; GLOSS's lipstick glints for notes with a slow ATTACK too; a panic moves on from a step being entered once, by whichever track can. All presets sound as in r64, but for that order in a COIL chord. `PORTING.md` says what another device would take.
 
+r66: modulation (`mod.h`; LFO, then SEL): a drum, the bass, the second track, velocity, the key, drift, chaos or a second LFO moves the pitch, the level or a setting, four connections an engine. Presets sound as in r65. Three connections cost some 5 to 10 % of the time. The longest blocks with them stay under 98 %, but for FIZZY DROPS beside OPL's chords with both effects: 101 %, twice in five seconds. They are saved in an object of their own, which older versions leave alone. Also: a panic while the synth and the second track are each entering a step of their own moves on from both.
+
 **Going back to an older version:** save your own presets to a file with the presets page first. Before r19 the firmware doesn't know ACID, RING or FLANGE, before r22 not OPL, before r24 not SLIDE, WHEN and RAMP (it empties the steps with SLIDE or WHEN, notes and all, and a pattern with RAMP loses its sound and its locks; the presets page doesn't save patterns, so set these to OFF and ALWAYS, and SAVE, before going back), before r26 only one kit for all drums (with several, it starts from DEEP and the drums' knobs at 0; the beats stay), before r30 not GLOSS, before r27 not the bass, before r28 not the drums' locks, edits and new kits (it leaves these alone, plays the new kits as one of the old ones, and they are there again after an update, except the locks of beats changed meanwhile). It leaves out presets, patterns' sounds and locks that use what it doesn't know, and once it saves, they are gone, the mixed kits, the drums' knobs and their mutes too. r15's paste leaves the drums behind. r26 and before paste and empty beats without the bass, r27 without the locks: the bass that was there is back after an update. (SAVE writes the drums, the bass and the locks one after the other: if the power goes in between, look that pattern's bass over.) It also starts from its default sound.
 
 `firmware/SHA256SUMS` has their checksums. Add a file for each release; don't replace one.
@@ -196,10 +199,10 @@ Help, one page with search, easy on a phone: https://matthettich.github.io/pump/
 |---|---|
 | SEL | the next page of knobs, round and round (the SELECT knob steps both ways). Held while K1 turns: K1 picks the sequencer's step, on any page |
 | EDIT | every setting of the engine, four at a time; again to leave. Held (0.7 s): back to what was saved, the pattern on the page with its locks and drums, the kit and its mutes, the sound, the LFO, the arpeggiator and the effects. TEMPO, GLO, the octave and the song stay. DICE to the left brings the pattern and the drums back |
-| LFO | its page: RATE, DEPTH (negative turns it over), MOVES, SHAPE. MOVES is pitch, level or any smooth setting of the engine. The light blinks with it |
+| LFO | its page: RATE, DEPTH (negative turns it over), MOVES, SHAPE. MOVES is pitch, level or any smooth setting of the engine. The light blinks with it. SEL goes on to MOD 1 to MOD 4 and MOD MAKE (below) |
 | ARP | tap: on or off. Hold: its two pages, PATTERN, RATE, OCTAVES, GATE and TEMPO, SWING, HOLD, ACCENT |
 | ENV | the last of the sound's pages, and back |
-| HOME | from another page: back to the sound's. There: the preset as it came, the LFO off. Held two seconds on a preset of your own: deletes it |
+| HOME | from another page: back to the sound's. There: the preset as it came, the LFO and the engine's connections off (MOD MAKE's DICE to the left brings those back). Held two seconds on a preset of your own: deletes it |
 | SEQ | tap: the sequencer's page, again: the second track's, again: the drums', again: back. Hold: parameter locks (both below) |
 | PLAY | starts and stops the pattern, on any page |
 | REC | tap: record. Hold a second: empty the pattern (DICE to the left brings it back) |
@@ -229,6 +232,7 @@ Eight patterns of up to 64 steps, up to 4 notes a step.
 - **SEQ MAKE:** SOUND to the right ties the preset now playing to the pattern, engine and all: it changes with the pattern, on the beat. To the left: the pattern plays whatever is on. A tweaked sound has to be kept as a preset first (hold SAVE). ACID writes a bass line from ROOT up, with slides and accents; to the left the old pattern comes back. EUCLID spreads so many hits evenly, with the notes that were there.
 - **Copy and paste:** hold SEQ; OCT- copies the pattern, OCT+ puts it in the one chosen now. Its locks and its sound go along.
 - MUTATE is the chance that a step borrows another's notes or jumps an octave, that once; the pattern stays. DICE to the right makes a new pattern of the notes already in it, to the left brings the old one back.
+- **Modulation** (r66), four connections an engine, each a page after LFO's own: FROM, DEPTH, MOVES, TIME. FROM a drum, BASS or TRACK 2: every strike throws the setting, as far as it is hard, and it falls back in TIME. The same with a "?": every strike picks another place, reached in TIME. VELOCITY and KEY: the newest note's. DRIFT, CHAOS and LFO 2 move by themselves, TIME long. Depth right of zero opens the level, left of it ducks. Several on one setting add up. A drum with LEVEL all the way down is silent and still moves things, with its CHANCE, WHEN, HITS and fills; a muted one doesn't. MOD MAKE: DICE makes three new ones (left: back), AMOUNT scales them all, DRUMS is the drums' VOLUME. Not lockable yet.
 - **Parameter locks**, a step's own settings: hold SEQ, tap one of the 16 white keys to pick a step (the first black keys pick the bar), and turn K1 to K4. Steps with locks flash, and so do EDIT, FX and LFO where the step picked has locks of theirs. SEL, EDIT, LFO and FX change what they turn, still holding SEQ. A locked value is white and underlined, a step with locks has a white mark. HOME, still holding SEQ, clears the step's; held while a knob is turned, only that one.
 - With REC on while it plays, turning a knob records locks as it goes; the sound itself stays as it was.
 - Locks last until the next step that plays or has locks. They are for everything that sounds, as the engine is one sound. A step can have locks and no notes. DELAY locked on one step throws just that step into the echo.

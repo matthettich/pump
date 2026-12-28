@@ -24,35 +24,38 @@ float spec_value(const pspec_t *s, float n)
 }
 
 #include "locks.h"
+#include "mod.h"
 
 /* ------------------------------------------------------------------- LFO --- */
-static struct { float ph, a, b, w, trem; int id; rng_t rng; } lf = {0.0f, 0.0f, 0.0f, 0.0f, 1.0f, -1, {0x1F0u}};
-static void lfo_over(void)               /* settings worked out anew: the LFO's move over its own again */
+static struct { float ph, a, b, w, trem; rng_t rng; } lf = {0.0f, 0.0f, 0.0f, 0.0f, 1.0f, {0x1F0u}};
+static void lfo_over(void)               /* settings worked out anew: what moves them over their own again */
 {
-    if (lf.id >= 0 && lf.id < NPS[eng]) {
-        const pspec_t *s = &SPECS[eng][lf.id];
-        P[lf.id] = spec_value(s, spec_norm(s, base[lf.id]) + 0.005f * lfop[LF_DEPTH] * lf.w);
-    }
+    int j;
+    for (j = 0; j < mo.n; j++) if (mo.id[j] < NPS[eng]) P[mo.id[j]] = mod_value(j);
 }
-/* a setting under the LFO, once a block: worked out again from where its knob stands */
+/* the settings under the LFO and the connections, once a block: worked out again from where their knobs stand */
 static void lfo_setting(void)
 {
-    int id = (int)lfop[LF_TO] - 3, moved = 0;
+    int was[NMOD + 1], n = mo.n, i, j, moved = 0;
     float d = lfop[LF_DEPTH] * 0.01f;
-    if (id >= NPS[eng] || d == 0.0f) id = -1;
-    if (lf.id >= 0 && lf.id != id) { P[lf.id] = base[lf.id]; moved = 1; }
-    lf.id = id;
-    if (id >= 0) {
-        const pspec_t *s = &SPECS[eng][id];
-        float v = spec_value(s, spec_norm(s, base[id]) + 0.5f * d * lf.w);
-        if (v != P[id]) { P[id] = v; moved = 1; }
+    for (i = 0; i < n; i++) was[i] = mo.id[i];
+    mo.n = 0;
+    if (d != 0.0f) mod_add((int)lfop[LF_TO] - 3, 0.5f * d * lf.w);
+    mod_settings();
+    for (i = 0; i < n; i++) {            /* let go: back to its knob */
+        for (j = 0; j < mo.n && mo.id[j] != was[i]; j++) { }
+        if (j == mo.n && was[i] < NPS[eng]) { P[was[i]] = base[was[i]]; moved = 1; }
+    }
+    for (j = 0; j < mo.n; j++) {
+        float v = mod_value(j);
+        if (v != P[mo.id[j]]) { P[mo.id[j]] = v; moved = 1; }
     }
     if (moved) apply(0);
 }
 static void lfo_tick(int c)              /* chunk c of a block */
 {
     float d = lfop[LF_DEPTH] * 0.01f, w;
-    int to = (int)lfop[LF_TO];
+    int to = (int)lfop[LF_TO], on = mod_tick(c);
     lf.ph += lfop[LF_RATE] * ((float)CH / SR);
     if (lf.ph >= 1.0f) { lf.ph -= fm_floorf(lf.ph); lf.a = lf.b; lf.b = rng_bi(&lf.rng); }
     switch ((int)lfop[LF_SHAPE]) {
@@ -66,9 +69,10 @@ static void lfo_tick(int c)              /* chunk c of a block */
     lf.w = w;
     dsp_view.lfo = w;
     lf.trem = to == 2 ? 1.0f - fm_fabsf(d) * (0.5f - 0.5f * (d < 0.0f ? -w : w)) : 1.0f;
-    if (to != 1) vm.lfo = 0.01f * dsp_tune;
+    lf.trem *= mod_gain;
+    if (to != 1 && !on) vm.lfo = 0.01f * dsp_tune;
     else if (eng == ENG_COIL || eng == ENG_MODAL ? c == 0 : !(c & 1))     /* (those two work out a filter for every partial) */
-        vm.lfo = 0.01f * dsp_tune + 12.0f * d * fm_fabsf(d) * w;                             /* an octave each way at 100 %, a tenth of a semitone at 10 */
+        vm.lfo = 0.01f * dsp_tune + (to == 1 ? 12.0f * d * fm_fabsf(d) * w : 0.0f) + (on ? mod_semis : 0.0f);                             /* an octave each way at 100 %, a tenth of a semitone at 10 */
 }
 
 /* ----------------------------------------------------------- arpeggiator ---

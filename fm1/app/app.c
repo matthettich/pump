@@ -88,6 +88,12 @@ static const pspec_t CLOCK_SPEC = {"CLK OUT", 0.0f, 1.0f, 1.0f, 0, 1, 0, OFF_ON}
 enum { TW_SOUND, TW_LEVEL, TW_MUTE, TW_FX, TW_CH, TW_NP };
 static const pspec_t TW_SPEC[TW_NP] = {{"SOUND", 0.0f, AC_NPRESET + OL_NPRESET, 1.0f, 0, 1, 0, 0}, {"LEVEL", 0.0f, 100.0f, 1.0f, 0, 1, 1, 0}, {"MUTE", 0.0f, 1.0f, 1.0f, 0, 1, 0, OFF_ON},
     {"EFFECTS", 0.0f, 1.0f, 1.0f, 0, 1, 0, OFF_ON}, {"T2 CH", 1.0f, 16.0f, 1.0f, 0, 1, 0, 0}};
+/* modulation (mod.h): a connection's four, and the page that makes them */
+enum { MD_FROM, MD_DEPTH, MD_TO, MD_TIME, MD_NP };
+enum { MK_DICE, MK_AMOUNT, MK_DRUMS, MK_NP };
+static const char *const MF_NAME[MF_N] = {"OFF", "KICK", "SNARE", "HAT", "PERC", "BASS", "TRACK 2", "KICK ?", "SNARE ?", "HAT ?", "PERC ?", "BASS ?", "T2 ?", "VELOCITY", "KEY", "DRIFT", "CHAOS", "LFO 2"};
+static const pspec_t MD_SPEC[MD_NP] = {{"FROM", 0.0f, MF_N - 1, 1.0f, 0, 1, 0, MF_NAME}, {"DEPTH", -100.0f, 100.0f, 1.0f, 0, 1, 1, 0}, {"MOVES", 0.0f, 2.0f + MAXP, 1.0f, 0, 1, 0, 0}, {"TIME", 0.0f, 100.0f, 1.0f, 0, 1, 0, 0}};
+static const pspec_t MK_SPEC[MK_NP] = {{"DICE", -1.0f, 1.0f, 1.0f, 0, 1, 0, 0}, {"AMOUNT", 0.0f, 200.0f, 1.0f, 0, 1, 1, 0}, {"DRUMS", 0.0f, 100.0f, 1.0f, 0, 1, 1, 0}};
 static const int NPS[NENG] = {OR_NP, MO_NP, WO_NP, ZI_NP, CO_NP, AC_NP, OL_NP, GS_NP};
 
 #define SET_MAGIC 0x504D5035u            /* "PMP5" */
@@ -169,7 +175,7 @@ static int page_lo(void) { return pg.view == V_DRUM && pg.sub >= 4 ? 4 : 0; }   
 static int pages(void)
 {
     int n = 0;
-    if (pg.view != V_EDIT) return pg.view == V_SEQ ? trk ? 6 : 7 : pg.view == V_DRUM ? pg.sub < 4 ? 4 : lane == DR_BASS ? 1 : 3 : pg.view == V_SOUND ? 4 : pg.view == V_FX ? 4 : pg.view == V_ARP || pg.view == V_GLO ? 2 : 1;
+    if (pg.view != V_EDIT) return pg.view == V_SEQ ? trk ? 6 : 7 : pg.view == V_DRUM ? pg.sub < 4 ? 4 : lane == DR_BASS ? 1 : 3 : pg.view == V_SOUND ? 4 : pg.view == V_FX ? 4 : pg.view == V_LFO ? NMOD + 2 : pg.view == V_ARP || pg.view == V_GLO ? 2 : 1;
     while (edit_at(n) >= 0) n++;
     return (n + 3) / 4;
 }
@@ -292,9 +298,17 @@ static void two_sound(int e, int p)      /* one of the engine's presets; e -1: n
     for (i = 0; i < MAXP; i++) two_v[i] = e >= 0 && i < NPS[e] ? PRE[e][p].v[i] : 0.0f;
     two_send(1);
 }
+static int mod_amount = 100;
+static void mod_read(void)               /* the connection on the page, or MOD MAKE's (where the drums' page has its own: never both) */
+{
+    const mod_t *m = &dsp_mod[set.eng][clamp(pg.sub - 1, 0, NMOD - 1)];
+    dgv[MD_FROM] = m->from; dgv[MD_DEPTH] = m->depth; dgv[MD_TO] = m->to; dgv[MD_TIME] = m->time;
+    if (pg.sub > NMOD) { dgv[MK_DICE] = 0.0f; dgv[MK_AMOUNT] = (float)mod_amount; dgv[MK_DRUMS] = dsp_kit.level; }
+}
 static const pspec_t *knob_of(int k, float **v)     /* what K1..K4 turns: its spec and its value, or none */
 {
     int i = knob(k);
+    if (pg.view == V_LFO && pg.sub) { mod_read(); *v = &dgv[k]; return pg.sub <= NMOD ? &MD_SPEC[k] : k < MK_NP ? &MK_SPEC[k] : 0; }
     if (pg.view == V_LFO) { *v = &set.lfo[k]; return &LF_SPEC[k]; }
     if (pg.view == V_ARP) { *v = &set.arp[pg.sub * 4 + k]; return &AR_SPEC[pg.sub * 4 + k]; }
     if (pg.view == V_FX) { *v = set_fx(pg.sub * 4 + k); return &FX_SPEC[pg.sub * 4 + k]; }
@@ -307,21 +321,23 @@ static const pspec_t *knob_of(int k, float **v)     /* what K1..K4 turns: its sp
     *v = &cur_v()[i];
     return &SPEC[cur_eng()][i];
 }
-static int movable(int to)               /* what the LFO may move: pitch, level, and the settings with a smooth range that is heard at once */
+static int movable_in(int e, int to)     /* what the LFO and the connections may move: pitch, level, and the settings with a smooth range that is heard at once */
 {
     const pspec_t *p;
     int i = to - 3;
     if (to < 3) return 1;
-    if (i >= NPS[set.eng] || unused(set.eng, i)) return 0;
-    p = &SPEC[set.eng][i];
+    if (i >= NPS[e] || unused(e, i)) return 0;
+    p = &SPEC[e][i];
     return !p->isint && p->unit != 3 && p->unit != 4 && p->unit != 5;
 }
+static int movable(int to) { return movable_in(set.eng, to); }
 static void send_play(void)
 {
     int i;
     for (i = 0; i < LF_NP; i++) dsp_lfo[i] = set.lfo[i];
     for (i = 0; i < AR_NP; i++) dsp_arp[i] = set.arp[i];
     for (i = 0; i < FX_NP; i++) dsp_fx[i] = *set_fx(i);
+    dsp_mod_amount = mod_amount;
     dsp_tune = set.glo[GL_TUNE];
     dsp_clock_out = set.more[MORE_CLOCK] >= 0.5f;
     touch_curve((int)set.glo[GL_TOUCH]);
@@ -362,7 +378,10 @@ _Static_assert(sizeof(drums_t) == 2104 && sizeof(bass_t) == 1036 && sizeof(drumx
 #define TWOLOCK_MAGIC 0x314B4C54u        /* "TLK1" */
 typedef struct { uint32_t magic; two_set_t k; uint16_t v[MAXP]; pat_t p[NPAT]; } two_t;
 _Static_assert(sizeof(two_t) <= PLAT_STORE_MAX, "the second track fits its object");
-static union { settings_t g; patterns_t s; locks_t l; users_t u; drums_t d; bass_t b; drumx_t x; two_t t; } pats PLAT_SPARE;       /* the patterns, and the user presets, on their way to and from the flash */
+/* the connections, in an object of their own: older versions leave it alone */
+#define MOD_MAGIC 0x31444F4Du            /* "MOD1" */
+typedef struct { uint32_t magic; uint8_t amount, spare[3]; mod_t m[NENG][NMOD]; } mods_t;
+static union { settings_t g; patterns_t s; locks_t l; users_t u; drums_t d; bass_t b; drumx_t x; two_t t; mods_t m; } pats PLAT_SPARE;       /* the patterns, and the user presets, on their way to and from the flash */
 /* what the flash has of each object (0: not known), so that SAVE writes only those that changed: every write stops the sound for moments */
 static uint32_t stored[OBJ_NOBJ];
 static uint32_t store_sum(const void *p, int n) { const uint8_t *b = p; uint32_t h = 2166136261u ^ (uint32_t)n; while (n-- > 0) h = (h ^ *b++) * 16777619u; return h ? h : 1u; }
@@ -376,6 +395,29 @@ static int store_put(int obj, const void *p, int n)
     stored[obj] = h;
     return 0;
 }
+static mod_t mundo[NMOD];                /* an engine's as they were before DICE or HOME, */
+static int mundo_of = -1;                /* and which engine's, -1 none */
+static void mods_load(void)              /* what isn't right is left out */
+{
+    int e, i, ok = store_get(OBJ_MOD, &pats, sizeof(mods_t)) == (int)sizeof(mods_t) && pats.m.magic == MOD_MAGIC;
+    mod_amount = ok && pats.m.amount <= 200 ? pats.m.amount : 100;
+    for (e = 0; e < NENG; e++) for (i = 0; i < NMOD; i++) {
+        static const mod_t NONE = {0, 0, 0, 0};
+        mod_t m = pats.m.m[e][i];
+        if (!ok || m.from >= MF_N || m.depth < -100 || m.depth > 100 || m.time > 100 || !movable_in(e, m.to)) m = NONE;
+        dsp_mod[e][i] = m;
+    }
+    mundo_of = -1;
+}
+static int mods_save(void)
+{
+    int e, i, any = stored[OBJ_MOD] != 0u || mod_amount != 100;
+    pats.m.magic = MOD_MAGIC; pats.m.amount = (uint8_t)mod_amount; pats.m.spare[0] = pats.m.spare[1] = pats.m.spare[2] = 0;
+    for (e = 0; e < NENG; e++) for (i = 0; i < NMOD; i++) { pats.m.m[e][i] = dsp_mod[e][i]; any |= dsp_mod[e][i].from != 0; }
+    return any ? store_put(OBJ_MOD, &pats, sizeof(mods_t)) : 0;
+}
+static int mods_on(void) { int i, n = 0; for (i = 0; i < NMOD; i++) n += dsp_mod[set.eng][i].from != MF_NONE; return n; }
+static void mod_keep(void) { int i; for (i = 0; i < NMOD; i++) mundo[i] = dsp_mod[set.eng][i]; mundo_of = set.eng; }
 static pat_t undo, undo2;                /* undo2: the second track's, */
 static int undo_of = -1;                 /* the pattern undo holds, -1 none */
 static uint32_t undo_lock[NLOCK], undo2_lock[NLOCK];
@@ -650,7 +692,7 @@ void app_panic(void) { dsp_panic(); }
 static int settings_save(void)
 {
     set.more[MORE_USER] = own(set.preset) ? (float)user_sum[set.preset - USER0] : 0.0f;
-    return store_put(OBJ_SETTINGS, &set, sizeof set);
+    return store_put(OBJ_SETTINGS, &set, sizeof set) != 0 ? -1 : mods_save();
 }
 static void user_play(int e, int preset, const char *name, const float *v)     /* a sound that isn't one of the engine's own */
 {
@@ -666,11 +708,12 @@ static void user_play(int e, int preset, const char *name, const float *v)     /
     dirty = 1;
     dsp_set(e, set.v, 1);
 }
+static float vtmp[MAXP];                 /* a sound on its way to dsp_set or dsp_next_sound, which copy it */
 static void load_preset(int e, int p)    /* p: one of the engine's, or USER0 + a place */
 {
     int i;
     if (p >= USER0) {
-        static float v[MAXP];
+        float *v = vtmp;
         const user_t *u = p < USER0 + NUSER && user_eng[p - USER0] ? &user_obj((p - USER0) / UPER)->u[(p - USER0) % UPER] : 0;
         if (!u || u->eng1 != e + 1) p = 0;
         else {
@@ -744,6 +787,7 @@ void app_init(void)
     patterns_load(-1);
     drums_load(-1);
     two_load(-1);
+    mods_load();
     two_send(1);
     ui.pdirty = ui.torn != 0;            /* (the next SAVE mends it) */
     user_scan();
@@ -826,18 +870,17 @@ static void value_text(const pspec_t *s, float v, char *b)
     else { num1(b, v); if (s->unit == 4) cat(b, "S"); }
 }
 
-static void moves_text(char *b)          /* what the LFO moves */
+static void moves_text(int to, char *b)          /* what the LFO or a connection moves */
 {
-    int to = (int)set.lfo[LF_TO];
     b[0] = 0;
-    cat(b, to == 0 ? "NOTHING" : to == 1 ? "PITCH" : to == 2 ? "LEVEL" : SPEC[set.eng][to - 3].name);
+    cat(b, to == 0 ? "NOTHING" : to == 1 ? "PITCH" : to == 2 ? "LEVEL" : set.eng == ENG_GLOSS && to - 3 >= GS_CTL_A && to - 3 <= GS_CTL_D ? GLOSS_CTL[clamp((int)set.v[GS_MACHINE], 0, 6)][to - 3 - GS_CTL_A] : SPEC[set.eng][to - 3].name);
 }
 /* ---- parameter locks: a step's own settings (locks.h) */
 static int lock_id(int k)                /* the lock number of what K1..K4 turns, -1 if it can't be locked */
 {
     int i = knob(k), e = cur_eng();
     if (pg.view == V_FX) return LOCK_FX(pg.sub * 4 + k);
-    if (pg.view == V_LFO) return k == LF_TO ? -1 : LOCK_LFO(k);
+    if (pg.view == V_LFO) return k == LF_TO || pg.sub ? -1 : LOCK_LFO(k);
     if ((pg.view != V_SOUND && pg.view != V_EDIT) || i < 0) return -1;
     if ((e == ENG_ORBIT && (i == OR_VOICES || i == OR_VOICE_MODE)) || (e == ENG_MODAL && (i == MO_VOICES || i == MO_VOICE_MODE)) || (e == ENG_WOB && i == WO_LEGATO)
         || (e == ENG_ZIP && (i == ZI_VOICES || i == ZI_VOICE_MODE)) || (e == ENG_COIL && i == CO_VOICES) || (e == ENG_OPL && (i == OL_VOICES || i == OL_VOICE_MODE)) || (e == ENG_GLOSS && i == GS_MODE)) return -1;       /* (these let go of what sounds) */
@@ -1419,6 +1462,56 @@ static void turn_two(int i, int32_t e)
     if (i == TW_LEVEL) two.level = (uint8_t)n; else if (i == TW_MUTE) two.mute = (uint8_t)n; else if (i == TW_FX) two.fx = (uint8_t)n; else two.ch = (uint8_t)n;
     two_send(0);
 }
+static int moves_on(int to, int32_t e)   /* from one thing that can be moved to the next */
+{
+    int t;
+    for (; e > 0; e--) { for (t = to + 1; t < 3 + NPS[set.eng] && !movable(t); t++) { } if (t < 3 + NPS[set.eng]) to = t; }
+    for (; e < 0; e++) { for (t = to - 1; t > 0 && !movable(t); t--) { } if (t >= 0) to = t; }
+    return to;
+}
+static int mod_first(void) { int p, k; for (p = 0; p < 3; p++) for (k = 0; k < 4; k++) if (movable(3 + PAGE[set.eng][p][k])) return 3 + PAGE[set.eng][p][k]; return 1; }      /* the first of the sound's settings that can be moved */
+static int mod_target(void)              /* one of the settings on the sound's own pages, but for its envelope */
+{
+    int i, n;
+    for (n = 0; n < 40; n++) { i = PAGE[set.eng][dice(3)][dice(4)]; if (movable(3 + i)) return 3 + i; }
+    return 1;
+}
+static void mod_dice(void)               /* three connections: a drum that plays here, one that picks another place each time, and something of the notes' or its own */
+{
+    int i, j, n = 0, from, on[NLANE + 1];
+    mod_t m;
+    for (i = 0; i < NLANE; i++) for (j = 0; j < cur_drum()->len; j++) if (cur_drum()->s[i][j] & 3u && !(dsp_kit.mute >> i & 1u)) { on[n++] = i; break; }
+    if (two.eng1 && !two.mute) for (j = 0; j < dsp_pat2[dsp_patn].steps; j++) if (dsp_pat2[dsp_patn].s[j].n[0]) { on[n++] = NLANE; break; }
+    mod_keep();
+    for (i = 0; i < NMOD; i++) {
+        from = n && i < 2 ? (i ? MF_RKICK : MF_KICK) + on[dice((uint32_t)n)] : MF_VEL + (int)dice(5);
+        m.from = (uint8_t)(i < 3 ? from : MF_NONE);
+        for (j = 0; j < 20; j++) { int k; m.to = (uint8_t)mod_target(); for (k = 0; k < i && dsp_mod[set.eng][k].to != m.to; k++) { } if (k == i) break; }
+        m.depth = (int8_t)((dice(2) ? 1 : -1) * (int)(25u + dice(50)));
+        m.time = (uint8_t)(m.from >= MF_DRIFT ? 60u + dice(35) : m.from >= MF_RKICK ? dice(45) : 25u + dice(45));
+        if (i == 3) { m.to = 0; m.depth = 0; m.time = 0; }
+        dsp_mod[set.eng][i] = m;
+    }
+}
+static void turn_mod(int k, int32_t e)
+{
+    mod_t *m = &dsp_mod[set.eng][clamp(pg.sub - 1, 0, NMOD - 1)], t = *m;
+    if (pg.sub > NMOD) {
+        if (k == MK_AMOUNT) { mod_amount = clamp(mod_amount + e, 0, 200); dirty = 1; send_play(); }
+        else if (k == MK_DRUMS) { dsp_kit.level = (uint8_t)clamp(dsp_kit.level + e, 0, 100); ui.pdirty = 1; }
+        else if (k == MK_DICE && e > 0) { mod_dice(); dirty = 1; app_say("DICE", "NEW CABLES"); }
+        else if (k == MK_DICE && mundo_of == set.eng) { int i; for (i = 0; i < NMOD; i++) dsp_mod[set.eng][i] = mundo[i]; mundo_of = -1; dirty = 1; app_say("DICE", "UNDONE"); }
+        return;
+    }
+    if (k == MD_FROM) {
+        t.from = (uint8_t)clamp(t.from + e, 0, MF_N - 1);
+        if (!t.to && !t.depth) { t.to = (uint8_t)mod_first(); t.depth = 50; t.time = 45; }        /* (a new one is heard at once) */
+    } else if (k == MD_DEPTH) t.depth = (int8_t)clamp(t.depth + e, -100, 100);
+    else if (k == MD_TO) t.to = (uint8_t)moves_on(t.to, e);
+    else t.time = (uint8_t)clamp(t.time + e, 0, 100);
+    *m = t;
+    dirty = 1;
+}
 static void turn_k(int k, int32_t e)
 {
     float *v;
@@ -1453,12 +1546,10 @@ static void turn_k(int k, int32_t e)
         dsp_two(g, two_v, g == ENG_OPL && (i == OL_VOICES || i == OL_VOICE_MODE));
         return;
     }
+    if (pg.view == V_LFO && pg.sub) { turn_mod(k, e); return; }
     dirty = 1;
-    if (pg.view == V_LFO && k == LF_TO) {            /* from one thing it can move to the next */
-        int to = (int)*v, t = to;
-        for (; e > 0; e--) { for (t = to + 1; t < 3 + NPS[set.eng] && !movable(t); t++) { } if (t < 3 + NPS[set.eng]) to = t; }
-        for (; e < 0; e++) { for (t = to - 1; t > 0 && !movable(t); t--) { } if (t >= 0) to = t; }
-        *v = (float)to;
+    if (pg.view == V_LFO && k == LF_TO) {
+        *v = (float)moves_on((int)*v, e);
         send_play();
         return;
     }
@@ -1537,7 +1628,7 @@ static int sound_of(int n, float *v)     /* the settings pattern n brings, 1; 0:
 }
 static void pat_sound(int n)             /* now (nothing plays) */
 {
-    static float v[MAXP];
+    float *v = vtmp;
     const pat_t *p = &dsp_pat[clamp(n, 0, NPAT - 1)];
     if (sound_of(n, v)) { load_preset(p->snd_eng - 1, p->snd_pre); dirty = 1; ui.bar = 1; }
 }
@@ -1643,7 +1734,7 @@ static void swap(void *a, void *b, int n)          /* a word at a time where bot
 }
 static void snap_back(void)              /* EDIT held: the pattern on the page, the drums' kit and the sound as they were saved. TEMPO, GLO, the octave and the song stay */
 {
-    static float v[MAXP];
+    float *v = vtmp;
     int i, n = clamp(dsp_patn, 0, NPAT - 1), e = set.eng, rec = dsp_rec;
     float tempo = set.arp[AR_TEMPO];
     const settings_t *g = &pats.g;
@@ -1660,6 +1751,7 @@ static void snap_back(void)              /* EDIT held: the pattern on the page, 
     for (i = 12; i < FX_NP; i++) set.fx2[i - 12] = g->fx2[i - 12];
     set.arp[AR_TEMPO] = tempo;
     set_settle();
+    mods_load();
     key_done();
     dsp_rec = 0;                         /* (the render writes no note into it meanwhile) */
     dsp_seq_moves[n]++;
@@ -1919,6 +2011,7 @@ static void input(void)
         ui.say = 5;
     } else if (hit >> B_HOME & 1u) {
         set.lfo[LF_TO] = 0.0f;
+        if (mods_on()) { int i; mod_keep(); for (i = 0; i < NMOD; i++) dsp_mod[set.eng][i].from = MF_NONE; }      /* (MOD MAKE's DICE to the left brings them back) */
         load_preset(set.eng, set.preset);
         dirty = 1;                       /* what is saved may be another */
         app_say("PRESET", "RELOADED");
@@ -1964,7 +2057,7 @@ static void input(void)
     k = btn | (dirty || ui.pdirty ? 1u << B_SAVE : 0u) | (pg.view == V_FX || dsp_view.fx || dsp_view.punch ? 1u << B_FX : 0u) | (pg.view == V_GLO ? 1u << B_GLO : 0u)
               | (pg.view == V_SEQ || (pg.view == V_DRUM && blink()) ? 1u << B_SEQ : 0u) | (dsp_play && (dsp_view.step & 3) <= 1 ? 1u << B_PLAY : 0u) | (dsp_rec ? 1u << B_REC : 0u) | (pg.view == V_SOUND && set.page == 3 ? 1u << B_ENV : 0u)
               | (pg.view == V_EDIT || (pg.view == V_DRUM && pg.sub >= 4) ? 1u << B_EDIT : 0u) | (set.arp[AR_ON] >= 0.5f || pg.view == V_ARP ? 1u << B_ARP : 0u)
-              | (pg.view == V_LFO || (set.lfo[LF_TO] >= 0.5f && set.lfo[LF_DEPTH] != 0.0f && dsp_view.lfo > 0.0f) ? 1u << B_LFO : 0u);
+              | (pg.view == V_LFO || (set.lfo[LF_TO] >= 0.5f && set.lfo[LF_DEPTH] != 0.0f && dsp_view.lfo > 0.0f) || dsp_view.mod[0] > 30 || dsp_view.mod[1] > 30 || dsp_view.mod[2] > 30 || dsp_view.mod[3] > 30 ? 1u << B_LFO : 0u);
     plat_leds(ui.lock ? lock_pages(k) : k, ui.punch || pkeys ? punch_lights() : ui.lock ? lock_lights() : pg.view == V_DRUM ? drum_lights(keys) : keys);     /* (LFO blinks with it) */
 }
 void app_input_only(void) { input(); }
@@ -2781,7 +2874,7 @@ static void speed_test(uint32_t now)
     if (c < SPN) {
         if (!sp.hit) {
             dsp_fx[FX_MIX] = dsp_fx[FX_VERB] = 0.0f; dsp_fx[FX_DRIVE] = dsp_fx[FX_CRUSH] = dsp_fx[FX_WARBLE] = dsp_fx[FX_RING] = dsp_fx[FX_FLANGE] = 0.0f;
-            dsp_arp[AR_ON] = 0.0f; dsp_lfo[LF_DEPTH] = 0.0f;
+            dsp_arp[AR_ON] = 0.0f; dsp_lfo[LF_DEPTH] = 0.0f; dsp_mod_amount = 0;
             dsp_voice_cap(8);
             dsp_set(SP[c].eng, PRE[SP[c].eng][SP[c].pre].v, 1);
             sp.hit = 1;
@@ -2832,6 +2925,48 @@ static void view_punch(void)             /* the punch-ins, by the names of their
         if (on) cv_rect(x + 16, y + 16, text_w(&FONT_XS, PUNCH[i]), 2, C_WHITE);
     }
 }
+static void fit(char *t);
+static SMALL void view_mod(uint32_t now)  /* the connections: what plays plucks its cable, what moves by itself bends it, and at its end the setting's knob goes along */
+{
+    char t[24];
+    int i, j, on = pg.sub <= NMOD ? pg.sub - 1 : -1;
+    for (i = 0; i < NMOD; i++) {
+        const mod_t m = dsp_mod[set.eng][i];
+        int32_t y = 17 + i * 36, x, py = y, px = 78;
+        int both = !(m.from <= MF_TWO || m.from == MF_VEL), ln = m.from >= MF_RKICK && m.from <= MF_RTWO ? m.from - MF_RKICK : m.from - MF_KICK;
+        int hue = ln >= 0 && ln < NLANE ? H_SEQ + ln : ln == NLANE ? two.eng1 ? two.eng1 - 1 : ENG_ACID : H_SPRING + (m.from & 3);
+        float v = 0.01f * (float)dsp_view.mod[i], a = fm_fabsf(v), lit = i == on || on < 0 ? 1.0f : 0.55f, d = 0.0001f * (float)m.depth * (float)mod_amount, k, s;
+        uint16_t c;
+        if (i == on) cv_rect(0, y - 9, 2, 19, C_WHITE);
+        if (!m.from) {
+            cv_text(8, y - 7, &FONT_XS, i == on ? "TURN FROM" : "-", C_DIM);
+            continue;
+        }
+        c = shade(hue, lit * (0.55f + 0.45f * a), 0.1f + 0.5f * a);
+        t[0] = 0; cat(t, MF_NAME[m.from]); fit(t);
+        cv_text(8, y - 7, &FONT_XS, t, shade(hue, lit, 0.1f));
+        dot(72, y, 3 + (int32_t)(2.5f * a), c);
+        for (j = 1; j <= 16; j++) {      /* the cable */
+            float u = (float)j * (1.0f / 16.0f), h = 28.0f * u * (1.0f - u);
+            if (both) h -= 30.0f * v * u * (1.0f - u);
+            else h += 9.0f * a * fm_sin_turns(1.5f * u) * fm_sin_turns((float)(now % 1000u) * 0.009f);
+            x = 78 + j * 4;
+            add_line(px, py, x, y + (int32_t)h, c, a > 0.2f);
+            px = x; py = y + (int32_t)h;
+        }
+        /* where the knob stands, and where it is */
+        k = m.to < 1 ? 0.0f : m.to < 3 ? m.to == 1 ? 0.5f : 1.0f : spec_norm(&SPEC[set.eng][m.to - 3], set.v[m.to - 3]);
+        s = m.to == 1 ? 0.5f * d * fm_fabsf(d) * v : m.to == 2 ? -(d < 0.0f ? -d : d) * (d < 0.0f ? both ? 0.5f + 0.5f * v : v : both ? 0.5f - 0.5f * v : 1.0f - v) : (both ? 0.5f : 1.0f) * d * v;
+        for (j = 0; j < 12; j++) { float q = 0.625f + 0.75f * (float)j / 11.0f - 0.25f; add_px(156 + (int32_t)(10.5f * fm_cosf(FM_TWO_PI * q)), y + (int32_t)(10.5f * fm_sinf(FM_TWO_PI * q)), shade(hue, 0.6f * lit, 0.0f)); }
+        for (j = 0; j < 2; j++) {
+            float q = 0.375f + 0.75f * fm_clampf(j ? k + s : k, 0.0f, 1.0f), cx = fm_cosf(FM_TWO_PI * q), cy = fm_sinf(FM_TWO_PI * q);
+            add_line(156, y, 156 + (int32_t)(8.5f * cx), y + (int32_t)(8.5f * cy), j ? shade(hue, lit, 0.6f) : C_DIM, j);
+        }
+        moves_text(m.to, t);
+        while (text_w(&FONT_XS, t) > 66) { j = 0; while (t[j]) j++; t[j - 1] = 0; }
+        cv_text(172, y - 7, &FONT_XS, t, i == on ? C_WHITE : C_GRAY);
+    }
+}
 static void draw_view(uint32_t now)
 {
     float dt = fm_minf(0.2f, (float)(now - ui.view_t) * 0.001f);
@@ -2841,6 +2976,7 @@ static void draw_view(uint32_t now)
     else if (ui.punch || pkeys) view_punch();
     else if (pg.view == V_SEQ && pg.sub == 5 && !ui.lock && !trk) view_song();
     else if (pg.view == V_DRUM) view_drums(now);
+    else if (pg.view == V_LFO && pg.sub && !ui.lock) view_mod(now);
     else if (pg.view == V_SEQ || ui.lock || trk) view_seq(now);
     else if (dsp_view.playing == set.eng) {
         if (set.eng == ENG_ORBIT) view_orbit(dt);
@@ -2854,13 +2990,14 @@ static void draw_view(uint32_t now)
     }
     cv_blit(0, VY);
 }
+static const char *const MOD_NAME[NMOD] = {"MOD 1", "MOD 2", "MOD 3", "MOD 4"};
 static const char *page_name(void)
 {
     return pg.view == V_FX ? pg.sub == 0 ? "FX DELAY" : pg.sub == 1 ? "FX REVERB" : pg.sub == 2 ? "FX DIRT" : "FX MOTION" : pg.view == V_GLO ? "GLOBAL"
         : pg.view == V_SEQ && trk ? pg.sub == 0 ? "TRACK 2" : pg.sub == 1 ? "T2 STEP" : pg.sub == 2 ? "T2 PLAY" : pg.sub == 3 ? "T2 WHEN" : pg.sub == 4 ? "T2 PATT" : "T2 MAKE"
         : pg.view == V_SEQ ? pg.sub == 0 ? "SEQ STEP" : pg.sub == 1 ? "SEQ PLAY" : pg.sub == 2 ? "SEQ WHEN" : pg.sub == 3 ? "SEQ PATT" : pg.sub == 4 ? "SEQ MORE" : pg.sub == 5 ? "SONG" : "SEQ MAKE"
         : pg.view == V_DRUM ? pg.sub == 0 ? LANE_NAME[lane] : pg.sub == 1 ? lane == DR_BASS ? "BASS STEP" : "DR STEP" : pg.sub == 2 ? "DR KIT" : pg.sub == 3 ? "DR MAKE" : lane == DR_BASS ? "BASS TONE" : pg.sub == 4 ? "DR PITCH" : pg.sub == 5 ? "DR TONE" : "DR DIRT"
-        : pg.view == V_EDIT ? trk ? "T2 EDIT" : "EDIT" : pg.view == V_LFO ? "LFO" : pg.view == V_ARP ? set.arp[AR_ON] >= 0.5f ? "ARP ON" : "ARP OFF" : PAGE_NAME[set.eng][set.page];
+        : pg.view == V_EDIT ? trk ? "T2 EDIT" : "EDIT" : pg.view == V_LFO ? pg.sub > NMOD ? "MOD MAKE" : pg.sub ? MOD_NAME[pg.sub - 1] : "LFO" : pg.view == V_ARP ? set.arp[AR_ON] >= 0.5f ? "ARP ON" : "ARP OFF" : PAGE_NAME[set.eng][set.page];
 }
 static void seq_text(int i, float v, char *t)
 {
@@ -2894,7 +3031,9 @@ static void knob_text(int k, char *t)    /* what K1..K4 stands at */
     const pspec_t *s = knob_see(k, &v, &own);
     t[0] = 0;
     if (!s) return;
-    if (pg.view == V_LFO && k == LF_TO) moves_text(t);
+    if (pg.view == V_LFO && pg.sub && pg.sub <= NMOD && k == MD_TIME) { float x = dsp_mod_sec((int)*v); if (x < 0.9995f) { num(t, (int32_t)(1000.0f * x + 0.5f)); cat(t, "MS"); } else { num1(t, x); cat(t, "S"); } }
+    else if (s == &MK_SPEC[MK_DICE]) cat(t, "< UNDO");
+    else if (pg.view == V_LFO && k == LF_TO && pg.sub <= NMOD) moves_text((int)*v, t);
     else if (s == &TW_SPEC[TW_SOUND]) cat(t, two.eng1 ? PRE[two.eng1 - 1][two.preset].name : "OFF");
     else if (s > TW_SPEC && s < TW_SPEC + TW_NP) value_text(s, *v, t);
     else if (pg.view == V_SEQ) seq_text(sq_at(k), *v, t);
@@ -2956,7 +3095,7 @@ static void draw_bars(uint32_t now)
         if (!s) continue;
         n = spec_norm(s, *v);
         if (pg.view == V_SEQ || pg.view == V_DRUM) hue = shade(H_SEQ + k, 1.0f, 0.1f);
-        if (pg.view == V_LFO && k == LF_TO) n = 0.0f;
+        if (pg.view == V_LFO && k == LF_TO && pg.sub <= NMOD) n = 0.0f;
         knob_text(k, t);
         fit(t);
         cv_text(cx, 17, &FONT_XS, t, hot || own ? C_WHITE : hue);
@@ -3111,6 +3250,10 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "pages")) *got = pages();
     else if (!strcmp(what, "arp")) *got = (int)set.arp[AR_ON];
     else if (!strcmp(what, "arps")) *got = (int)dsp_view.arps;
+    else if (!strcmp(what, "mods")) *got = mods_on();
+    else if (!strcmp(what, "mod_from")) *got = dsp_mod[set.eng][clamp(pg.sub - 1, 0, NMOD - 1)].from;
+    else if (!strcmp(what, "mod_to")) *got = dsp_mod[set.eng][clamp(pg.sub - 1, 0, NMOD - 1)].to;
+    else if (!strcmp(what, "mod_at")) *got = dsp_view.mod[clamp(pg.sub - 1, 0, NMOD - 1)];
     else if (!strcmp(what, "lfo_to")) *got = (int)set.lfo[LF_TO];
     else if (!strcmp(what, "k1")) { float *v; *got = knob_of(0, &v) ? (int)(*v + 0.5f) : -1; }
     else return 0;

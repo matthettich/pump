@@ -1,0 +1,70 @@
+# modulation: LFO's further pages; a drum moves a setting, the cables are drawn, DICE and back, HOME and back, saved and brought back
+wait 900
+tap LFO
+wait 60
+expect pages 6
+turn SELECT 1
+wait 60
+expect sub 1
+expect mods 0
+turn K1 1
+wait 60
+expect mods 1
+expect mod_from 1
+# the kick by hand (MIDI channel 10): up at once, and down again
+midi 99 24 7F
+wait 12
+shot mod_kick.png
+expect mod_at 100
+wait 900
+expect mod_at 0
+# MOVES goes from one that can be moved to the next, and stays inside
+turn K3 200
+wait 60
+turn K3 -300
+wait 60
+expect mod_to 0
+turn K3 1
+wait 60
+expect mod_to 1
+turn SELECT 9
+wait 60
+expect sub 5
+turn K1 1
+wait 60
+expect mods 3
+turn K1 -1
+wait 60
+expect mods 1
+turn K1 1
+wait 60
+key 0 down
+midi 99 24 7F
+midi 99 26 7F
+wait 40
+shot mod_dice.png
+tap SAVE
+wait 200
+expect dirty 0
+# HOME on the sound's page: without them; DICE to the left brings them back
+tap HOME
+wait 60
+tap HOME
+wait 60
+expect mods 0
+tap LFO
+wait 60
+turn SELECT 9
+wait 60
+turn K1 -1
+wait 60
+expect mods 3
+# each engine has its own
+turn ALGO 1
+wait 200
+expect mods 0
+turn ALGO -1
+wait 200
+expect mods 3
+turn K2 -150
+wait 60

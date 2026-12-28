@@ -100,6 +100,8 @@ int main(void)
     OK(dsp_cur == 4 && !tw.entry && !sq.entry, "a panic, both entering: at step %d", dsp_cur); dsp_rec = 0; dsp_cur = 0; dsp_key(60, 0); dsp_midi(0xF2, 48, 0); run(2);
     clear(); dsp_pat[0].steps = 1; dsp_cur = 0; dsp_rec = 1; run(2); dsp_key(60, 100); dsp_midi(0xF2, 48, 100); run(2); dsp_panic(); run(2);
     OK(dsp_cur == 0, "a panic, both entering, the synth's one step long: at step %d", dsp_cur); dsp_rec = 0; dsp_cur = 0; dsp_key(60, 0); dsp_midi(0xF2, 48, 0); run(2);
+    clear(); dsp_cur = 0; dsp_rec = 1; run(2); dsp_key(60, 100); run(2); dsp_cur = 1; run(2); dsp_midi(0xF2, 48, 100); run(2); dsp_cur = 0; dsp_panic(); run(2);
+    OK(dsp_cur == 2, "a panic, each entering a step of its own: at step %d", dsp_cur); dsp_rec = 0; dsp_cur = 0; dsp_key(60, 0); dsp_midi(0xF2, 48, 0); run(2);
     clear(); dsp_cur = 0; dsp_rec = 1; run(2); dsp_key(60, 100); dsp_midi(0xF2, 48, 100); run(2); dsp_seq_moves[0]++; dsp_panic(); run(2);
     OK(dsp_cur == 1, "a panic, the synth's step moved meanwhile: at step %d", dsp_cur); dsp_rec = 0; dsp_cur = 0; dsp_key(60, 0); dsp_midi(0xF2, 48, 0); run(2);
     /* COIL's springs beside the second track, with no time to spare: in the order they came, one a block */
