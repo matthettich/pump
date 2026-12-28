@@ -1646,7 +1646,7 @@ static void coil_cmd(int kind, int voice, int note, float vel)
         if (coil_room <= 0 || (!coil_turn && coil_waits())) { v->active = v->pend = v->wait = 1; v->pendnote = note; v->pendvel = vel; v->pendoff = 0; v->energy = 0.0f; return; }
         coil_room--;
     }
-    newest = voice; dsp_view.chit[voice]++;
+    newest = voice; dsp_view.cnote[voice] = (uint8_t)clampi(note, 0, 127); dsp_view.chit[voice]++;
     v->note = note; v->freq = coil_hz(note, (int)(v - cvv)); v->held = 1; v->vel = vel; v->quiet = 0;
     coil_design(v, 1);
     if (!was || dec != v->dec || sect != v->sect || model != v->model) coil_clear(voice);

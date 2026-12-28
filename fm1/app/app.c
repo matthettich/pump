@@ -2473,35 +2473,74 @@ static SMALL void view_gloss(float dt)
 }
 static SMALL void view_coil(float dt)
 {
-    /* the tank: a spring a voice, each its colour. A kick runs up and down it (its fast ripples ahead of the slow ones, as in the
-     * loop) and dies with the sound; HARMONIC draws the wire out straight: a string */
-    static float t[COIL_VOICES], amp[COIL_VOICES], lit[COIL_VOICES];
-    static uint32_t seen[COIL_VOICES];
-    float h = set.v[CO_HARMONIC] * 0.01f, turns = 17.0f + 0.05f * set.v[CO_TENSION], fat = 11.0f * (1.0f - 0.86f * h);
-    int v, i, m, any = 0, n = (int)fm_minf(set.v[CO_VOICES], (float)COIL_VOICES);
-    for (v = 0; v < COIL_VOICES; v++) any |= dsp_view.chit[v] != 0u;
+    /* Springs at play: each voice a slinky of its own colour, big for a low note, small for a high one. A kick sends it over, end over
+     * end, and rings in it as in the loop, till the sound has died. HARMONIC draws the wire out to a string, TENSION winds it tighter,
+     * MODEL is how many wires there are and SPREAD how far apart, WOBBLE sways it, TONE brightens it, DRIP drips off it, and TANK is the
+     * tank they stand in. The kick drum, or the beat, makes them all hop */
+    static struct { float t, amp, lit, size; uint32_t seen; int side; } sl[COIL_VOICES];
+    static struct { float y, v, sway; uint32_t kick; int step; } hop;
+    static const int16_t AT[COIL_VOICES] = {92, 150, 112, 134}, FLOOR[COIL_VOICES] = {110, 118, 126, 134};
+    float h = set.v[CO_HARMONIC] * 0.01f, turns = (13.0f + 0.05f * set.v[CO_TENSION]) * (1.0f - 0.35f * h), apart = 0.055f * set.v[CO_SPREAD], tone = 0.5f + 0.005f * set.v[CO_TONE], drip = set.v[CO_DRIP] * 0.01f, loud = 0.0f;
+    int v, i, m, w, any = 0, n = (int)fm_minf(set.v[CO_VOICES], (float)COIL_VOICES), wires = (int)set.v[CO_MODEL] & 1 ? 3 : 2, step = dsp_play ? dsp_view.step : -1;
+    dt = fm_minf(dt, 0.06f);
+    if (dsp_view.dhit[DR_KICK] != hop.kick) { hop.kick = dsp_view.dhit[DR_KICK]; hop.v += 60.0f; }
+    else if (step != hop.step && step >= 0 && (step & 3) == 0) hop.v += 32.0f;
+    hop.step = step;
+    for (i = 0; i < 4; i++) { hop.v += (-420.0f * hop.y - 13.0f * hop.v) * dt * 0.25f; hop.y += hop.v * dt * 0.25f; }
+    hop.sway += dt * 0.7f; hop.sway -= fm_floorf(hop.sway);
+    for (v = 0; v < COIL_VOICES; v++) { any |= dsp_view.chit[v] != 0u; loud = fm_maxf(loud, dsp_view.clev[v]); }
+    {                                    /* the tank: its back, its floor and the corners between */
+        uint16_t c = shade(ENG_COIL, 0.18f + 0.0045f * set.v[CO_TANK] * (0.4f + 1.2f * fm_minf(1.0f, fm_sqrtf(loud) * 2.0f)), 0.0f);
+        cv_rect(26, 18, 188, 1, c); cv_rect(26, 100, 188, 1, c); cv_rect(26, 18, 1, 82, c); cv_rect(213, 18, 1, 82, c);
+        add_line(26, 100, 2, 141, c, 0); add_line(213, 100, 237, 141, c, 0); add_line(26, 18, 2, 12, c, 0); add_line(213, 18, 237, 12, c, 0); cv_rect(2, 141, 236, 1, c);
+    }
     for (v = 0; v < n; v++) {
-        int32_t px = 0, py = 0, cy = 72 + (2 * v - n + 1) * 17;
-        float a[5], lv = dsp_view.clev[v], up;
-        if (seen[v] != dsp_view.chit[v]) { seen[v] = dsp_view.chit[v]; t[v] = 0.0f; amp[v] = 1.0f; lit[v] = 1.0f; }
-        t[v] += dt;
-        up = fm_minf(1.0f, fm_sqrtf(lv) * 2.6f);
-        amp[v] += (up - amp[v]) * fm_minf(1.0f, dt * 5.0f);
-        lit[v] += (0.20f + 0.80f * up - lit[v]) * fm_minf(1.0f, dt * 6.0f);
+        float a[5], up = fm_minf(1.0f, fm_sqrtf(dsp_view.clev[v]) * 2.6f), f, R, bx, by, mx, my, cx, cy, r, big;
+        if (sl[v].seen != dsp_view.chit[v]) { sl[v].seen = dsp_view.chit[v]; sl[v].t = 0.0f; sl[v].amp = 0.7f + 0.005f * set.v[CO_EXCITE]; sl[v].lit = 1.0f; sl[v].side ^= 1; }
+        sl[v].t += dt;
+        sl[v].amp += (up - sl[v].amp) * fm_minf(1.0f, dt * 5.0f);
+        sl[v].lit += (0.22f + 0.78f * up - sl[v].lit) * fm_minf(1.0f, dt * 6.0f);
+        big = fm_clampf(88.0f - 1.15f * (float)((sl[v].seen ? dsp_view.cnote[v] : 48 + 5 * v) - 34), 30.0f, 92.0f);
+        sl[v].size = sl[v].size == 0.0f ? big : sl[v].size + (big - sl[v].size) * fm_minf(1.0f, 14.0f * dt);
+        R = sl[v].size * 0.5f; r = (4.5f + 0.13f * R) * (1.0f - 0.90f * h) + 0.6f;
         for (m = 0; m < 5; m++) {
-            float k = (float)(m + 1), w = 0.9f * k * (1.0f + (1.0f - h) * 0.07f * k * k);      /* the overtones run sharp */
-            a[m] = amp[v] * fm_sin_turns(w * t[v]) / (0.6f + 0.4f * k) * (m & 1 ? -1.0f : 1.0f);
+            float k = (float)(m + 1), q = 0.9f * k * (1.0f + (1.0f - h) * 0.07f * k * k);      /* the overtones run sharp */
+            a[m] = sl[v].amp * fm_sin_turns(q * sl[v].t - fm_floorf(q * sl[v].t)) / (0.6f + 0.4f * k) * (m & 1 ? -1.0f : 1.0f);
         }
-        cv_rect(3, cy - 6, 2, 13, C_GRAY); cv_rect(235, cy - 6, 2, 13, C_GRAY);
-        for (i = 0; i <= 160; i++) {
-            float u = (float)i * (1.0f / 160.0f), d = 0.0f, e = 0.0f, th = turns * u, s = fm_sin_turns(th), c = fm_sin_turns(th + 0.25f), end = fm_minf(1.0f, 12.0f * fm_minf(u, 1.0f - u));
-            int32_t x, y;
-            if (amp[v] > 0.01f)
-                for (m = 0; m < 5; m++) { float q = fm_sin_turns(0.5f * u * (float)(m + 1)); d += a[m] * q; e += a[m] * q * (m & 1 ? 1.0f : 0.6f); }
-            x = 5 + (int32_t)(230.0f * u + end * (4.5f * (1.0f - h) * c + 6.0f * e) + 0.5f);
-            y = cy - (int32_t)(end * fat * s * (1.0f - 0.25f * fm_fabsf(d)) + 6.0f * d);
-            if (i) add_line(px, py, x, y, shade(H_SPRING + v, lit[v] * (c > 0.0f ? 0.95f : 0.45f), 0.55f * fm_minf(1.0f, fm_fabsf(d)) * amp[v]), 0);    /* the far side of each turn is dimmer */
-            px = x; py = y;
+        /* one end stands, the other goes over it: from the one side to the other in 0.38 s, slower at the ends */
+        f = sl[v].seen ? fm_minf(1.0f, sl[v].t * 2.6f) : 1.0f; f = f * f * (3.0f - 2.0f * f);
+        bx = (float)AT[v]; by = (float)FLOOR[v] - r * 0.3f;
+        {
+            float g = sl[v].side ? 0.5f * f : 0.5f - 0.5f * f, c = fm_sin_turns(g + 0.25f), s = fm_sin_turns(g), mid = c < 0.0f ? -c : c, hopy = hop.y * (0.7f + 0.3f * (float)v);
+            mx = bx + 2.0f * R * c; my = by - 2.0f * R * s;
+            cx = 0.5f * (bx + mx) + (sl[v].side ? 1.0f : -1.0f) * -1.1f * R * s + 0.09f * set.v[CO_WOBBLE] * fm_sin_turns(hop.sway) * mid; cy = 0.5f * (by + my) - R * (0.5f + 2.7f * mid) - hopy;
+        }
+        for (w = 0; w < wires; w++) {
+            int32_t px = 0, py = 0;
+            float off = ((float)w - 0.5f * (float)(wires - 1)) * apart;
+            for (i = 0; i <= 100; i++) {
+                float u = (float)i * 0.01f, o = 1.0f - u, d = 0.0f, e = 0.0f, tx, ty, l, th, s, c, X, Y, end = fm_minf(1.0f, 10.0f * fm_minf(u, o));
+                int32_t x, y;
+                if (sl[v].amp > 0.01f) for (m = 0; m < 5; m++) { float q = fm_sin_turns(0.5f * u * (float)(m + 1) - (m == 4 && u > 0.4f ? 1.0f : m > 1 && u > 0.6f ? 1.0f : 0.0f)); d += a[m] * q; e += a[m] * q * (m & 1 ? 1.0f : 0.6f); }
+                X = o * o * bx + 2.0f * o * u * cx + u * u * mx; Y = o * o * by + 2.0f * o * u * cy + u * u * my;
+                tx = o * (cx - bx) + u * (mx - cx); ty = o * (cy - by) + u * (my - cy); l = tx * tx + ty * ty; l = l > 0.01f ? 1.0f / fm_sqrtf(l) : 0.0f; tx *= l; ty *= l;       /* along it; across is (-ty, tx) */
+                th = turns * u + 0.9f * e * end + (float)w / (float)wires; th -= fm_floorf(th);
+                s = fm_sin_turns(th); c = fm_sin_turns(th < 0.75f ? th + 0.25f : th - 0.75f);
+                l = r * s + off * end + 7.0f * d * end;
+                x = (int32_t)(X - ty * l + tx * r * 0.42f * c + 0.5f); y = (int32_t)(Y + tx * l + ty * r * 0.42f * c + 0.5f);
+                if (i) add_line(px, py, x, y, shade(H_SPRING + v, sl[v].lit * (c > 0.0f ? 0.95f : 0.34f), (c > 0.0f ? 0.30f * tone : 0.0f) + 0.45f * fm_minf(1.0f, fm_fabsf(d)) * sl[v].amp), 0);        /* the far side of each turn is dimmer */
+                px = x; py = y;
+            }
+        }
+        if (sl[v].seen && sl[v].t < 1.3f) for (i = 0; i < (int)(drip * 7.0f + 0.5f); i++) {     /* drops: off it on the way over, down, and a splash */
+            uint32_t q = (sl[v].seen * 7u + (uint32_t)i + 1u) * 2654435761u;
+            float u = 0.15f + 0.7f * (float)(q >> 24) / 255.0f, o = 1.0f - u, t = sl[v].t - 0.16f - 0.04f * (float)i, Y = o * o * by + 2.0f * o * u * cy + u * u * my;
+            int32_t x = (int32_t)(o * o * bx + 2.0f * o * u * cx + u * u * mx), y;
+            uint16_t c = shade(H_SPRING + v, 0.9f, 0.45f);
+            if (t < 0.0f) continue;
+            Y += 30.0f * t + 210.0f * t * t; y = (int32_t)Y;
+            if (y < FLOOR[v]) { cv_rect(x, y - 2, 1, 2, c); cv_rect(x - 1, y, 3, 2, c); }
+            else if (Y < (float)FLOOR[v] + 34.0f) { int32_t z = 2 + (y - FLOOR[v]) / 5; cv_rect(x - z, FLOOR[v] + 1, 2 * z + 1, 1, shade(H_SPRING + v, 0.8f - 0.02f * (float)(y - FLOOR[v]), 0.2f)); }
         }
     }
     if (!any) cv_text((VW - text_w(&FONT_XS, "PLAY A NOTE")) / 2, 2, &FONT_XS, "PLAY A NOTE", C_GRAY);
