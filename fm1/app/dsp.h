@@ -22,6 +22,14 @@ enum { LS_SINE, LS_TRI, LS_SAW, LS_SQUARE, LS_RANDOM, LS_DRIFT };
 enum { AR_PATTERN, AR_RATE, AR_OCT, AR_GATE, AR_TEMPO, AR_SWING, AR_HOLD, AR_ACCENT, AR_ON, AR_NP };
 enum { AP_UP, AP_DOWN, AP_UPDOWN, AP_RANDOM, AP_PLAYED, AP_CHORD };
 extern volatile float dsp_lfo[LF_NP], dsp_arp[AR_NP];
+/* modulation (mod.h): four connections an engine. from: the drums' strikes, the bass's and the second track's notes, falling in TIME; the same, another
+ * place each time (RKICK on); the newest note's strength and key; DRIFT, CHAOS and an LFO, TIME long. to: as LF_TO. All are saved, so none may move */
+enum { MF_NONE, MF_KICK, MF_SNARE, MF_HAT, MF_PERC, MF_BASS, MF_TWO, MF_RKICK, MF_RSNARE, MF_RHAT, MF_RPERC, MF_RBASS, MF_RTWO, MF_VEL, MF_KEY, MF_DRIFT, MF_CHAOS, MF_LFO, MF_N };
+#define NMOD 4
+typedef struct { uint8_t from, to; int8_t depth; uint8_t time; } mod_t;
+extern mod_t dsp_mod[NENG][NMOD];
+extern volatile int dsp_mod_amount;      /* 0 .. 200 % of their depths */
+float dsp_mod_sec(int time);             /* TIME, 0 .. 100, in seconds */
 /* the effects */
 enum { FX_TIME, FX_FEEDBACK, FX_TONE, FX_MIX, FX_SIZE, FX_DECAY, FX_DAMP, FX_VERB, FX_DRIVE, FX_CRUSH, FX_WARBLE, FX_PING, FX_RING, FX_RFREQ, FX_FLANGE, FX_FRATE, FX_NP };
 extern volatile float dsp_fx[FX_NP];
@@ -188,5 +196,6 @@ typedef struct {
     volatile int tstep;                  /* the second track's step, -1 stopped, */
     volatile uint32_t tnotes;            /* and its notes so far */
     volatile uint32_t gnotes;            /* GLOSS's */
+    volatile int8_t mod[NMOD];           /* where the connections are, %: 0..100, or -100..100 */
 } dsp_view_t;
 extern dsp_view_t dsp_view;

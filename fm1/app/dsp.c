@@ -201,12 +201,15 @@ static int behind(void)
 #endif
 }
 #define DROP 6
+static float hit_vel[NLANE + 1], mod_vel;           /* how hard each drum, the bass and the second track (last) played last, for mod.h, and the synth's newest note, */
+static int mod_note = 60;                /* and which it was */
 static void vm_on(int note, float vel)
 {
     int i, p = -1, pass, n = clampi(vm.n, 1, voice_cap < fx_cap ? voice_cap : fx_cap);
     float sl = vm.from ? clampf((float)(vm.from - note), -48.0f, 48.0f) : 0.0f, soft = vm.soft;
     int slid = vm.from != 0;
     if (n > room) n = room;
+    if (tk == &tr1) { mod_vel = vel; mod_note = note; } else hit_vel[NLANE] = vel;
     vm.from = 0; vm.soft = 0.0f;
     if (vm.mode != M_POLY) {
         vm.v0soft = soft;
@@ -2082,7 +2085,7 @@ static void sound_take(int at)           /* a pattern begins and brings its soun
     for (i = 0; i < MAXP; i++) setv[i] = nx[at].v[i];
     room = 8; wob_room = WOB_PARTIALS; shed = 0; for (i = 0; i < 8; i++) drop[i] = 0;
     eng = nx[at].en;
-    lf.id = -1; lk.step = -1;
+    mo.n = 0; lk.step = -1;
     locks_run(2);
     nx[at].pat = -1;
     brought = at + 1;
@@ -2123,10 +2126,13 @@ static void midi_run(uint32_t st, uint32_t d1, uint32_t d2)
             ar.n = ar.sn = 0;
             live[0] = live[1] = live[2] = live[3] = 0u;
             while (sq.rn > 0) rec_end(0);
-            if (sq.entry && !sq.on) both_ = seq_entered();   /* (or the next note would take the place of these) */
+            if (sq.entry && !sq.on) {        /* (or the next note would take the place of these) */
+                int one = tw.entry && tw.ep == sq.ep && tw.ec == sq.ec;
+                both_ = seq_entered() && one;        /* (each at a step of its own: each moves on from it) */
+            }
             sq.sn = sq.reps = sq.entry = 0;
         }
-        if (d1 == 120u) two_panic();
+        if (d1 == 120u) { two_panic(); for (i = 0; i < NMOD; i++) md[i].from = MF_NONE; }    /* (what a drum threw is back too) */
         both_ = 0;       /* (after the synth: where both are at one step, the synth's length counts, and it moves on once) */
         break;
     default: break;
@@ -2254,7 +2260,7 @@ void dsp_render(float *l, float *r, int n)
         for (i = 0; i < MAXP; i++) setv[i] = want[i];
         eng = want_eng;
         brought = 0;
-        if (fresh) { lf.id = -1; room = 8; wob_room = WOB_PARTIALS; shed = 0; for (i = 0; i < 8; i++) drop[i] = 0; }
+        if (fresh) { mo.n = 0; room = 8; wob_room = WOB_PARTIALS; shed = 0; for (i = 0; i < 8; i++) drop[i] = 0; }
         locks_run(1 + fresh);
     }
     two_block();

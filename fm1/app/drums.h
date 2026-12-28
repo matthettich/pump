@@ -291,6 +291,7 @@ static void drums_quiet(void) { int n; for (n = 0; n < NDRUM; n++) { dv[n].on = 
 static void drum_strike(int n, float vel, int accent, int note, uint32_t have, int at)       /* at: where it is, as dat */
 {
     dl_have = have;
+    hit_vel[n] = vel;
     if (n == DR_BASS) bass_hit(note, vel, accent); else drum_hit(n, vel, accent);
     dsp_view.dat[n] = (uint16_t)at;
     dsp_view.dhit[n]++;
