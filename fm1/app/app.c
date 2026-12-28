@@ -2351,29 +2351,125 @@ static SMALL void view_opl(float dt)
     for (i = 0; i < OPL_VOICES; i++) cv_rect(181 + i * 7, 4, 5, 5, i < dsp_view.voices ? shade(ENG_OPL, 1.0f, 0.3f + 0.6f * wires.hit) : C_LINE);       /* the notes sounding */
     if (!on && !seen) cv_text(236 - text_w(&FONT_XS, "PLAY A NOTE"), 128, &FONT_XS, "PLAY A NOTE", C_GRAY);
 }
-static SMALL void view_gloss(float dt)         /* a ribbon of the wave: pink over blue over white, thrown up by the pitch envelope and let fall */
+/* GLOSS: a lipstick of wire, leaning, its cap beside it. It spins: a turn of the wrist with each beat or kick, slowly between. The
+ * rings of the stick are the wave that sounds, bent round it: BITS puts it in steps, CRU RATE in corners. CUTOFF winds it out, P.ENV
+ * twists it, WIDTH draws it apart in two colours, DRIVE makes it glow, a note makes it glint and sends off a squiggle, which is the
+ * wave too, as it goes on sounding; its shade is the MACHINE's */
+#define LIP_N 40
+static struct { uint32_t kick, seed; int step; float spin, v, hit, was, out, twist; float x, y, c, s; float age[4]; uint8_t way[4]; } lip = {.age = {9.0f, 9.0f, 9.0f, 9.0f}};     /* (x, y: where the thing being drawn stands; c, s: how it leans) */
+static float cos_turns(float u) { u += 0.25f; return fm_sin_turns(u - fm_floorf(u)); }
+static void lip_at(float x, float y, float lean) { lip.x = x; lip.y = y; lip.c = cos_turns(lean); lip.s = fm_sin_turns(lean < 0.0f ? lean + 1.0f : lean); }
+static void lip_pt(float r, float u, float h, int32_t *x, int32_t *y)       /* a point of it: r from its axis, u round it, h up it; seen from a little above */
 {
-    static float cur[ZIP_WAVE], hop, spin;
-    static uint32_t seen;
-    static const char *const M[7] = {"RUBBER", "CHIP", "VOICE", "SUPER", "DIGI", "PLUCK", "BUBBLE"};
-    float top = 0.05f, on = dsp_view.voices ? 1.0f : 0.0f;
-    int i, k;
-    if (dsp_view.zgrab != seen) { seen = dsp_view.zgrab; for (i = 0; i < ZIP_WAVE; i++) cur[i] = dsp_view.zw[i]; }
-    else if (on == 0.0f) for (i = 0; i < ZIP_WAVE; i++) cur[i] *= fm_maxf(0.0f, 1.0f - 6.0f * dt);
-    for (i = 0; i < ZIP_WAVE; i++) top = fm_maxf(top, fm_fabsf(cur[i]));
-    top = 34.0f * fm_minf(1.0f, 0.35f + 1.6f * top) / top;
-    hop += (dsp_view.clev[0] * 26.0f - hop) * fm_minf(1.0f, 30.0f * dt); spin += dt * (0.1f + 0.5f * on); spin -= fm_floorf(spin);
-    for (k = 2; k >= 0; k--) {
-        int32_t py = 0, dy = (int32_t)((float)k * (5.0f + 0.4f * hop) + 0.5f);
-        for (i = 0; i < ZIP_WAVE; i++) {
-            int32_t y = clamp(74 - (int32_t)(cur[i] * top + (k ? -hop : hop) * 0.5f) + dy - 6, 14, 138), lo = i && py < y ? py : y, hi = i && py > y ? py : y;
-            float sh = 0.5f + 0.5f * fm_sin_turns(fm_fabsf((float)i * (1.0f / 58.0f) + spin) - fm_floorf(fm_fabsf((float)i * (1.0f / 58.0f) + spin)));
-            cv_rect(4 + i * 2, lo, 2, hi - lo + 5, shade(k == 2 ? H_SEQ + 4 : k == 1 ? H_SEQ + 2 : ENG_GLOSS, (0.45f + 0.55f * on) * (k ? 0.8f : 1.0f), k ? 0.0f : 0.55f * sh * sh));      /* (a highlight wanders along it) */
-            py = y;
+    float a, b;
+    u -= fm_floorf(u);
+    a = r * cos_turns(u); b = 0.34f * r * fm_sin_turns(u) - h;
+    *x = (int32_t)(lip.x + a * lip.c - b * lip.s + 0.5f); *y = (int32_t)(lip.y + a * lip.s + b * lip.c + 0.5f);
+}
+static void lip_ring(float r, float h, float cut, float turn, float wav, int n, int hue, float a, float white, int fat)       /* n 4: a square's; cut: how much lower its one side is */
+{
+    float bits = fm_exp2f(fm_minf(set.v[GS_CRUSH_BITS], 7.0f) - 1.0f);
+    int32_t px = 0, py = 0, x, y;
+    int i;
+    for (i = 0; i <= n; i++) {
+        float t = (float)(i % n) / (float)n, w = 0.0f, mid = (float)i / (float)n - 0.5f / (float)n + turn;
+        int far_;
+        if (wav != 0.0f) { w = dsp_view.zw[(int)(t * (float)(ZIP_WAVE - 1))] * wav * fm_minf(1.0f, 10.0f * fm_minf(t, 1.0f - t)); w = fm_floorf(w * bits + 0.5f) / bits; }     /* (its ends drawn together, so that the ring closes) */
+        lip_pt(r * (1.0f + 0.55f * w), t + turn, h - cut * (0.5f - 0.5f * cos_turns(t)), &x, &y);
+        far_ = fm_sin_turns(mid - fm_floorf(mid)) < 0.0f && !cut;
+        if (i) add_line(px, py, x, y, shade(hue, a * (far_ ? 0.28f : 1.0f), far_ ? 0.0f : white), fat && !far_);
+        px = x; py = y;
+    }
+}
+static void lip_ribs(float r, float h0, float h1, float cut, float turn, int n, int hue, float a, float white, int fat)       /* the wires up its sides */
+{
+    int i;
+    for (i = 0; i < n; i++) {
+        float t = (float)i / (float)n, u = t + turn;
+        int32_t x0, y0, x1, y1;
+        int far_ = fm_sin_turns(u - fm_floorf(u)) < 0.0f;
+        lip_pt(r, u, h0, &x0, &y0); lip_pt(r, u, h1 - cut * (0.5f - 0.5f * cos_turns(t)), &x1, &y1);
+        add_line(x0, y0, x1, y1, shade(hue, a * (far_ ? 0.28f : 1.0f), far_ ? 0.0f : white), fat && !far_);
+    }
+}
+static void lip_box(float r, float h0, float h1, float turn, int hue, float a, float white)       /* a square tube */
+{
+    lip_ring(r, h0, 0.0f, turn, 0.0f, 4, hue, a, white, 1); lip_ring(r, h1, 0.0f, turn, 0.0f, 4, hue, a, white, 1); lip_ribs(r, h0, h1, 0.0f, turn, 4, hue, a, white, 1);
+}
+static void lip_squiggles(float dt, int hue, float top, float now, int go)       /* what comes off it: the wave, wriggling away to all sides, and thinning out */
+{
+    static const float WAY[6] = {0.950f, 0.53f, 0.000f, 0.975f, 0.475f, 0.035f};          /* right, left, by turns */
+    int i, k, old = 0;
+    for (k = 1; k < 4; k++) if (lip.age[k] > lip.age[old]) old = k;
+    if (go) { lip.age[old] = 0.0f; lip.way[old] = (uint8_t)((lip.way[(old + 3) & 3] + 1) % 6); }
+    for (k = 0; k < 4; k++) {
+        float t = lip.age[k], c = cos_turns(WAY[lip.way[k]]), s = fm_sin_turns(WAY[lip.way[k]]), from, len, fade;
+        int32_t px = 0, py = 0;
+        if (t > 1.5f) continue;
+        lip.age[k] = t + dt;
+        from = 24.0f + 34.0f * t; len = 14.0f + 70.0f * fm_minf(1.0f, 2.6f * t); fade = (1.0f - t * t * 0.44f) * fm_minf(1.0f, 0.35f + 1.2f * now + 0.4f * (1.0f - t)) * fm_minf(1.0f, 0.25f + 5.0f * t);
+        for (i = 0; i <= 36; i++) {
+            float u = (float)i * (1.0f / 36.0f), d = from + len * u, bend = 7.0f * fm_sin_turns(0.5f * u + 0.5f - 0.5f * fm_floorf(0.5f * u + 0.5f)), w;
+            int32_t x, y;
+            w = dsp_view.zw[i * (ZIP_WAVE - 1) / 36] / top * (11.0f + 5.0f * t) * fm_sin_turns(0.5f * u * 0.998f) + bend;         /* (its ends lie still) */
+            x = (int32_t)(114.0f + d * c - w * s + 0.5f); y = (int32_t)(54.0f + d * s * 1.0f + w * c + 0.5f);
+            if (i && y > 12 && py > 12) add_line(px, py, x, y, shade(k & 1 ? H_SEQ + (k & 2 ? 0 : 4) : hue, fade, 0.3f * fade), t > 0.15f && t < 0.9f);
+            px = x; py = y;
         }
     }
-    cv_text(4, 1, &FONT_XS, M[clamp((int)set.v[GS_MACHINE], 0, 6)], C_GRAY);
-    if (!on && !seen) cv_text(236 - text_w(&FONT_XS, "PLAY A NOTE"), 1, &FONT_XS, "PLAY A NOTE", C_GRAY);
+}
+static SMALL void view_gloss(float dt)
+{
+    static const char *const M[7] = {"RUBBER", "CHIP", "VOICE", "SUPER", "DIGI", "PLUCK", "BUBBLE"};
+    static const uint8_t HU[7] = {7, 4, 0, 8, 17, 14, 10};
+    int m = clamp((int)set.v[GS_MACHINE], 0, 6), step = dsp_play ? dsp_view.step : -1, i, k, n, on = dsp_view.voices != 0;
+    float now = on ? fm_clampf(dsp_view.clev[1], 0.0f, 1.0f) : 0.0f, top = 0.05f, wide = set.v[GS_WIDTH] * 0.01f, a, wh, side;
+    dt = fm_minf(dt, 0.06f);
+    if (dsp_view.dhit[DR_KICK] != lip.kick) { lip.kick = dsp_view.dhit[DR_KICK]; lip.v = 1.5f; }
+    else if (step != lip.step && step >= 0 && (step & 3) == 0) lip.v = 1.1f;
+    lip.step = step;
+    k = now > lip.was + 0.15f || (on && now > 0.3f && lip.age[0] > 0.4f && lip.age[1] > 0.4f && lip.age[2] > 0.4f && lip.age[3] > 0.4f);        /* (a long note sends more) */
+    if (now > lip.was + 0.15f) { lip.hit = 0.0f; lip.seed = lip.seed * 1664525u + 1013904223u; if (step < 0) lip.v = 1.1f; }        /* a note */
+    lip.was = now; lip.hit += dt;
+    lip.v += ((on || step >= 0 ? 0.16f : 0.05f) - lip.v) * fm_minf(1.0f, 7.0f * dt);
+    lip.spin += lip.v * dt; lip.spin -= fm_floorf(lip.spin);
+    lip.out += (fm_clampf(fm_log2f(fm_maxf(40.0f, set.v[GS_CUTOFF]) * 0.025f) * 0.115f, 0.0f, 1.0f) - lip.out) * fm_minf(1.0f, 8.0f * dt);
+    lip.twist += ((on ? dsp_view.clev[0] : 0.0f) * fm_clampf(set.v[GS_PITCH_ENV] * (1.0f / 24.0f), -1.0f, 1.0f) * 0.5f - lip.twist) * fm_minf(1.0f, 25.0f * dt);
+    for (i = 0; i < ZIP_WAVE; i++) top = fm_maxf(top, fm_fabsf(dsp_view.zw[i]));
+    lip_squiggles(dt, HU[m], top, now, k);
+    n = clamp((int)(set.v[GS_CRUSH_RATE] * (float)LIP_N / 24000.0f), 5, LIP_N);
+    a = 0.55f + 0.45f * fm_minf(1.0f, 1.4f * now); wh = (0.15f + 0.006f * set.v[GS_DRIVE]) * now;
+    lip_at(174.0f, 118.0f, -0.17f);      /* the cap */
+    lip_box(23.0f, 0.0f, 44.0f, 0.09f - 0.25f * lip.spin, 0, 0.55f, 0.0f);
+    for (k = on ? 2 : 0; k >= 0; k--) {  /* the stick; left and right of it what WIDTH draws apart */
+        float len = 26.0f + 14.0f * lip.out, r = 19.0f, b = k ? 0.45f * wide * now : a;
+        int hue = k == 1 ? H_SEQ : k == 2 ? 17 : HU[m];
+        if (b < 0.03f) continue;
+        lip_at(104.0f + (k == 1 ? -14.0f : k == 2 ? 14.0f : 0.0f) * wide * now, 69.0f, 0.055f);
+        if (!k) for (i = 0; i < 4; i++) lip_ring(r, 2.0f + (len - 16.0f) * (float)i / 3.0f, 0.0f, lip.spin + lip.twist * (float)i / 3.0f, on ? now / top : 0.0f, n, hue, b, wh, 0);
+        lip_ring(r, len + 8.0f, 24.0f, lip.spin, 0.0f, 28, hue, b, k ? 0.0f : 0.25f + wh, !k);          /* the cut face */
+        lip_ribs(r, 0.0f, len + 8.0f, 24.0f, lip.spin, k ? 4 : 8, hue, b * 0.4f, 0.0f, 0);
+        for (i = 0; i < 2; i++) {        /* its outline: where it turns away */
+            int32_t x0, y0, x1, y1;
+            side = 0.5f * (float)i;
+            lip_pt(r, side, 0.0f, &x0, &y0); lip_pt(r, side, len + 8.0f - 24.0f * (0.5f - 0.5f * cos_turns(side - lip.spin)), &x1, &y1);
+            add_line(x0, y0, x1, y1, shade(hue, b, k ? 0.0f : 0.15f + wh), !k);
+        }
+    }
+    lip_box(29.0f, -11.0f, 0.0f, lip.spin, 1, 0.9f, 0.1f);                   /* the collar, */
+    lip_box(35.0f, -52.0f, -11.0f, lip.spin, 0, 0.9f, 0.12f);                /* the case, */
+    lip_ring(35.0f, -20.0f, 0.0f, lip.spin, 0.0f, 4, HU[m], 0.9f, 0.1f, 0);  /* and its band */
+    if (lip.hit < 0.5f) {                /* it glints */
+        uint32_t q = lip.seed;
+        for (i = 0; i < 4; i++) {
+            float t = 1.0f - 2.0f * lip.hit; int32_t x, y, z = 1 + (int32_t)(5.0f * t); uint16_t c = shade(i & 1 ? HU[m] : 1, t, 0.7f);
+            q = q * 1664525u + 1013904223u;
+            lip_pt(35.0f, (float)(q >> 24 & 3u) * 0.25f + lip.spin, -52.0f + (float)(q >> 26) * 0.65f, &x, &y);
+            cv_rect(x - z, y, 2 * z + 1, 1, c); cv_rect(x, y - z, 1, 2 * z + 1, c);
+        }
+    }
+    cv_text(4, 1, &FONT_XS, M[m], C_GRAY);
+    if (!on && !dsp_view.zgrab) cv_text(236 - text_w(&FONT_XS, "PLAY A NOTE"), 1, &FONT_XS, "PLAY A NOTE", C_GRAY);
 }
 static SMALL void view_coil(float dt)
 {
