@@ -2132,7 +2132,7 @@ static void midi_run(uint32_t st, uint32_t d1, uint32_t d2)
             }
             sq.sn = sq.reps = sq.entry = 0;
         }
-        if (d1 == 120u) two_panic();
+        if (d1 == 120u) { two_panic(); for (i = 0; i < NMOD; i++) md[i].from = MF_NONE; }    /* (what a drum threw is back too) */
         both_ = 0;       /* (after the synth: where both are at one step, the synth's length counts, and it moves on once) */
         break;
     default: break;

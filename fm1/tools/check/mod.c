@@ -10,7 +10,7 @@ static int bad, off;
 static double run(int n)
 {
     double p = 0; int i;
-    while (n--) { dsp_render(L, R, 256); for (i = 0; i < 256; i++) { double a = fmax(fabs(L[i]), fabs(R[i])); if (!isfinite(a)) bad++; p = fmax(p, a); } }
+    while (n--) { dsp_render(L, R, 256); for (i = 0; i < 256; i++) { double a = fmax(fabs(L[i]), fabs(R[i])); if (!isfinite(L[i]) || !isfinite(R[i])) bad++; p = fmax(p, a); } }
     return p;
 }
 static void is(int ok, const char *what, int e) { if (!ok) { printf("FAIL engine %d: %s\n", e, what); off++; } }
@@ -57,6 +57,8 @@ int main(void)
         put(e, 0, MF_KICK, 1, 100, 60); run(80); dsp_drum_key(DR_KICK, 127); run(2); is(vm.lfo > 10.0f && vm.lfo <= 12.0f, "an octave on the pitch", e);
         run(400); is(vm.lfo == 0.0f, "and back", e);
         put(e, 0, MF_KICK, 2, -100, 40); run(2); dsp_midi(0x90, 60, 110); run(10); dsp_drum_key(DR_KICK, 127); run(1); is(lf.trem < 0.3f, "the kick ducks the level", e); run(90); is(lf.trem == 1.0f, "which comes back", e);
+        put(e, 0, MF_RKICK, 3 + i, 80, 0); for (f = 0; f < 12 && P[i] == base[i]; f++) { dsp_drum_key(DR_KICK, 127); run(4); } is(P[i] != base[i], "another place at a kick", e);
+        dsp_panic(); run(2); is(P[i] == base[i], "a panic takes it back", e);
         put(e, 0, 0, 0, 0, 0); dsp_kit.level = 75;
     }
     printf("%d cases; not finite: %d; failures: %d\n", n, bad, off);

@@ -692,11 +692,12 @@ void app_panic(void) { dsp_panic(); }
 
 /* ------------------------------------------------------------- settings --- */
 #include "user.h"
-static int settings_save(void)
+static int settings_put(void)
 {
     set.more[MORE_USER] = own(set.preset) ? (float)user_sum[set.preset - USER0] : 0.0f;
-    return store_put(OBJ_SETTINGS, &set, sizeof set) != 0 ? -1 : mods_save();
+    return store_put(OBJ_SETTINGS, &set, sizeof set);
 }
+static int settings_save(void) { return settings_put() != 0 ? -1 : mods_save(); }
 static void user_play(int e, int preset, const char *name, const float *v)     /* a sound that isn't one of the engine's own */
 {
     int i;
@@ -2032,10 +2033,12 @@ static void input(void)
         app_say(ok ? "DELETED" : "NOT DELETED", user_now);
     }
     if (hit >> B_SAVE & 1u) {
-        int ok = settings_save() == 0;
-        if (ok) dirty = 0;
+        int put = settings_put() == 0, ok = put, mok;
         if (ui.edits != dsp_seq_edits) { ui.edits = dsp_seq_edits; ui.pdirty = 1; if (undo_of == dsp_patn) undo_of = -1; if (undo2_of == dsp_patn) undo2_of = -1; }     /* (recorded since the last look) */
         if (ok && ui.pdirty) { ok = patterns_save() == 0; if (ok) ui.pdirty = 0; }
+        mok = mods_save() == 0;          /* (after the patterns: they don't wait for it) */
+        if (put && mok) dirty = 0;
+        ok = ok && mok;
         ui.torn = ok ? 0 : 255;
         app_say(ok ? "SAVED" : "SAVE FAILED", "");
     }
