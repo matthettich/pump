@@ -336,10 +336,12 @@ static void rec_on(int note, float vel)
     if (note - p->transpose < 1 || note - p->transpose > 127) return;        /* (a step can't hold it) */
     if (!sq.on) {                        /* stopped: a step at a time, a chord if keys overlap */
         step_t *s;
+        int i;
         if (sq.entry == 8) return;
         s = &p->s[sq.ec];                /* (where its first key went, whatever is chosen meanwhile) */
         if (sq.entry++ == 0) { s->n[0] = s->n[1] = s->n[2] = s->n[3] = 0; if (!s->len) s->len = 3; }
-        sq.en[sq.entry - 1] = (uint8_t)note;
+        for (i = 0; i < sq.entry - 1 && sq.en[i] != note; i++) { }
+        if (i < sq.entry - 1) sq.entry--; else sq.en[i] = (uint8_t)note;     /* (a pitch is one note, a key's and MIDI's together: the first let go of ends it, as it does its sound) */
         rec_put(s, note - p->transpose, vel);
         return;
     }
@@ -359,6 +361,10 @@ static void rec_on(int note, float vel)
         if (i < 16) { sq.r[i].note = (uint8_t)note; sq.r[i].step = (uint8_t)k; sq.r[i].pat = (uint8_t)sq.pat; sq.r[i].mv = dsp_seq_moves[sq.pat]; sq.r[i].at = sq.beats; sq.r[i].len = s->len; sq.rn++; }
     }
 }
+static void seq_entered(void)            /* the step being entered by hand is done: on to the next, if nothing has changed meanwhile */
+{
+    if (dsp_rec && dsp_patn == sq.ep && dsp_cur == sq.ec && sq.emv == dsp_seq_moves[sq.ep]) dsp_cur = (dsp_cur + 1) % dsp_pat[clampi(dsp_patn, 0, NPAT - 1)].steps;
+}
 static void rec_off(int note)
 {
     int i;
@@ -366,7 +372,7 @@ static void rec_off(int note)
         for (i = 0; i < sq.entry && sq.en[i] != note; i++) { }
         if (i == sq.entry) return;       /* (held since before) */
         sq.en[i] = sq.en[--sq.entry];
-        if (sq.entry == 0 && dsp_rec && dsp_patn == sq.ep && dsp_cur == sq.ec && sq.emv == dsp_seq_moves[sq.ep]) dsp_cur = (dsp_cur + 1) % dsp_pat[clampi(dsp_patn, 0, NPAT - 1)].steps;
+        if (sq.entry == 0) seq_entered();
         return;
     }
     sq.entry = 0;

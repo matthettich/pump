@@ -1165,6 +1165,7 @@ static void bass_key(int k, uint32_t vel)        /* a note by hand, recorded: by
 {
     int note = 29 + k + 12 * boct;
     char x[8] = "";
+    if (!dsp_play) dsp_dhand = (uint16_t)(dsp_patn << 6 | dcur);
     dsp_bass_key(note, (int)vel);
     ui.bar = 1;
     if (!dsp_play) {
@@ -1200,6 +1201,7 @@ static int drum_key(int k, uint32_t vel) /* a key on the drums' page: white ones
             app_say("BASS", dsp_rec ? "THE KEYS PLAY IT" : x);
             return 1;
         }
+        if (dsp_rec && !dsp_play) dsp_dhand = (uint16_t)(dsp_patn << 6 | dcur);
         dsp_drum_key(n, (int)vel);
         plat_midi_send(0x09u | 0x99u << 8 | (uint32_t)NOTE[n] << 16 | vel << 24, TO_USB);
         plat_midi_send(0x08u | 0x89u << 8 | (uint32_t)NOTE[n] << 16, TO_USB);
@@ -2414,6 +2416,21 @@ static void add_box(int32_t x, int32_t y, int32_t w, int32_t h, uint32_t c)     
     for (j = y; j < y + h; j++) for (i = x; i < x + w; i++) add_px(i, j, c);
 }
 static struct { int at; uint32_t t, len; float lit[16]; } beam = {-1, 0, 120, {0}};       /* the step playing, since when, how long the last one was; how lit each step still is */
+static float beam_at(int here, uint32_t now)        /* the beam is on this step (-1 none): how far through it */
+{
+    if (beam.at != here) {
+        if (beam.at >= 0 && here >= 0 && now - beam.t < 1500u) beam.len = now - beam.t > 20u ? now - beam.t : 20u;
+        beam.at = here; beam.t = now;
+        if (here >= 0) beam.lit[here & 15] = 1.0f;
+    }
+    return here >= 0 ? fm_minf((float)(now - beam.t) / (float)beam.len, 1.0f) : 0.0f;
+}
+static void corners(int32_t x, int32_t y, int32_t h, int32_t l)       /* round the step the knobs are at */
+{
+    int32_t z = y + h - 1;
+    cv_rect(x, y, 13, 1, C_WHITE); cv_rect(x, z, 13, 1, C_WHITE);
+    cv_rect(x, y, 1, l, C_WHITE); cv_rect(x + 12, y, 1, l, C_WHITE); cv_rect(x, z - l + 1, 1, l, C_WHITE); cv_rect(x + 12, z - l + 1, 1, l, C_WHITE);
+}
 #define ROLL_Y 18
 #define ROLL_H 104
 static SMALL void view_seq(uint32_t now)
@@ -2425,15 +2442,10 @@ static SMALL void view_seq(uint32_t now)
     int step = cur_play(), playing = step >= 0 && dsp_play, at = clamp(dsp_cur, 0, p->steps - 1), here = playing ? clamp(step, 0, p->steps - 1) : -1;
     int moved = ui.lock || (ui.turned[0] && now - ui.turned[0] < 2500u && !(trk && pg.view == V_SEQ && !pg.sub)) || (ui.step_t && (int32_t)(now - ui.step_t) < 2500);
     int bar = (playing && !moved ? here : at) / 16, i, k, lo = 127, hi = 0, bars = (p->steps + 15) / 16, ghost = trk || two.eng1;
-    float run = 0.0f;
+    float run;
     uint32_t w;
     char t[24] = "";
-    if (beam.at != here) {
-        if (beam.at >= 0 && here >= 0 && now - beam.t < 1500u) beam.len = now - beam.t > 20u ? now - beam.t : 20u;
-        beam.at = here; beam.t = now;
-        if (here >= 0) beam.lit[here & 15] = 1.0f;
-    }
-    if (here >= 0) run = fm_minf((float)(now - beam.t) / (float)beam.len, 1.0f);
+    run = beam_at(here, now);
     cat(t, trk ? "T2 PATTERN " : "PATTERN "); num(t, dsp_patn + 1);
     cv_text(4, 1, &FONT_XS, t, C_GRAY);
     t[0] = 0;
@@ -2499,20 +2511,20 @@ static SMALL void view_seq(uint32_t now)
             }
         }
     }
-    if (at / 16 == bar) {                /* the step the knobs are at: its corners */
-        int32_t x = 8 + (at & 15) * 14, y = ROLL_Y, z = ROLL_Y + ROLL_H - 1;
-        cv_rect(x, y, 13, 1, C_WHITE); cv_rect(x, z, 13, 1, C_WHITE);
-        cv_rect(x, y, 1, 10, C_WHITE); cv_rect(x + 12, y, 1, 10, C_WHITE); cv_rect(x, z - 9, 1, 10, C_WHITE); cv_rect(x + 12, z - 9, 1, 10, C_WHITE);
-    }
+    if (at / 16 == bar) corners(8 + (at & 15) * 14, ROLL_Y, ROLL_H, 10);
     for (i = 0; i < bars && bars > 1; i++) cv_rect(120 - bars * 8 + i * 16, 132, 13, i == bar ? 5 : 3, i == bar ? shade(H_SEQ + (i & 3), 1.0f, 0.1f) : i == here / 16 && here >= 0 ? C_GRAY : C_DIM);
 #undef NOTE_Y
 }
-static void view_drums(void)             /* the drums' bar: a block a hit, as high as it is hard, cut in as many as it strikes, dim by its chance */
+static SMALL void view_drums(uint32_t now)
 {
+    /* The drums' bar as the sequencer's: a lit floor a drum, the chosen one's brightest, and the beam across them all. A hit is a
+     * light standing on it, as high as it is hard, cut in as many as it strikes, dim by its chance; it flares when it is heard */
     static uint32_t was[NLANE];
     static float lit[NLANE];
+    static uint32_t seen;                /* when this was last drawn */
     const drum_pat_t *p = cur_drum();
     int n, i, h, bar = dcur / 16, bars = (p->len + 15) / 16, here = dsp_play && dsp_view.pat == dsp_patn ? dsp_view.dstep : -1, roll_ = lane == DR_BASS, lo = BASS_HI, hi = BASS_LO;
+    float run = beam_at(here, now);
     char t[28] = "DRUMS ";
     num(t, dsp_patn + 1);
     cv_text(4, 1, &FONT_XS, t, C_GRAY);
@@ -2524,30 +2536,68 @@ static void view_drums(void)             /* the drums' bar: a block a hit, as hi
     for (i = 0; i < p->len; i++) if (p->s[DR_BASS][i] & 3u) { int q = p->note[i] ? p->note[i] : dsp_bass.pitch; lo = q < lo ? q : lo; hi = q > hi ? q : hi; }
     if (lo > hi) lo = hi = dsp_bass.pitch;
     while (hi - lo < 12) { hi++; lo--; }
+    for (i = 0; i < 16; i++) beam.lit[i] = beam.lit[i] < 0.02f ? 0.0f : beam.lit[i] * 0.86f;
+    if (now - seen > 300u) for (n = 0; n < NLANE; n++) { was[n] = dsp_view.dhit[n]; lit[n] = 0.0f; }        /* (what was heard while another page was open is over) */
+    seen = now;
     for (n = 0; n < NLANE; n++) {
         int32_t y = roll_ ? 18 + n * 11 : 18 + n * 23, H = !roll_ ? 21 : n == DR_BASS ? 68 : 9;      /* (the bass chosen: the drums small, its notes large) */
-        int off = dsp_kit.mute >> n & 1;
-        if (was[n] != dsp_view.dhit[n]) { was[n] = dsp_view.dhit[n]; lit[n] = 1.0f; } else lit[n] *= 0.8f;
-        cv_rect(0, y, 4, H, n == lane ? C_WHITE : shade(H_SEQ + n, 0.25f + 0.75f * lit[n], 0.0f));
+        int off = dsp_kit.mute >> n & 1, hue = H_SEQ + n;
+        float own = off ? 0.35f : n == lane ? 1.0f : 0.6f;
+        uint16_t fl[2][5];
+        if (was[n] != dsp_view.dhit[n]) { was[n] = dsp_view.dhit[n]; lit[n] = 1.0f; } else lit[n] *= 0.86f;
+        cv_rect(0, y, 4, H, n == lane ? C_WHITE : shade(hue, 0.25f + 0.75f * lit[n], 0.0f));
+        for (i = 0; i < 16; i++) {       /* its floor: brighter towards the foot, the first of each beat most. (Two colours a band but where the beam has just been: this draws beside the sound) */
+            int32_t x = 8 + i * 14;
+            int b = (i & 3) != 0;
+            float f = (b ? 0.4f : 1.0f) * own, l = beam.lit[i] * own;
+            if (bar * 16 + i >= p->len) break;
+            for (h = 0; h < 5; h++) {
+                int32_t top = h < 4 ? h * H / 4 : H - 1;
+                uint16_t c;
+                if (i < 2 || l > 0.0f) c = h < 4 ? shade(hue, f * (0.13f + 0.022f * (float)(h * h)) + l * (0.05f + 0.06f * (float)h), 0.0f) : shade(hue, 0.15f + 0.45f * f + 0.4f * l, 0.4f * l);
+                else c = fl[b][h];
+                if (i < 2) fl[i][h] = l > 0.0f ? h < 4 ? shade(hue, f * (0.13f + 0.022f * (float)(h * h)), 0.0f) : shade(hue, 0.15f + 0.45f * f, 0.0f) : c;
+                cv_rect(x, y + top, 13, h < 3 ? (h + 1) * H / 4 - top : h < 4 ? H - 1 - top : 1, c);
+            }
+        }
+        if (here >= 0 && here / 16 == bar) {         /* the beam, and the light it drags behind it */
+            int32_t x = 8 + (here & 15) * 14 + (int32_t)(run * 14.0f);
+            for (i = 0; i < 14; i++) if (x - i >= 8) add_box(x - i, y, 1, H, shade(hue, (n == lane ? 0.5f : 0.38f) * (1.0f - (float)i / 14.0f) * (1.0f - (float)i / 14.0f), i ? 0.0f : 0.6f));
+        }
         for (i = 0; i < 16; i++) {
             int k = bar * 16 + i, hard, hits;
-            int32_t x = 8 + i * 14 + (i >> 2);
+            int32_t x = 8 + i * 14;
             uint32_t s;
             if (k >= p->len) break;
             s = p->s[n][k]; hard = (int)(s & 3u); hits = (int)DS_HITS(s);
-            cv_rect(x, y, 13, H, shade(H_SEQ + n, k == here ? 0.34f : (i & 3) == 0 ? 0.17f : 0.08f, 0.0f));
             if (hard) {
-                int32_t w = (12 - hits) / hits, hh = (H - 1) * hard / 3, top = y + H - 1 - hh;
-                uint16_t c = off ? RGB(60, 60, 66) : shade(H_SEQ + n, (0.35f + 0.65f * (float)DS_CHANCE(s) / 8.0f) * (n == lane ? 1.0f : 0.7f), k == here ? 0.6f : 0.0f);
+                int32_t w = (12 - hits) / hits, hh = (H - 2) * hard / 3, top = y + H - 1 - hh, cap;
+                float a = (0.35f + 0.65f * (float)DS_CHANCE(s) / 8.0f) * (n == lane ? 1.0f : 0.8f), l = dsp_view.dat[n] == (dsp_patn << 6 | k) ? lit[n] : 0.0f;
                 if (n == DR_BASS) { int q = p->note[k] ? p->note[k] : dsp_bass.pitch; hh = 1 + hard * (roll_ ? 2 : 1); top = y + H - 5 - hh - (q - lo) * (H - 9 - hh) / (hi - lo); }      /* a note: as high as its pitch, thick as it is hard */
-                for (h = 0; h < hits; h++) cv_rect(x + 1 + h * 12 / hits, top, w > 1 ? w : 1, hh, c);
-                if (n == lane && ((n == DR_BASS && p->note[k]) || dl_any(p, n, k))) cv_rect(x + 5, y + H - 3, 3, 1, C_WHITE);         /* (something of its own) */
+                if (l > 0.05f) {                 /* heard: it glows, on its own floor and a little past. (Around it: it is drawn over the rest) */
+                    uint16_t c = shade(hue, l * 0.13f, 0.0f);
+                    for (h = 3; h > 0; h--) {
+                        int32_t u = top - 2 * h, z = top + hh + 2 * h, X = x + 1 - 2 * h, m = hits > 1 ? 0 : hh;
+                        if (u < y - 1) u = y - 1;
+                        if (z > y + H + 1) z = y + H + 1;
+                        if (!m) { add_box(X, u, 11 + 4 * h, z - u, c); continue; }
+                        add_box(X, u, 11 + 4 * h, top - u, c); add_box(X, top + m, 11 + 4 * h, z - top - m, c);
+                        add_box(X, top, 2 * h, m, c); add_box(x + 12, top, 2 * h, m, c);
+                    }
+                }
+                cap = n == DR_BASS || hh < 5 ? hh : 3;
+                for (h = 0; h < hh; h += h ? 4 : cap) {          /* bright on top, fading down to the floor */
+                    uint16_t c = off ? h ? RGB(36, 36, 42) : RGB(60, 60, 66) : h ? shade(hue, a * (0.75f - 0.4f * (float)h / (float)hh + 0.3f * l), 0.5f * l) : shade(hue, a, 0.25f + 0.65f * l);
+                    int32_t t_ = h ? hh - h < 4 ? hh - h : 4 : cap, j;
+                    for (j = 0; j < hits; j++) cv_rect(x + 1 + j * 12 / hits, top + h, w > 1 ? w : 1, t_, c);
+                }
+                if (n == lane && ((n == DR_BASS && p->note[k]) || dl_any(p, n, k))) { cv_rect(x + 5, y + H - 4, 3, 1, C_WHITE); cv_rect(x + 6, y + H - 5, 1, 3, C_WHITE); }         /* something of its own */
                 if (dl_when(p, n, k)) { cv_rect(x + 3, y + 1, 2, 2, C_WHITE); cv_rect(x + 8, y + 1, 2, 2, C_WHITE); }
             }
-            if (n == lane && k == dcur) { cv_rect(x, y, 13, 1, C_WHITE); cv_rect(x, y + H - 1, 13, 1, C_WHITE); cv_rect(x, y, 1, H, C_WHITE); cv_rect(x + 12, y, 1, H, C_WHITE); }
+            if (n == lane && k == dcur) corners(x, y, H, H > 40 ? 10 : 6);
         }
     }
-    for (i = 0; i < bars && bars > 1; i++) cv_rect(120 - bars * 8 + i * 16, 134, 13, 5, i == bar ? shade(H_SEQ + (i & 3), 1.0f, 0.1f) : here >= 0 && i == here / 16 ? C_GRAY : C_DIM);
+    for (i = 0; i < bars && bars > 1; i++) cv_rect(120 - bars * 8 + i * 16, 134, 13, i == bar ? 5 : 3, i == bar ? shade(H_SEQ + (i & 3), 1.0f, 0.1f) : here >= 0 && i == here / 16 ? C_GRAY : C_DIM);
 }
 static void view_song(void)              /* the song's entries, eight a row: the pattern, and how often under it; the one the knobs are at framed, the one playing lit */
 {
@@ -2654,7 +2704,7 @@ static void draw_view(uint32_t now)
     if (sp.at) view_speed();
     else if (ui.punch || pkeys) view_punch();
     else if (pg.view == V_SEQ && pg.sub == 5 && !ui.lock && !trk) view_song();
-    else if (pg.view == V_DRUM) view_drums();
+    else if (pg.view == V_DRUM) view_drums(now);
     else if (pg.view == V_SEQ || ui.lock || trk) view_seq(now);
     else if (dsp_view.playing == set.eng) {
         if (set.eng == ENG_ORBIT) view_orbit(dt);
@@ -2882,6 +2932,7 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "dcur")) *got = dcur;
     else if (!strcmp(what, "dstep")) *got = dsp_view.dstep;
     else if (!strcmp(what, "dhits")) *got = (int)(dsp_view.dhit[0] + dsp_view.dhit[1] + dsp_view.dhit[2] + dsp_view.dhit[3]);
+    else if (!strcmp(what, "dat")) *got = dsp_view.dat[lane] == 0xFFFFu ? -1 : dsp_view.dat[lane];
     else if (!strcmp(what, "bhits")) *got = (int)dsp_view.dhit[DR_BASS];
     else if (!strcmp(what, "bnote")) *got = cur_drum()->note[dcur];
     else if (!strcmp(what, "bpitch")) *got = dsp_bass.pitch;

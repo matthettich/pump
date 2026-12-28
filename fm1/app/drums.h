@@ -288,10 +288,11 @@ static HOT void drums_half(int hh)            /* a pass each for the sine, the n
 static struct { int k, left[NLANE], skip, note, muted, pass; float next[NLANE], gap[NLANE], vel[NLANE]; } ds = {.k = -1};           /* the steps: skip: lanes just recorded ahead of theirs; note: the bass's; pass: how often they have gone round */
 static void drums_quiet(void) { int n; for (n = 0; n < NDRUM; n++) { dv[n].on = 0; ds.left[n] = 0; dv[n].left = 0; dv[n].s1 = dv[n].s2 = dv[n].held = 0.0f; } bs.on = ds.left[DR_BASS] = 0; duck_to = duck_now = 0.0f; }
 /* ---- their steps: as long as the synth's and beginning with them, but their pattern has a length of its own and goes round by itself */
-static void drum_strike(int n, float vel, int accent, int note, uint32_t have)
+static void drum_strike(int n, float vel, int accent, int note, uint32_t have, int at)       /* at: where it is, as dat */
 {
     dl_have = have;
     if (n == DR_BASS) bass_hit(note, vel, accent); else drum_hit(n, vel, accent);
+    dsp_view.dat[n] = (uint16_t)at;
     dsp_view.dhit[n]++;
 }
 static void locks_of(const drum_pat_t *p, int k);
@@ -309,7 +310,7 @@ static void drums_step(int pat, float beat)              /* beat: sq.beats now *
         if (!(s & 3u) || ds.skip >> n & 1 || dsp_kit.mute >> n & 1u || (dl.have[n] >> DL_WHEN & 1u ? !seq_when(dl.v[n][DL_WHEN] & 15, ds.pass) : rng_uni(&dr_rng) * 8.0f >= (float)DS_CHANCE(s))) continue;
         ds.vel[n] = (s & 3u) == DS_SOFT ? 0.45f : (s & 3u) == DS_HIT ? 0.78f : 1.0f;
         if (n == DR_BASS) ds.note = p->note[ds.k];
-        drum_strike(n, ds.vel[n], (s & 3u) == DS_ACCENT, ds.note, dl.have[n]);
+        drum_strike(n, ds.vel[n], (s & 3u) == DS_ACCENT, ds.note, dl.have[n], sq.pat << 6 | ds.k);
         ds.left[n] = (int)hits - 1; ds.gap[n] = gap / (float)hits; ds.next[n] = beat + ds.gap[n];
     }
     ds.skip = 0;
@@ -317,11 +318,12 @@ static void drums_step(int pat, float beat)              /* beat: sq.beats now *
 static void drums_more(float beat)                       /* several in a step */
 {
     int n;
-    for (n = 0; n < NLANE; n++) if (dsp_kit.mute >> n & 1u) ds.left[n] = 0; else if (ds.left[n] > 0 && beat >= ds.next[n]) { ds.left[n]--; ds.next[n] += ds.gap[n]; drum_strike(n, ds.vel[n] * 0.8f, 0, ds.note, dl.have[n]); }
+    for (n = 0; n < NLANE; n++) if (dsp_kit.mute >> n & 1u) ds.left[n] = 0; else if (ds.left[n] > 0 && beat >= ds.next[n]) { ds.left[n]--; ds.next[n] += ds.gap[n]; drum_strike(n, ds.vel[n] * 0.8f, 0, ds.note, dl.have[n], sq.pat << 6 | ds.k); }
 }
 static volatile uint32_t dqw, dqr;
 static volatile uint16_t dq[16];          /* the lane, the bass's note << 3, how hard << 10; lane 7: a step as it is, its number << 3, and */
 static volatile uint8_t dqs[16];          /* its lane, and the pattern << 3 */
+volatile uint16_t dsp_dhand = 0xFFFFu;
 void dsp_drum_key(int lane, int vel)                     /* the main loop: a drum by hand; recorded while it plays, if REC is on */
 {
     if (dqw - dqr >= 16u) return;
@@ -355,7 +357,8 @@ static void locks_of(const drum_pat_t *p, int k)     /* a step's locks into dl *
 }
 static void drum_in(int n, float vel, int note)
 {
-    drum_strike(n, vel, vel > 0.85f, note, 0u);
+    int at = sq.on ? 0xFFFF : dsp_dhand;
+    dsp_dhand = 0xFFFFu;
     if (dsp_rec && sq.on) {
         drum_pat_t *p = &dsp_drum[sq.pat];
         int len = clampi(p->len, 1, NSTEP), ahead = sq.t >= seq_start(&dsp_pat[sq.pat], sq.k + 1) - 0.5f, k = ds.k < 0 ? 0 : ahead ? (ds.k + 1) % len : ds.k % len;
@@ -363,7 +366,9 @@ static void drum_in(int n, float vel, int note)
         p->s[n][k] = (uint8_t)((p->s[n][k] & 3u ? p->s[n][k] & ~3u : 0u) | (vel > 0.85f ? DS_ACCENT : vel < 0.5f ? DS_SOFT : DS_HIT));
         if (n == DR_BASS) p->note[k] = (uint8_t)note;
         dsp_seq_edits++;
+        at = sq.pat << 6 | k;
     }
+    drum_strike(n, vel, vel > 0.85f, note, 0u, at);
 }
 static void drum_keys(void)               /* each block, playing or not */
 {
@@ -377,7 +382,7 @@ static void drum_keys(void)               /* each block, playing or not */
             int n = (int)(w & 7u), k = (int)(q >> 3 & 63u);
             if (sq.on) continue;         /* (the steps have dl then) */
             locks_of(p, k);
-            drum_strike(n, (float)((q >> 10) * 2u + 1u) / 127.0f, (q >> 10) > 54u, p->note[k], dl.have[n]);
+            drum_strike(n, (float)((q >> 10) * 2u + 1u) / 127.0f, (q >> 10) > 54u, p->note[k], dl.have[n], (int)(w >> 3 & 7u) << 6 | k);
             continue;
         }
         drum_in((int)(q & 7u), (float)((q >> 10) * 2u + 1u) / 127.0f, (int)(q >> 3 & 127u)); }
