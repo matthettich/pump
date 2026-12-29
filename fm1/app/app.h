@@ -7,6 +7,7 @@
 #define APP_SPLASH_RGB RGB(150, 110, 255)
 #define APP_BLOCK 256u                   /* 5.8 ms at 44.1 kHz */
 #define FM1B_ERASE_SLICED 1              /* a save erases the flash in windows of 1 ms, the sound on between them */
+#define APP_STORE_BOUNCE 1               /* the store works through one 256-byte page, not a whole object: 3.6 KB of RAM less (r73); the same flash */
 #define APP_TOUCH                        /* velocity from the keys */
 
 enum { OBJ_SETTINGS, OBJ_PANEL, OBJ_SEQ, OBJ_LOCK, OBJ_USER, OBJ_USER2, OBJ_DRUM, OBJ_BASS, OBJ_DRUMX, OBJ_TWO, OBJ_TWOLOCK, OBJ_MOD, OBJ_GROW, OBJ_NOBJ };
