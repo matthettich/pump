@@ -123,6 +123,7 @@ int main(void)
         dsp_two(ENG_OPL, OL_PRESET[0].v, 1); dsp_patn = p2; run(8);
         b1 = dsp_pat[p2]; b2 = dsp_pat2[p2];
         dsp_grow2[p2][0] = 100; dsp_grow2[p2][1] = 0; dsp_grow2[p2][2] = GW_NOTES; memset(heard2, 0, sizeof heard2);
+        { int was, n0; rounds(1); was = tw.pass; n0 = dsp_grown_on_n(1, p2); for (k = 0; k < 3; k++) { rounds(1); is(dsp_grown_on_n(1, p2) - n0 <= 2 * (tw.pass - was), "at most two a round of its own"); } }      /* (after the first: the pattern is chosen at the end of a round) */
         for (k = 0; k < 30; k++) { rounds(1); if (dsp_grown_on_n(1, p2) > most2) most2 = dsp_grown_on_n(1, p2); }
         printf("second track GROW 100 HOME 0 NOTES: %d at most, %d now\n", most2, dsp_grown_on_n(1, p2));
         is(most2 >= 6, "the second track grows (its rounds: 7 steps, more than two a synth's round)");
@@ -154,6 +155,17 @@ int main(void)
         dsp_grow2[p2][0] = 100; for (k = 0; k < 40 && dsp_grown_on_n(1, p2) < 2; k++) rounds(1);
         dsp_grow2[p2][0] = 0; dsp_grow2_do[p2] = GD_HOME; dsp_grow_do[p2] = GD_HOME; run(2);
         is(!dsp_grown_on_n(0, p2) && !dsp_grown_on_n(1, p2), "BACK HOME, both");
+        /* a pattern each round (a song of two): its round ends with the synth's, and still counts */
+        {
+            int p3 = 3;
+            dsp_pat[p3] = dsp_pat[p2]; dsp_pat2[p3] = dsp_pat2[p2]; dsp_pat2[p2].steps = dsp_pat2[p3].steps = 16;
+            for (i = 7; i < 16; i++) { dsp_pat2[p2].s[i] = dsp_pat2[p2].s[i - 7]; dsp_pat2[p3].s[i] = dsp_pat2[p3].s[i - 7]; }
+            dsp_grow2[p2][0] = dsp_grow2[p3][0] = 100; dsp_grow2[p2][1] = dsp_grow2[p3][1] = 0; dsp_grow2[p3][2] = GW_OCTAVES;
+            dsp_seq_moves[p2]++; dsp_two_moves[p2]++; dsp_two_moves[p3]++;
+            for (k = 0; k < 8; k++) { int cur = sq.pat, g = 0; dsp_patn = cur == p2 ? p3 : p2; while (sq.pat == cur && g++ < 2000) run(1); }      /* (the next chosen as each begins: every round another) */
+            is(dsp_grown_on_n(1, p2) > 0 && dsp_grown_on_n(1, p3) > 0, "patterns taking turns: the second track's rounds still grow");
+            dsp_grow2[p2][0] = dsp_grow2[p3][0] = 0; dsp_grow2_do[p2] = dsp_grow2_do[p3] = GD_HOME; run(2);
+        }
         dsp_two(-1, 0, 1); run(4); dsp_patn = 0;
     }
 

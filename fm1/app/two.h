@@ -249,6 +249,7 @@ static void two_gone(void)               /* another sound, or none, from here on
 #define TK tr1                           /* tr1's own again */
 /* from the rest of the render: each points tk at it, and back */
 #define TWO(what) do { tk = &tr2; what; tk = &tr1; } while (0)
+static void two_round_end(int pat) { if (tw.en >= 0 && tw.k >= 0 && tw.k + 1 >= dsp_pat2[pat].steps) grow_round(1, pat); }      /* the synth's round is over and another pattern begins: if this track had played its last step, its round is over too (GROW) */
 static void two_begin(void) { tw.k = -1; tw.pass = tw.nwas = tw.skip = 0; if (tw.en >= 0) TWO(tw.reps = 0; two_untie(sq.beats)); }      /* a pattern begins */
 static void two_top(void) { while (tw.rn > 0) two_rec_end(0); if (tw.en >= 0) TWO(two_quiet()); }           /* before the beats are counted from 0 again */
 static void two_stop(void) { two_top(); if (tw.en >= 0) TWO(two_lock(0, -1)); }

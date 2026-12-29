@@ -38,6 +38,7 @@ static void punch_step(int begins);
 static void drums_more(float beat);
 static void bass_stop(void);
 static void two_begin(void);            /* the second track (two.h) */
+static void two_round_end(int pat);
 static void two_top(void);
 static void two_stop(void);
 static void two_step(int pat, float beat);
@@ -209,7 +210,7 @@ static void seq_tick(void)               /* a chunk */
         seq_onward();
         grow_round(0, was);                 /* (GROW: once a round, before the next begins) */
         sq.pass = sq.pat == was ? sq.pass + 1 : 0;
-        if (sq.pat != was) { p = &dsp_pat[sq.pat]; if (p->steps < 1 || p->steps > NSTEP) p->steps = 16; sq.skip = -1; drums_begin(); two_begin(); }
+        if (sq.pat != was) { p = &dsp_pat[sq.pat]; if (p->steps < 1 || p->steps > NSTEP) p->steps = 16; sq.skip = -1; drums_begin(); two_round_end(was); two_begin(); }
     }
     drums_more(sq.beats); two_tick(sq.beats);
     if (vm.mode == M_POLY) seq_offs();   /* (one voice: the next note first, so LEGATO slides into it) */

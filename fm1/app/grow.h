@@ -11,7 +11,7 @@ volatile uint8_t dsp_grow_do[NPAT], dsp_grow2_do[NPAT];  /* the main loop asks: 
 volatile uint32_t dsp_grow_kept;         /* goes up when KEEP has written a pattern, either track's */
 typedef struct { uint8_t n, at[NGROW]; int8_t by[NGROW]; uint32_t mv; } grown_t;      /* at: step << 2 | which of its notes; by: semitones */
 static grown_t gr[2][NPAT];
-static rng_t gr_rng = {0x6A0Bu};
+static rng_t gr_rng[2] = {{0x6A0Bu}, {0x2C6Du}};       /* (a track's own: the other's rounds don't change its choices) */
 #define GR (gr[t][pat])
 static const pat_t *grow_pat(int t, int pat) { return t ? &dsp_pat2[pat] : &dsp_pat[pat]; }
 static uint32_t grow_mv(int t, int pat) { return t ? dsp_two_moves[pat] : dsp_seq_moves[pat]; }
@@ -44,7 +44,7 @@ static void grow_set(int t, int pat, int step, int which, int by)
     for (i = 0; i < GR.n && GR.at[i] != a; i++) { }
     if (!by) { if (i < GR.n) { GR.n--; GR.at[i] = GR.at[GR.n]; GR.by[i] = GR.by[GR.n]; } return; }
     if (i == GR.n) {
-        if (i == NGROW) i = (int)(rng_uni(&gr_rng) * (float)NGROW) % NGROW;      /* (full: one of the changes makes way, back where it was) */
+        if (i == NGROW) i = (int)(rng_uni(&gr_rng[t]) * (float)NGROW) % NGROW;      /* (full: one of the changes makes way, back where it was) */
         else GR.n++;
     }
     GR.at[i] = (uint8_t)a; GR.by[i] = (int8_t)by;
@@ -58,15 +58,15 @@ static void grow_one(int t, int pat)            /* a note somewhere becomes anot
 {
     const pat_t *p = grow_pat(t, pat);
     int i, k = -1, w, n, at, by, to, way = grow_set_of(t, pat)[2];
-    for (i = 0; i < 8 && k < 0; i++) { int j = (int)(rng_uni(&gr_rng) * (float)p->steps); if (j < p->steps && p->s[j].n[0] && p->s[j].len) k = j; }
+    for (i = 0; i < 8 && k < 0; i++) { int j = (int)(rng_uni(&gr_rng[t]) * (float)p->steps); if (j < p->steps && p->s[j].n[0] && p->s[j].len) k = j; }
     if (k < 0) return;
     for (n = 0; n < 4 && p->s[k].n[n]; n++) { }
-    w = (int)(rng_uni(&gr_rng) * (float)n) % n;
+    w = (int)(rng_uni(&gr_rng[t]) * (float)n) % n;
     at = p->s[k].n[w]; by = grow_by(t, pat, k, w);
-    if (way == GW_OCTAVES || (way == GW_BOTH && rng_uni(&gr_rng) < 0.3f)) to = by >= 12 ? at + by - 12 : by <= -12 ? at + by + 12 : at + by + (rng_bi(&gr_rng) > 0.0f ? 12 : -12);
+    if (way == GW_OCTAVES || (way == GW_BOTH && rng_uni(&gr_rng[t]) < 0.3f)) to = by >= 12 ? at + by - 12 : by <= -12 ? at + by + 12 : at + by + (rng_bi(&gr_rng[t]) > 0.0f ? 12 : -12);
     else {                               /* another of its notes, the nearest way there */
         int j, m = -1;
-        for (i = 0; i < 8 && m < 0; i++) { j = (int)(rng_uni(&gr_rng) * (float)p->steps); if (j < p->steps && p->s[j].n[0] && p->s[j].n[0] != at + by) m = p->s[j].n[0] + grow_by(t, pat, j, 0); }
+        for (i = 0; i < 8 && m < 0; i++) { j = (int)(rng_uni(&gr_rng[t]) * (float)p->steps); if (j < p->steps && p->s[j].n[0] && p->s[j].n[0] != at + by) m = p->s[j].n[0] + grow_by(t, pat, j, 0); }
         if (m < 0) return;
         to = m;
         while (to - (at + by) > 7) to -= 12;
@@ -83,9 +83,9 @@ static void grow_round(int t, int pat)   /* the render: track t's pattern pat ha
     grow_fresh(t, pat);
     g = clampi(grow_set_of(t, pat)[0], 0, 100); h = clampi(grow_set_of(t, pat)[1], 0, 100);
     for (i = GR.n - 1; i >= 0; i--)             /* HOME: each change may go back, the more likely the higher it is */
-        if (rng_uni(&gr_rng) * 133.0f < (float)h) grow_set(t, pat, GR.at[i] >> 2, GR.at[i] & 3, 0);
-    if (rng_uni(&gr_rng) * 100.0f < (float)g) grow_one(t, pat);                    /* a note, */
-    if (g > 50 && rng_uni(&gr_rng) * 50.0f < (float)(g - 50)) grow_one(t, pat);     /* and above half way sometimes two */
+        if (rng_uni(&gr_rng[t]) * 133.0f < (float)h) grow_set(t, pat, GR.at[i] >> 2, GR.at[i] & 3, 0);
+    if (rng_uni(&gr_rng[t]) * 100.0f < (float)g) grow_one(t, pat);                    /* a note, */
+    if (g > 50 && rng_uni(&gr_rng[t]) * 50.0f < (float)(g - 50)) grow_one(t, pat);     /* and above half way sometimes two */
 }
 static void grow_asked(void)             /* the render, once a block: what the main loop has asked for */
 {
