@@ -72,3 +72,13 @@ wait 900
 expect grow 100
 expect home 0
 expect way 0
+# EDIT held brings back this pattern's GROW, HOME and WAY as saved
+expect sub 7
+turn K1 -100
+wait 60
+expect grow 0
+press EDIT
+wait 1000
+release EDIT
+wait 200
+expect grow 100

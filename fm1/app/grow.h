@@ -40,6 +40,11 @@ static void grow_set(int pat, int step, int which, int by)
     }
     gr[pat].at[i] = (uint8_t)a; gr[pat].by[i] = (int8_t)by;
 }
+static void grow_drop(int pat, int step)        /* a note recorded into the step: what had grown there is gone, the others stay */
+{
+    int i;
+    for (i = gr[pat].n - 1; i >= 0; i--) if (gr[pat].at[i] >> 2 == step) grow_set(pat, step, gr[pat].at[i] & 3, 0);
+}
 static void grow_one(int pat)            /* a note somewhere becomes another of the pattern's, or goes up or down an octave */
 {
     const pat_t *p = &dsp_pat[pat];

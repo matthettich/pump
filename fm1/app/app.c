@@ -427,11 +427,11 @@ static int mods_save(void)
 }
 /* GROW's settings, an object of their own: older versions leave it alone */
 static uint8_t grows_kept;               /* the flash has them, or may have */
-static void grows_load(void)
+static void grows_load(int only)         /* all, or (only >= 0) that pattern's */
 {
     int i, ok = store_get(OBJ_GROW, &pats, sizeof(grows_t)) == (int)sizeof(grows_t) && pats.w.magic == GROW_MAGIC;
     if (ok) grows_kept = 1;
-    for (i = 0; i < NPAT; i++) {
+    for (i = 0; i < NPAT; i++) if (only < 0 || i == only) {
         int fine = ok && pats.w.g[i][0] <= 100 && pats.w.g[i][1] <= 100 && pats.w.g[i][2] <= GW_BOTH;
         dsp_grow[i][0] = fine ? pats.w.g[i][0] : 0; dsp_grow[i][1] = fine ? pats.w.g[i][1] : 50; dsp_grow[i][2] = fine ? pats.w.g[i][2] : GW_BOTH;
     }
@@ -818,7 +818,7 @@ void app_init(void)
     drums_load(-1);
     two_load(-1);
     mods_load(-1);
-    grows_load();
+    grows_load(-1);
     two_send(1);
     ui.pdirty = ui.torn != 0;            /* (the next SAVE mends it) */
     user_scan();
@@ -1791,6 +1791,7 @@ static void snap_back(void)              /* EDIT held: the pattern on the page, 
     set.arp[AR_TEMPO] = tempo;
     set_settle();
     mod_keep(); mods_load(set.eng);      /* (the other engines' stay; MOD MAKE's DICE to the left goes back) */
+    grows_load(n);                       /* (this pattern's GROW, HOME and WAY; the others' stay) */
     send_play();
     key_done();
     dsp_rec = 0;                         /* (the render writes no note into it meanwhile) */
@@ -2724,7 +2725,10 @@ static SMALL void view_seq(uint32_t now)
         if (st / 16 != bar || st >= p->steps || !(n = p->s[st].n[w])) continue;
         n = clamp(n + by, lo, hi);
         add_box(9 + (st & 15) * 14, NOTE_Y(n) + 1, 11, 2, RGB(120, 255, 170));
-        add_box(14 + (st & 15) * 14, by > 0 ? NOTE_Y(n) + 3 : NOTE_Y(clamp(p->s[st].n[w], lo, hi)) + 3, 1, (int32_t)(by > 0 ? by : -by) * 80 / (hi - lo), RGB(40, 110, 70));
+        {   /* (both ends as drawn: the moved one may be held inside the range) */
+            int32_t y0 = NOTE_Y(clamp(p->s[st].n[w], lo, hi)) + 3, y1 = NOTE_Y(n) + 3;
+            if (y0 != y1) add_box(14 + (st & 15) * 14, y0 < y1 ? y0 : y1, 1, y0 < y1 ? y1 - y0 : y0 - y1, RGB(40, 110, 70));
+        }
     }
     if (here >= 0 && here / 16 == bar) {             /* the beam, and the light it drags behind it */
         int32_t x = 8 + (here & 15) * 14 + (int32_t)(run * 14.0f);

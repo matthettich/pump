@@ -136,7 +136,7 @@ static void seq_hit(const pat_t *p, int k, float at, float most, int last)      
         for (i = 0; i < 4; i++)
             if (p->s[from].n[i]) {
                 int g = gr[pat].n ? grow_by(pat, from, i) : 0, n = clampi(p->s[from].n[i] + g + p->transpose + up, 1, 127);     /* (GROW's) */
-                seq_note(p->s[from].n[i] + g + p->transpose + up, (float)s->vel * (1.0f / 127.0f) * sq.loud, at + len, s->slide && nwas ? was[sq.nwas < nwas ? sq.nwas : nwas - 1] : 0);
+                seq_note(n, (float)s->vel * (1.0f / 127.0f) * sq.loud, at + len, s->slide && nwas ? was[sq.nwas < nwas ? sq.nwas : nwas - 1] : 0);
                 sq.was[sq.nwas++] = (uint8_t)n;
             }
     }
@@ -341,7 +341,7 @@ static void rec_on(int note, float vel)
         int i;
         if (sq.entry == 8) return;
         s = &p->s[sq.ec];                /* (where its first key went, whatever is chosen meanwhile) */
-        if (sq.entry++ == 0) { s->n[0] = s->n[1] = s->n[2] = s->n[3] = 0; if (!s->len) s->len = 3; }
+        if (sq.entry++ == 0) { s->n[0] = s->n[1] = s->n[2] = s->n[3] = 0; if (!s->len) s->len = 3; grow_drop(sq.ep, sq.ec); }
         for (i = 0; i < sq.entry - 1 && sq.en[i] != note; i++) { }
         if (i < sq.entry - 1) sq.entry--; else sq.en[i] = (uint8_t)note;     /* (a pitch is one note, a key's and MIDI's together: the first let go of ends it, as it does its sound) */
         rec_put(s, note - p->transpose, vel);
@@ -355,6 +355,7 @@ static void rec_on(int note, float vel)
         k %= p->steps;
         s = &p->s[k];
         if (!s->n[0]) s->len = 2;
+        grow_drop(sq.pat, k);            /* (GROW's offsets were for the notes that were there) */
         rec_put(s, note - p->transpose, vel);
         /* the same pitch again without a release between (the arpeggiator at a full GATE) ends the one before; those whose step has
          * been moved are done with */

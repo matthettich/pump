@@ -82,6 +82,32 @@ int main(void)
     dsp_seq_moves[0]++; run(1); dsp_grow[0][0] = 0; run(1);
     is(dsp_grown_n(0) == 0, "steps moved (SHIFT, DICE): what grew is gone");
 
+    /* a note entered by hand into a step that has grown: its offsets go, the others' stay */
+    dsp_grow[0][0] = 100; dsp_grow[0][1] = 0; while (dsp_grown_n(0) < 4) rounds(1);
+    dsp_grow[0][0] = 0; dsp_play = 0; run(4);
+    {
+        int st, w, by, at, other = 0;
+        dsp_grown(0, 0, &at, &w, &by);
+        for (i = 0; i < dsp_grown_n(0); i++) { dsp_grown(0, i, &st, &w, &by); other += st != at; }
+        dsp_rec = 1; dsp_cur = at; dsp_midi(0x90, 70, 100); run(2); dsp_midi(0x80, 70, 0); run(2); dsp_rec = 0;
+        for (fine = 1, n = 0, i = 0; i < dsp_grown_n(0); i++) { dsp_grown(0, i, &st, &w, &by); if (st == at) fine = 0; n++; }
+        is(fine && n == other, "a note recorded into a grown step plays as recorded; the other steps keep theirs");
+    }
+    dsp_patn = 0; dsp_play = 1; run(4);
+    /* held at the top, not left out: 100 + 24 + 12 plays 127 */
+    {
+        int top = 0;
+        dsp_grow_do[0] = GD_HOME; run(2);
+        before = dsp_pat[0];
+        for (i = 0; i < 16; i++) { dsp_pat[0].s[i].n[0] = 100; dsp_pat[0].s[i].n[1] = 0; }
+        dsp_pat[0].transpose = 24; dsp_grow[0][0] = 100; dsp_grow[0][2] = GW_OCTAVES; memset(heard, 0, sizeof heard);
+        while (dsp_grown_n(0) < 1) rounds(1);
+        for (k = 0; k < 4; k++) { int has = 0; for (i = 0; i < dsp_grown_n(0); i++) { int st, w, by; dsp_grown(0, i, &st, &w, &by); has |= by > 0; } if (has) break; rounds(1); }
+        rounds(2); top = heard[3] >> 31 & 1u;
+        is(top, "a note grown past the top is held at 127, not left out");
+        dsp_grow[0][0] = 0; dsp_grow_do[0] = GD_HOME; dsp_pat[0] = before; dsp_pat[0].transpose = 0; dsp_grow[0][2] = GW_NOTES; run(2);
+    }
+
     /* the others: a pattern grows only its own; an empty one grows nothing */
     is(dsp_grown_n(1) == 0, "another pattern is left alone");
     dsp_grow[1][0] = 100; dsp_patn = 1; rounds(10); is(dsp_grown_n(1) == 0, "an empty pattern grows nothing");
