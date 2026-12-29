@@ -515,37 +515,33 @@ typedef struct {
     rng_t rng;
 } mv_t;
 static mv_t mv[MODAL_VOICES];
-static float mratio[8][MM], mlevel[8][MM];
+static float mratio[MM], mlevel[MM];                           /* the model's partials and their levels (r73: its row alone, 2.7 KB less) */
+static int m_model = -1;
 static float m_rr[MM], m_a[MM], m_vib, m_pl[3], m_pr[3];       /* what the settings alone decide */
 static int m_modes;
 
-static void modal_tables(void)
+static void modal_tables(int model)      /* the same numbers r12 to r72 kept for all eight models, worked out when MODEL changes */
 {
     static const float bar[6] = {1.0f, 2.756f, 5.404f, 8.933f, 13.344f, 18.638f}, mar[5] = {1.0f, 3.99f, 10.07f, 17.5f, 26.6f};
     static const float mem[16] = {1.0f, 1.593f, 2.136f, 2.296f, 2.653f, 2.918f, 3.156f, 3.501f, 3.600f, 3.652f, 4.060f, 4.154f, 4.601f, 4.832f, 4.903f, 5.131f};
     static const float bell[12] = {0.5f, 1.0f, 1.183f, 1.506f, 2.0f, 2.514f, 2.662f, 3.011f, 4.166f, 5.433f, 6.796f, 8.215f};
     static const float gl[8] = {1.0f, 2.32f, 4.25f, 6.63f, 9.38f, 12.6f, 16.2f, 20.1f};
-    int k, a, b, last = 0;
+    static const uint8_t plate[MM] = {2, 5, 8, 10, 13, 17, 18, 20, 25, 26, 29, 32, 34, 37, 40, 41, 45, 50, 52, 53, 58, 61, 65, 68, 72, 73, 74, 80, 82, 85, 89, 90, 97, 98, 100, 101, 104, 106, 109, 113, 116, 117, 125, 128, 130, 136, 145, 149};       /* a square plate: the sums a^2 + b^2 (a, b 1 to 10) in order, as r72 searched for them */
+    int k;
+    if (model == m_model) return;
+    m_model = model;
     for (k = 0; k < MM; k++) {
         float n = (float)(k + 1);
-        int best = 1000;
-        for (a = 1; a <= 10; a++)                        /* a square plate: the next a^2 + b^2 */
-            for (b = 1; b <= 10; b++)
-                if (a * a + b * b > last && a * a + b * b < best) best = a * a + b * b;
-        last = best;
-        mratio[0][k] = k < 6 ? bar[k] : (2.0f * n + 1.0f) * (2.0f * n + 1.0f) / 9.0f;
-        mlevel[0][k] = fm_powf(n, -0.9f);
-        mratio[1][k] = k < 5 ? mar[k] : mar[4] * n * n / 25.0f;
-        mlevel[1][k] = k == 0 ? 1.0f : 0.5f * fm_powf(n, -1.1f);
-        mratio[2][k] = n; mlevel[2][k] = 1.0f / n;
-        mratio[3][k] = k < 16 ? mem[k] : mem[15] + (float)(k - 15) * 0.32f;
-        mlevel[3][k] = fm_powf(n, -0.6f);
-        mratio[4][k] = (float)best * 0.5f; mlevel[4][k] = fm_powf(n, -0.7f);
-        mratio[5][k] = k < 12 ? bell[k] : bell[11] + (float)(k - 11) * 1.32f;
-        mlevel[5][k] = k < 5 ? (k == 4 ? 1.0f : 0.7f) : 0.6f * fm_powf(n - 4.0f, -0.8f);
-        mratio[6][k] = 2.0f * n - 1.0f; mlevel[6][k] = 1.0f / (2.0f * n - 1.0f);
-        mratio[7][k] = k < 8 ? gl[k] : gl[7] + (float)(k - 7) * 4.3f;
-        mlevel[7][k] = fm_powf(n, -1.2f);
+        switch (model) {
+        case 0: mratio[k] = k < 6 ? bar[k] : (2.0f * n + 1.0f) * (2.0f * n + 1.0f) / 9.0f; mlevel[k] = fm_powf(n, -0.9f); break;
+        case 1: mratio[k] = k < 5 ? mar[k] : mar[4] * n * n / 25.0f; mlevel[k] = k == 0 ? 1.0f : 0.5f * fm_powf(n, -1.1f); break;
+        case 2: mratio[k] = n; mlevel[k] = 1.0f / n; break;
+        case 3: mratio[k] = k < 16 ? mem[k] : mem[15] + (float)(k - 15) * 0.32f; mlevel[k] = fm_powf(n, -0.6f); break;
+        case 4: mratio[k] = (float)plate[k] * 0.5f; mlevel[k] = fm_powf(n, -0.7f); break;
+        case 5: mratio[k] = k < 12 ? bell[k] : bell[11] + (float)(k - 11) * 1.32f; mlevel[k] = k < 5 ? (k == 4 ? 1.0f : 0.7f) : 0.6f * fm_powf(n - 4.0f, -0.8f); break;
+        case 6: mratio[k] = 2.0f * n - 1.0f; mlevel[k] = 1.0f / (2.0f * n - 1.0f); break;
+        default: mratio[k] = k < 8 ? gl[k] : gl[7] + (float)(k - 7) * 4.3f; mlevel[k] = fm_powf(n, -1.2f); break;
+        }
     }
 }
 /* v->stale: 1 the pitch alone moved, 2 anything else */
@@ -606,9 +602,10 @@ static void modal_apply(int fresh)
     int m, i, model = clampi((int)P[MO_MODEL], 0, 7);
     float st = 1.0f + P[MO_STRETCH] * 0.003f, x = P[MO_POSITION] * 0.005f + 0.0025f, br = P[MO_BRIGHT] * 0.012f;
     m_modes = clampi((int)P[MO_MODES], 1, MM); dsp_view.object = (uint8_t)model;
+    modal_tables(model);
     for (m = 0; m < m_modes; m++) {
-        m_rr[m] = fm_powf(mratio[model][m], st);
-        m_a[m] = mlevel[model][m] * (fm_fabsf(fm_sinf(FM_PI * (float)(m + 1) * x)) + 0.02f) * fm_powf(m_rr[m], br);
+        m_rr[m] = fm_powf(mratio[m], st);
+        m_a[m] = mlevel[m] * (fm_fabsf(fm_sinf(FM_PI * (float)(m + 1) * x)) + 0.02f) * fm_powf(m_rr[m], br);
     }
     for (m = 0; m < 3; m++) {                            /* mode 0 in the middle, 1 and 2 on the way out, the rest at SPREAD: */
         float pan = P[MO_SPREAD] * 0.01f * (float)(m + 1) / 3.0f;      /* the near and the far side's gains at a third, two and all */
@@ -2190,7 +2187,6 @@ void dsp_init(void)
     if (!ac1.rng.s) ac1.rng.s = 0xAC1Du;
     ac2.rng.s = 0xAC2Du;
     for (i = 0; i <= TAB; i++) sint[i] = fm_sinf(FM_TWO_PI * (float)i / (float)TAB);
-    modal_tables();
     coil_init();
     fx_init();
     for (i = 1; i <= WN; i++) {
