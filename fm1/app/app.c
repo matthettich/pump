@@ -3197,7 +3197,7 @@ static void draw_bars(uint32_t now)
         int np = pages(), at = pg.view == V_SOUND ? set.page : pg.sub - page_lo(), end = 84 + (np > 1 ? np * 6 : 0), tx = end + 4 > 136 ? end + 4 : 136, rx, mx;
         const char *word = dsp_rec ? "REC" : "PLAY";
         cv_text(8, 49, &FONT_XS, page_name(), C_GRAY);
-        for (k = 0; k < np && np > 1; k++) cv_rect(84 + k * 6, 55, 4, 4, k == at ? hue : C_DIM);
+        for (k = 0; k < np; k++) cv_rect(84 + k * 6, 55, 4, 4, k == at ? hue : C_DIM);
         t[0] = 0;
         if (ui.late) { cat(t, "LATE "); num(t, (int32_t)ui.late); }     /* blocks not ready in time since power-on: each one a click */
         else { cat(t, "P"); num(t, dsp_patn + 1); }

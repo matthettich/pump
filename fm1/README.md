@@ -78,6 +78,7 @@ Install files, newest last. Back up the unit first.
 | `firmware/pump-fm1-r68.fwsc` | the same, with a review's fixes | the same |
 | `firmware/pump-fm1-r69.fwsc` | GROW: a pattern that changes a little each time round | the same |
 | `firmware/pump-fm1-r70.fwsc` | the same, with a clearer screen: the page in the header, PLAY and REC at the bottom | the same |
+| `firmware/pump-fm1-r71.fwsc` | the same, with a review's fixes | the same |
 
 r2: the limiter sees a peak coming and turns down for it (it cut the tops off when loud notes lined up); COIL fades a ringing spring before another note takes it, and is 3 dB lower and lighter; LATE and a count take the place of CPU on the screen if a block was ever not ready in time.
 
@@ -198,6 +199,8 @@ r68: SAVE writes the patterns before the connections, so that a connection that 
 r69: GROW (`grow.h`), SEQ's eighth page: each time round the pattern changes a note or two and keeps the change; HOME pulls the changes back, KEEP writes them into the pattern. The synth's track only, for now. GROW, HOME and WAY are saved in an object of their own, which older versions leave alone; what has grown is not saved until KEEP. Presets sound as in r68. Also: a drum strike in the same block as a panic still moves what it is connected to.
 
 r70: the screen, after a design review. The header names the page (DRUMS 1 and the lane, PATTERN 1 and the engine, SONG) instead of the synth's sound; the bottom line shows PLAY or REC and the pattern, CPU only above 85 % and OCT only when not 0; knob values are bigger and white, a locked knob's name is on a white tag; SEQ's notes are in the engine's colour, the four colours mark only the beats; LOCKS is a white tag, REC red with a dot; the drums' lanes have their letters, K S H P B; the pages are always dots. The sound is r69's.
+
+r71: a page alone (BASS TONE) shows its dot too. The sound is r70's.
 
 **Going back to an older version:** save your own presets to a file with the presets page first. Before r19 the firmware doesn't know ACID, RING or FLANGE, before r22 not OPL, before r24 not SLIDE, WHEN and RAMP (it empties the steps with SLIDE or WHEN, notes and all, and a pattern with RAMP loses its sound and its locks; the presets page doesn't save patterns, so set these to OFF and ALWAYS, and SAVE, before going back), before r26 only one kit for all drums (with several, it starts from DEEP and the drums' knobs at 0; the beats stay), before r30 not GLOSS, before r27 not the bass, before r28 not the drums' locks, edits and new kits (it leaves these alone, plays the new kits as one of the old ones, and they are there again after an update, except the locks of beats changed meanwhile). It leaves out presets, patterns' sounds and locks that use what it doesn't know, and once it saves, they are gone, the mixed kits, the drums' knobs and their mutes too. r15's paste leaves the drums behind. r26 and before paste and empty beats without the bass, r27 without the locks: the bass that was there is back after an update. (SAVE writes the drums, the bass and the locks one after the other: if the power goes in between, look that pattern's bass over.) It also starts from its default sound.
 
