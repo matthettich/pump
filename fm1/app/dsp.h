@@ -102,6 +102,14 @@ extern volatile int dsp_fill;            /* a fill is held: WHEN's FILL */
 extern volatile int dsp_play, dsp_rec, dsp_cur, dsp_patn;       /* dsp_play 1 the button's, 2 MIDI's; dsp_cur the step to enter next */
 extern volatile uint32_t dsp_seq_moves[NPAT];            /* goes up when steps are moved or replaced (SHIFT, DICE, emptied) */
 extern volatile uint32_t dsp_seq_edits;                  /* goes up with every note recorded */
+/* GROW (grow.h): a pattern changes a note or two each time round and keeps it; HOME pulls it back. Main loop: dsp_grow, dsp_grow_do */
+enum { GW_NOTES, GW_OCTAVES, GW_BOTH };  /* WAY: another of the pattern's notes, an octave, either */
+enum { GD_NONE, GD_KEEP, GD_HOME };      /* KEEP: what has grown is written into the pattern; HOME: it is all back at once */
+extern uint8_t dsp_grow[NPAT][3];        /* GROW, HOME, WAY of each pattern */
+extern volatile uint8_t dsp_grow_do[NPAT];
+extern volatile uint32_t dsp_grow_kept;  /* goes up when KEEP has written a pattern */
+int dsp_grown_n(int pat);                /* how many of its notes have moved */
+int dsp_grown(int pat, int i, int *step, int *which, int *by);
 void dsp_clock(int st);                                  /* render context: MIDI's F8, FA, FB, FC */
 /* parameter locks (locks.h) */
 #define NLOCK 116                        /* a pattern */

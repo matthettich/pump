@@ -14,15 +14,27 @@ static struct { float add[NMOD + 1], lfo; uint8_t n, id[NMOD + 1]; } mo;       /
 float dsp_mod_sec(int time) { return 0.01f * fm_exp2f(0.0996578f * (float)clampi(time, 0, 100)); }       /* 10 ms .. 10 s */
 static int mod_both(int from) { return !(from <= MF_TWO || from == MF_VEL); }      /* it goes both ways */
 static int mod_lane(int from) { return from >= MF_KICK && from <= MF_TWO ? from - MF_KICK : from >= MF_RKICK && from <= MF_RTWO ? from - MF_RKICK : -1; }
+static uint16_t mod_count(int from)          /* the strikes so far of what a connection follows */
+{
+    int ln = mod_lane(from);
+    return (uint16_t)(ln < 0 ? 0u : ln < NLANE ? dsp_view.dhit[ln] : dsp_view.tnotes);
+}
+static void mod_reset(int i, int from)       /* as when it was made: at rest, and what was struck until now counted */
+{
+    md[i].from = (uint8_t)from; md[i].of = (uint8_t)eng; md[i].seen = mod_count(from); md[i].at = (uint16_t)(mod_now - 1u);
+    md[i].v = md[i].a = 0.0f; md[i].b = from == MF_CHAOS ? 1.0f : 0.0f; md[i].c = from == MF_CHAOS ? 20.0f : 0.0f;
+}
+static void mod_panic(void)                  /* CC 120: what a drum threw is back, and a strike after it, in the same block, still counts */
+{
+    int i;
+    for (i = 0; i < NMOD; i++) if (md[i].from != MF_NONE) mod_reset(i, md[i].from);
+}
 static float mod_w(int i, const mod_t *m)            /* brought up to this chunk */
 {
     float dt, k;
     int ln = mod_lane(m->from), el;
-    uint16_t n = (uint16_t)(ln < 0 ? 0u : ln < NLANE ? dsp_view.dhit[ln] : dsp_view.tnotes);
-    if (md[i].from != m->from || md[i].of != eng) {
-        md[i].from = m->from; md[i].of = (uint8_t)eng; md[i].seen = n; md[i].at = (uint16_t)(mod_now - 1u);
-        md[i].v = md[i].a = 0.0f; md[i].b = m->from == MF_CHAOS ? 1.0f : 0.0f; md[i].c = m->from == MF_CHAOS ? 20.0f : 0.0f;
-    }
+    uint16_t n = mod_count(m->from);
+    if (md[i].from != m->from || md[i].of != eng) mod_reset(i, m->from);
     el = (int)(uint16_t)(mod_now - md[i].at);
     if (!el) return md[i].v;
     md[i].at = (uint16_t)mod_now;

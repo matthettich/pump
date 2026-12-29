@@ -1,0 +1,74 @@
+# GROW: the page, a pattern that changes as it plays, KEEP and BACK HOME, what is saved and comes back
+wait 900
+tap REC
+wait 60
+key 7 down
+wait 40
+key 7 up
+wait 40
+key 11 down
+wait 40
+key 11 up
+wait 40
+key 14 down
+wait 40
+key 14 up
+wait 40
+key 9 down
+wait 40
+key 9 up
+wait 40
+tap REC
+wait 60
+expect filled 4
+turn SELECT 9
+wait 60
+expect sub 7
+expect grow 0
+expect home 50
+expect way 2
+expect grows 0
+turn K1 100
+turn K2 -100
+turn K3 -2
+wait 60
+expect grow 100
+expect home 0
+expect way 0
+expect dirty 1
+tap PLAY
+wait 9000
+shot grow.png
+expect grows 1
+# KEEP: written into the pattern, which is to be saved; nothing left over
+turn K4 1
+wait 60
+expect grows 0
+expect pdirty 1
+# GROW at 0 and HOME at most: nothing more moves
+turn K1 -100
+turn K2 100
+wait 60
+expect grow 0
+wait 3000
+expect grows 0
+tap PLAY
+wait 60
+# BACK HOME at once
+turn K1 100
+turn K2 -100
+tap PLAY
+wait 9000
+expect grows 1
+turn K4 -1
+wait 60
+expect grows 0
+tap PLAY
+wait 60
+tap SAVE
+wait 300
+reboot
+wait 900
+expect grow 100
+expect home 0
+expect way 0

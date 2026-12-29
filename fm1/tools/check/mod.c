@@ -1,5 +1,5 @@
 /* modulation (mod.h): every source onto every setting that can be moved, pitch and level, in all engines: finite, the settings come back,
- * a kick is there in the next block and gone after TIME, a silent drum still moves things, two on one setting add up.
+ * a kick is there in the next block and gone after TIME, a kick in a panic's block still counts, a silent drum still moves things, two on one setting add up.
  * gcc -O1 -g -fsanitize=address,undefined -DPLAT_HOST -I$FM1_BASE/include mod.c ../../app/zip_frames.c -lm */
 #include "../../app/dsp.c"
 #include "cores.h"
@@ -59,6 +59,11 @@ int main(void)
         put(e, 0, MF_KICK, 2, -100, 40); run(2); dsp_midi(0x90, 60, 110); run(10); dsp_drum_key(DR_KICK, 127); run(1); is(lf.trem < 0.3f, "the kick ducks the level", e); run(90); is(lf.trem == 1.0f, "which comes back", e);
         put(e, 0, MF_RKICK, 3 + i, 80, 0); for (f = 0; f < 12 && P[i] == base[i]; f++) { dsp_drum_key(DR_KICK, 127); run(4); } is(P[i] != base[i], "another place at a kick", e);
         dsp_panic(); run(2); is(P[i] == base[i], "a panic takes it back", e);
+        /* a kick after a panic, in the same block, still moves it (both wait for the render: the panic is first) */
+        put(e, 0, MF_KICK, 3 + i, 40 * k, 40); run(80);
+        dsp_midi(0xB0u, 120u, 0u); dsp_midi(0xF1u, 36u, 127u); run(2);
+        is(fabsf(spec_norm(&SPECS[e][i], P[i]) - was) > 0.3f, "a kick in the panic's block", e);
+        run(100);
         put(e, 0, 0, 0, 0, 0); dsp_kit.level = 75;
     }
     printf("%d cases; not finite: %d; failures: %d\n", n, bad, off);
