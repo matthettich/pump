@@ -2671,6 +2671,23 @@ static void corners(int32_t x, int32_t y, int32_t h, int32_t l)       /* round t
     cv_rect(x, y, 13, 1, C_WHITE); cv_rect(x, z, 13, 1, C_WHITE);
     cv_rect(x, y, 1, l, C_WHITE); cv_rect(x + 12, y, 1, l, C_WHITE); cv_rect(x, z - l + 1, 1, l, C_WHITE); cv_rect(x + 12, z - l + 1, 1, l, C_WHITE);
 }
+#define C_REC RGB(255, 60, 60)
+static int32_t rec_mark(int32_t x, int32_t y, const char *t)            /* recording: a red dot and the word */
+{
+    dot(x + 3, y + 8, 3, C_REC);
+    return cv_text(x + 10, y, &FONT_XS, t, C_REC);
+}
+static void tag(int32_t x, int32_t y, int32_t w)                        /* a white tag, for black text */
+{
+    cv_rect(x + 1, y, w - 2, 1, C_WHITE); cv_rect(x, y + 1, w, 11, C_WHITE); cv_rect(x + 1, y + 12, w - 2, 1, C_WHITE);
+}
+enum { HEAD_SOUND, HEAD_SEQ, HEAD_DRUMS, HEAD_SONG };
+static int head(void)                    /* what the header names: the synth's sound, or the page's own title */
+{
+    if (pg.view == V_DRUM) return HEAD_DRUMS;
+    if (pg.view == V_SEQ && pg.sub == 5 && !ui.lock && !trk) return HEAD_SONG;
+    return ui.lock || pg.view == V_SEQ ? HEAD_SEQ : HEAD_SOUND;
+}
 #define ROLL_Y 18
 #define ROLL_H 104
 #define NGROW_SHOWN 12                  /* grow.h's NGROW */
@@ -2687,12 +2704,16 @@ static SMALL void view_seq(uint32_t now)
     uint32_t w;
     char t[24] = "";
     run = beam_at(here, now);
-    cat(t, trk ? "T2 PATTERN " : "PATTERN "); num(t, dsp_patn + 1);
-    cv_text(4, 1, &FONT_XS, t, C_GRAY);
-    t[0] = 0;
-    cat(t, ui.lock ? "LOCKS" : dsp_rec ? playing ? "REC" : "STEP REC" : trk && two.mute ? "MUTED" : "");
-    if (!t[0] && !trk && (i = dsp_grown_n(clamp(dsp_patn, 0, NPAT - 1))) != 0) { cat(t, "GROWN "); num(t, i); cv_text(236 - text_w(&FONT_XS, t), 1, &FONT_XS, t, RGB(120, 255, 170)); }
-    else cv_text(236 - text_w(&FONT_XS, t), 1, &FONT_XS, t, RGB(255, 60, 60));
+    k = 8;
+    if (head() == HEAD_SOUND) {          /* (the second track's sound: the header names that, so the pattern is named here) */
+        cat(t, "T2 PATTERN "); num(t, dsp_patn + 1);
+        k = cv_text(k, 1, &FONT_XS, t, C_GRAY) + 8;
+        t[0] = 0;
+    }
+    if (ui.lock) { tag(k, 2, text_w(&FONT_XS, "LOCKS") + 8); k = cv_text(k + 4, 1, &FONT_XS, "LOCKS", C_BLACK) + 10; }
+    if (dsp_rec) rec_mark(k, 1, playing ? "REC" : "STEP REC");
+    else if (trk && two.mute) cv_text(k, 1, &FONT_XS, "MUTED", C_GRAY);
+    if (!trk && (i = dsp_grown_n(clamp(dsp_patn, 0, NPAT - 1))) != 0) { cat(t, "GROWN "); num(t, i); cv_text(232 - text_w(&FONT_XS, t), 1, &FONT_XS, t, C_GRAY); }
     for (i = 0; i < p->steps; i++) for (k = 0; k < 4; k++) if (p->s[i].n[k]) { lo = clamp(p->s[i].n[k], 0, lo); hi = hi > p->s[i].n[k] ? hi : p->s[i].n[k]; }
     if (lo > hi) lo = hi = 60;
     while (hi - lo < 12) { if (hi < 127) hi++; if (lo > 0) lo--; }
@@ -2744,8 +2765,8 @@ static SMALL void view_seq(uint32_t now)
         if (step_when(s->play)) { cv_rect(x + 3, ROLL_Y + 2, 2, 2, C_WHITE); cv_rect(x + 8, ROLL_Y + 2, 2, 2, C_WHITE); }        /* (only some times round) */
         for (k = 0; k < 4 && s->n[k]; k++) {
             int32_t y = NOTE_Y(s->n[k]), L = s->len ? 2 + (int32_t)(s->len < 4 ? s->len * 10 / 4 : (s->len * 14 + 2) / 4 - 2) : 4, T = s->vel < 60 ? 3 : s->vel < 105 ? 5 : 7;
-            int pc = s->n[k] % 12, hue = H_SEQ + (pc & 3);       /* a note's colour: neighbours differ, every octave the same */
-            float a = s->len ? (0.45f + 0.55f * (float)s->vel / 127.0f) * (0.4f + 0.06f * (float)step_chance(s->play)) : 0.18f, white_ = 0.18f * (float)(pc >> 2);
+            int hue = cur_eng();             /* a note is its engine's colour: its pitch is its height, and the four hues are the beats' alone */
+            float a = s->len ? (0.45f + 0.55f * (float)s->vel / 127.0f) * (0.4f + 0.06f * (float)step_chance(s->play)) : 0.18f, white_ = 0.0f;
             y += (5 - T) / 2;
             if (x + 1 + L > 232) L = 231 - x;
             if (lit > 0.05f && s->len) for (h = 3; h > 0; h--) add_box(x + 1 - 2 * h, y - 2 * h, (hits > 1 ? 11 : L) + 4 * h, T + 4 * h, shade(hue, lit * 0.13f, 0.0f));      /* struck: it glows */
@@ -2778,14 +2799,6 @@ static SMALL void view_drums(uint32_t now)
     const drum_pat_t *p = cur_drum();
     int n, i, h, bar = dcur / 16, bars = (p->len + 15) / 16, here = dsp_play && dsp_view.pat == dsp_patn ? dsp_view.dstep : -1, roll_ = lane == DR_BASS, lo = BASS_HI, hi = BASS_LO;
     float run = beam_at(here, now);
-    char t[28] = "DRUMS ";
-    num(t, dsp_patn + 1);
-    cv_text(4, 1, &FONT_XS, t, C_GRAY);
-    t[0] = 0;
-    cat(t, ui.dlock ? "LOCKS" : dsp_rec ? dsp_play ? "REC" : "STEP REC" : lane == DR_BASS ? "" : KIT_NAME[dsp_kit.kit[lane]]);
-    if (lane == DR_BASS && !dsp_rec && !ui.dlock) note_text(p->note[dcur] && p->s[DR_BASS][dcur] & 3u ? p->note[dcur] : dsp_bass.pitch, t);
-    if (bass_keys() && !ui.dlock) cat(t, ", KEYS PLAY");
-    cv_text(236 - text_w(&FONT_XS, t), 1, &FONT_XS, t, dsp_rec || ui.dlock ? RGB(255, 60, 60) : C_WHITE);
     for (i = 0; i < p->len; i++) if (p->s[DR_BASS][i] & 3u) { int q = p->note[i] ? p->note[i] : dsp_bass.pitch; lo = q < lo ? q : lo; hi = q > hi ? q : hi; }
     if (lo > hi) lo = hi = dsp_bass.pitch;
     while (hi - lo < 12) { hi++; lo--; }
@@ -2793,12 +2806,17 @@ static SMALL void view_drums(uint32_t now)
     if (now - seen > 300u) for (n = 0; n < NLANE; n++) { was[n] = dsp_view.dhit[n]; lit[n] = 0.0f; }        /* (what was heard while another page was open is over) */
     seen = now;
     for (n = 0; n < NLANE; n++) {
-        int32_t y = roll_ ? 18 + n * 11 : 18 + n * 23, H = !roll_ ? 21 : n == DR_BASS ? 68 : 9;      /* (the bass chosen: the drums small, its notes large) */
+        int32_t y = roll_ ? 6 + n * 13 : 6 + n * 25, H = !roll_ ? 23 : n == DR_BASS ? 71 : 11;      /* (the bass chosen: the drums small, its notes large) */
         int off = dsp_kit.mute >> n & 1, hue = H_SEQ + n;
         float own = off ? 0.35f : n == lane ? 1.0f : 0.6f;
         uint16_t fl[2][5];
         if (was[n] != dsp_view.dhit[n]) { was[n] = dsp_view.dhit[n]; lit[n] = 1.0f; } else lit[n] *= 0.86f;
-        cv_rect(0, y, 4, H, n == lane ? C_WHITE : shade(hue, 0.25f + 0.75f * lit[n], 0.0f));
+        {   /* its letter, lit as it is heard; the chosen drum's black on white */
+            char c[2] = {"KSHPB"[n], 0};
+            int32_t bh = H < 17 ? H : 17;
+            if (n == lane) cv_rect(0, y + (H - bh) / 2, 8, bh, C_WHITE);
+            cv_text((8 - text_w(&FONT_XS, c)) / 2, y + H / 2 - 8, &FONT_XS, c, n == lane ? C_BLACK : off ? C_GRAY : shade(hue, 0.7f + 0.3f * lit[n], 0.0f));
+        }
         for (i = 0; i < 16; i++) {       /* its floor: brighter towards the foot, the first of each beat most. (Two colours a band but where the beam has just been: this draws beside the sound) */
             int32_t x = 8 + i * 14;
             int b = (i & 3) != 0;
@@ -2850,13 +2868,11 @@ static SMALL void view_drums(uint32_t now)
             if (n == lane && k == dcur) corners(x, y, H, H > 40 ? 10 : 6);
         }
     }
-    for (i = 0; i < bars && bars > 1; i++) cv_rect(120 - bars * 8 + i * 16, 134, 13, i == bar ? 5 : 3, i == bar ? shade(H_SEQ + (i & 3), 1.0f, 0.1f) : here >= 0 && i == here / 16 ? C_GRAY : C_DIM);
+    for (i = 0; i < bars && bars > 1; i++) cv_rect(120 - bars * 8 + i * 16, 135, 13, i == bar ? 5 : 3, i == bar ? shade(H_SEQ + (i & 3), 1.0f, 0.1f) : here >= 0 && i == here / 16 ? C_GRAY : C_DIM);
 }
 static void view_song(void)              /* the song's entries, eight a row: the pattern, and how often under it; the one the knobs are at framed, the one playing lit */
 {
     int i, at = song_i(), n = dsp_song.n < NSONG ? dsp_song.n + 1 : NSONG;
-    cv_text(4, 1, &FONT_XS, "SONG", C_GRAY);
-    if (!dsp_song.on) cv_text(236 - text_w(&FONT_XS, "PLAYS PATTERN"), 1, &FONT_XS, "PLAYS PATTERN", C_DIM);
     for (i = 0; i < n; i++) {
         int32_t x = 8 + (i & 7) * 28, y = 20 + (i >> 3) * 30;
         char t[8] = "", m[8] = "x";
@@ -2949,7 +2965,7 @@ static void view_punch(void)             /* the punch-ins, by the names of their
         if (on) cv_rect(x + 16, y + 16, text_w(&FONT_XS, PUNCH[i]), 2, C_WHITE);
     }
 }
-static void fit(char *t);
+static void fit(const felucca_font_t *f, char *t);
 static SMALL void view_mod(uint32_t now)  /* the connections: what plays plucks its cable, what moves by itself bends it, and at its end the setting's knob goes along */
 {
     char t[24];
@@ -2967,7 +2983,7 @@ static SMALL void view_mod(uint32_t now)  /* the connections: what plays plucks 
             continue;
         }
         c = shade(hue, lit * (0.55f + 0.45f * a), 0.1f + 0.5f * a);
-        t[0] = 0; cat(t, MF_NAME[m.from]); fit(t);
+        t[0] = 0; cat(t, MF_NAME[m.from]); fit(&FONT_XS, t);
         cv_text(8, y - 7, &FONT_XS, t, shade(hue, lit, 0.1f));
         dot(72, y, 3 + (int32_t)(2.5f * a), c);
         for (j = 1; j <= 16; j++) {      /* the cable */
@@ -3091,25 +3107,59 @@ static void tell(uint32_t now)           /* a screen reader: the knob being turn
     ui.say = 0;
     ann_later(t, 0, 250u, now);
 }
-static void fit(char *t)                 /* a long name keeps to its column */
+static void fit(const felucca_font_t *f, char *t)      /* a long name keeps to its column, and ends in a dot where it was cut */
 {
-    while (text_w(&FONT_XS, t) > 56) {
-        int l = 0;
-        while (t[l]) l++;
-        t[l - 1] = 0;
+    int l = 0, w = f == &FONT_B ? 58 : 56;      /* (a value may come to the next column: PATTERN does) */
+    if (text_w(f, t) <= w) return;
+    while (t[l]) l++;
+    do { t[l - 1] = '.'; t[l] = 0; l--; } while (l > 1 && text_w(f, t) > w);
+}
+static void draw_head(void)              /* the page's title and, at the right, what it is of: the engine and preset, the pattern's engine, the chosen drum */
+{
+    int h = head(), x;
+    char t[32] = "", u[24] = "";
+    uint16_t hue = shade(cur_eng(), 1.0f, 0.15f);
+    cv_begin(240, 28, C_BLACK);
+    if (h == HEAD_SOUND) {
+        const char *name = !trk ? preset_name() : two.eng1 ? PRE[two.eng1 - 1][two.preset].name : "TRACK 2";
+        x = cv_text(8, 6, &FONT_B, trk && !two.eng1 ? "OFF" : ENG_NAME[cur_eng()], hue);
+        if (trk && two.eng1) cv_text(x + 6, 8, &FONT_XS, "T2", C_GRAY);
+        cv_text(232 - text_w(&FONT_XS, name), 8, &FONT_XS, name, C_WHITE);
+    } else if (h == HEAD_SEQ) {
+        const char *name = trk && !two.eng1 ? "OFF" : ENG_NAME[cur_eng()];
+        cat(t, trk ? "T2 PATTERN " : "PATTERN "); num(t, dsp_patn + 1);
+        cv_text(8, 6, &FONT_B, t, C_WHITE);
+        cv_text(232 - text_w(&FONT_XS, name), 8, &FONT_XS, name, trk && !two.eng1 ? C_GRAY : hue);
+    } else if (h == HEAD_SONG) {
+        cv_text(8, 6, &FONT_B, "SONG", C_WHITE);
+        if (!dsp_song.on) cv_text(232 - text_w(&FONT_XS, "PLAYS PATTERN"), 8, &FONT_XS, "PLAYS PATTERN", C_GRAY);
+    } else {                             /* DRUMS: the lane, then its kit (the bass: its note), or LOCKS or STEP REC */
+        int step = dsp_rec && !dsp_play, w;
+        const drum_pat_t *p = cur_drum();
+        hue = shade(H_SEQ + lane, 1.0f, 0.1f);
+        cat(t, "DRUMS "); num(t, dsp_patn + 1);
+        cv_text(8, 6, &FONT_B, t, C_WHITE);
+        if (ui.dlock) cat(u, "LOCKS");
+        else if (step) cat(u, bass_keys() ? "STEP REC, KEYS PLAY" : "STEP REC");
+        else if (lane == DR_BASS) {
+            note_text(p->note[dcur] && p->s[DR_BASS][dcur] & 3u ? p->note[dcur] : dsp_bass.pitch, u);
+            if (bass_keys()) cat(u, ", KEYS PLAY");
+        } else cat(u, KIT_NAME[dsp_kit.kit[lane]]);
+        w = text_w(&FONT_XS, u) + (ui.dlock ? 8 : step ? 10 : 0);
+        x = 232 - w;
+        cv_text(x - 10 - text_w(&FONT_XS, LANE_NAME[lane]), 8, &FONT_XS, LANE_NAME[lane], hue);
+        if (ui.dlock) { tag(x, 9, w); cv_text(x + 4, 8, &FONT_XS, u, C_BLACK); }
+        else if (step) rec_mark(x, 8, u);
+        else { cv_rect(x - 6, 15, 2, 2, hue); cv_text(x, 8, &FONT_XS, u, hue); }
     }
+    cv_blit(0, 0);
 }
 static void draw_bars(uint32_t now)
 {
-    int k, x;
+    int k;
     char t[24];
-    uint16_t hue = shade(cur_eng(), 1.0f, 0.15f);
-    const char *name = !trk ? preset_name() : two.eng1 ? PRE[two.eng1 - 1][two.preset].name : "TRACK 2";
-    cv_begin(240, 28, C_BLACK);
-    x = cv_text(8, 6, &FONT_B, trk && !two.eng1 ? "OFF" : ENG_NAME[cur_eng()], hue);
-    if (trk && two.eng1) cv_text(x + 6, 8, &FONT_XS, "T2", C_GRAY);
-    cv_text(232 - text_w(&FONT_XS, name), 8, &FONT_XS, name, C_WHITE);
-    cv_blit(0, 0);
+    uint16_t hue = pg.view == V_DRUM ? shade(H_SEQ + lane, 1.0f, 0.1f) : shade(cur_eng(), 1.0f, 0.15f);      /* the chosen drum's, or the engine's */
+    draw_head();
     cv_begin(240, 68, C_BLACK);
     for (k = 0; k < 4; k++) {
         int i = knob(k), hot = ui.turned[k] && now - ui.turned[k] < 700u;
@@ -3119,16 +3169,15 @@ static void draw_bars(uint32_t now)
         int32_t cx = 4 + k * 59, w;
         if (!s) continue;
         n = spec_norm(s, *v);
-        if (pg.view == V_SEQ || pg.view == V_DRUM) hue = shade(H_SEQ + k, 1.0f, 0.1f);
         if (pg.view == V_LFO && k == LF_TO && pg.sub <= NMOD) n = 0.0f;
         knob_text(k, t);
-        fit(t);
-        cv_text(cx, 17, &FONT_XS, t, hot || own ? C_WHITE : hue);
+        fit(&FONT_B, t);
+        cv_text(cx, 14, &FONT_B, t, C_WHITE);
         t[0] = 0;
         cat(t, pg.view == V_SOUND && set.eng == ENG_WOB && i == WO_WOB_CUT ? "WOBBLE" : knob_name(k, s));
-        fit(t);
-        cv_text(cx, 2, &FONT_XS, t, hot || own ? C_WHITE : C_GRAY);
-        if (own) cv_rect(cx, 40, 55, 2, C_WHITE);        /* locked: underlined */
+        fit(&FONT_XS, t);
+        if (own) tag(cx - 2, 1, text_w(&FONT_XS, t) + 4);        /* locked: its name on a tag */
+        cv_text(cx, 1, &FONT_XS, t, own ? C_BLACK : hot ? C_WHITE : C_GRAY);
         cv_rect(cx, 35, 55, 4, C_LINE);
         if (s->lo < 0.0f && !s->ch) {                    /* a setting with a middle fills from it */
             int32_t z = (int32_t)(spec_norm(s, 0.0f) * 55.0f), at = (int32_t)(n * 55.0f);
@@ -3140,26 +3189,32 @@ static void draw_bars(uint32_t now)
     }
     cv_rect(0, 45, 240, 1, C_LINE);
     if (now < ui.msg_until) {
-        x = cv_text(4, 49, &FONT_XS, ui.msg[0], C_GRAY);
+        int x = cv_text(8, 49, &FONT_XS, ui.msg[0], C_GRAY);
         cv_text(x + 7, 49, &FONT_XS, ui.msg[1], C_WHITE);
     } else {
-        int np = pages(), at = pg.view == V_SOUND ? set.page : pg.sub - page_lo();
-        cv_text(4, 49, &FONT_XS, page_name(), C_GRAY);
-        if (np > 4) {
-            t[0] = 0;
-            num(t, at + 1);
-            cat(t, "/");
-            num(t, np);
-            cv_text(84, 49, &FONT_XS, t, hue);
-        } else for (k = 0; k < np && np > 1; k++) cv_rect(84 + k * 9, 55, 5, 5, k == at ? hue : C_DIM);
+        /* the page and where it is among its pages; PLAY or REC; the load when it is high, else the octave when it is moved;
+         * the pattern, or the blocks that were late */
+        int np = pages(), at = pg.view == V_SOUND ? set.page : pg.sub - page_lo(), end = 84 + (np > 1 ? np * 6 : 0), tx = end + 4 > 136 ? end + 4 : 136, rx, mx;
+        const char *word = dsp_rec ? "REC" : "PLAY";
+        cv_text(8, 49, &FONT_XS, page_name(), C_GRAY);
+        for (k = 0; k < np && np > 1; k++) cv_rect(84 + k * 6, 55, 4, 4, k == at ? hue : C_DIM);
         t[0] = 0;
-        cat(t, "OCT ");
-        num(t, set.octave);
-        cv_text(134, 49, &FONT_XS, t, C_GRAY);
+        if (ui.late) { cat(t, "LATE "); num(t, (int32_t)ui.late); }     /* blocks not ready in time since power-on: each one a click */
+        else { cat(t, "P"); num(t, dsp_patn + 1); }
+        rx = 232 - text_w(&FONT_XS, t);
+        cv_text(rx, 49, &FONT_XS, t, !ui.late ? C_WHITE : ui.last_pct > 85 ? hue : C_GRAY);
         t[0] = 0;
-        cat(t, ui.late ? "" : "CPU "); num(t, ui.last_pct);
-        if (ui.late) { cat(t, " LATE "); num(t, (int32_t)ui.late); }     /* blocks not ready in time since power-on: each one a click */
-        cv_text(232 - text_w(&FONT_XS, t), 49, &FONT_XS, t, ui.last_pct > 85 ? hue : C_GRAY);
+        if (ui.last_pct > 85) { cat(t, "CPU "); num(t, ui.last_pct); }
+        else if (set.octave) { cat(t, "OCT "); num(t, set.octave); }
+        mx = (rx - 5 < 208 ? rx - 5 : 208) - text_w(&FONT_XS, t);
+        if (dsp_play) {
+            int word_fits = !t[0] || tx + 10 + text_w(&FONT_XS, word) + 4 <= mx;       /* (short of room, the sign says it alone) */
+            if (dsp_rec) dot(tx + 3, 55, 3, C_REC);
+            else for (k = 0; k < 7; k++) cv_rect(tx + k, 51 + k * 5 / 7, 1, 9 - 2 * (k * 5 / 7), C_WHITE);
+            if (word_fits) cv_text(tx + 10, 49, &FONT_XS, word, dsp_rec ? C_REC : C_WHITE);
+            end = tx + (word_fits ? 10 + text_w(&FONT_XS, word) : 7);
+        }
+        if (t[0] && mx >= end + 3) cv_text(mx, 49, &FONT_XS, t, ui.last_pct > 85 ? hue : C_GRAY);
     }
     cv_blit(0, 172);
 }
@@ -3175,7 +3230,7 @@ void app_ui_init(void)
 }
 void app_frame(void)
 {
-    static uint8_t hot;
+    static uint32_t hot;                 /* what the header and the strip last showed of what can move by itself */
     uint32_t now, k, h = 0;
     input();
     now = plat_ms();
@@ -3193,7 +3248,13 @@ void app_frame(void)
         }
     }
     for (k = 0; k < 4u; k++) if (ui.turned[k] && now - ui.turned[k] < 700u) h |= 1u << k;
-    if (h != hot) { hot = (uint8_t)h; ui.bar = 1; }
+    h |= (uint32_t)(dsp_play != 0) << 4 | (uint32_t)(dsp_rec != 0) << 5 | (uint32_t)(dsp_patn & 63) << 26;
+    if (pg.view == V_DRUM) {
+        const drum_pat_t *p = cur_drum();
+        int note = p->note[dcur] && p->s[DR_BASS][dcur] & 3u ? p->note[dcur] : dsp_bass.pitch;
+        h |= (uint32_t)bass_keys() << 6 | (uint32_t)lane << 8 | (uint32_t)(dcur & 255) << 11 | (uint32_t)(note & 127) << 19;
+    }
+    if (h != hot) { hot = h; ui.bar = 1; }
     if (ui.live && now - ui.live_t >= 1500u) { ui.live = 0; ui.bar = 1; }
     if (ui.msg_until && now >= ui.msg_until) { ui.msg_until = 0; ui.bar = 1; }
     speed_test(now);
