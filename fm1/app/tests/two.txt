@@ -10,7 +10,7 @@ wait 40
 expect view 6
 expect trk 1
 expect sub 0
-expect pages 6
+expect pages 7
 turn K1 3
 wait 60
 expect two 6
@@ -196,6 +196,7 @@ tap SEQ
 wait 40
 expect trk 1
 expect sub 1
+tap SEL
 tap SEL
 tap SEL
 tap SEL
