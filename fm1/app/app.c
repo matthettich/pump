@@ -178,7 +178,7 @@ static int page_lo(void) { return pg.view == V_DRUM && pg.sub >= 4 ? 4 : 0; }   
 static int pages(void)
 {
     int n = 0;
-    if (pg.view != V_EDIT) return pg.view == V_SEQ ? trk ? 6 : 8 : pg.view == V_DRUM ? pg.sub < 4 ? 4 : lane == DR_BASS ? 1 : 3 : pg.view == V_SOUND ? 4 : pg.view == V_FX ? 4 : pg.view == V_LFO ? NMOD + 2 : pg.view == V_ARP || pg.view == V_GLO ? 2 : 1;
+    if (pg.view != V_EDIT) return pg.view == V_SEQ ? trk ? 7 : 8 : pg.view == V_DRUM ? pg.sub < 4 ? 4 : lane == DR_BASS ? 1 : 3 : pg.view == V_SOUND ? 4 : pg.view == V_FX ? 4 : pg.view == V_LFO ? NMOD + 2 : pg.view == V_ARP || pg.view == V_GLO ? 2 : 1;
     while (edit_at(n) >= 0) n++;
     return (n + 3) / 4;
 }
@@ -197,11 +197,12 @@ static float sqv[SQ_NP];                 /* the sequencer's page, as its knobs s
 static pat_t *cur_pat(void) { return &(trk ? dsp_pat2 : dsp_pat)[clamp(dsp_patn, 0, NPAT - 1)]; }
 static uint32_t *cur_lock(void) { return (trk ? dsp_lock2 : dsp_lock)[clamp(dsp_patn, 0, NPAT - 1)]; }
 static void cur_moved(void) { (trk ? dsp_two_moves : dsp_seq_moves)[clamp(dsp_patn, 0, NPAT - 1)]++; }
+static uint8_t *cur_grow(void) { return (trk ? dsp_grow2 : dsp_grow)[clamp(dsp_patn, 0, NPAT - 1)]; }      /* GROW, HOME and WAY */
 static int cur_play(void) { return trk ? dsp_view.tstep : dsp_view.step; }       /* the step playing, -1 none */
 /* the second track's pages: the first is its sound and level, the others those of the synth's that it has */
-static const int8_t TWO_PAGE[6][4] = {{-1, -2, -3, -4}, {SQ_STEP, SQ_NOTE, SQ_LENGTH, SQ_VEL}, {SQ_STEP2, SQ_CHANCE, SQ_HITS, SQ_SHIFT}, {SQ_STEP3, SQ_SLIDE, SQ_WHEN, SQ_RAMP},
-    {SQ_PATTERN, SQ_STEPS, SQ_TRANSP, SQ_MUTATE}, {SQ_DICE, SQ_ACID, SQ_EUCLID, SQ_ROOT}};
-static int sq_at(int k) { return trk ? TWO_PAGE[pg.sub < 6 ? pg.sub : 0][k] : pg.sub * 4 + k; }          /* what K1..K4 turn on the sequencer's pages: SQ_, or -1 - TW_ */
+static const int8_t TWO_PAGE[7][4] = {{-1, -2, -3, -4}, {SQ_STEP, SQ_NOTE, SQ_LENGTH, SQ_VEL}, {SQ_STEP2, SQ_CHANCE, SQ_HITS, SQ_SHIFT}, {SQ_STEP3, SQ_SLIDE, SQ_WHEN, SQ_RAMP},
+    {SQ_PATTERN, SQ_STEPS, SQ_TRANSP, SQ_MUTATE}, {SQ_DICE, SQ_ACID, SQ_EUCLID, SQ_ROOT}, {SQ_GROW, SQ_HOME, SQ_WAY, SQ_KEEP}};
+static int sq_at(int k) { return trk ? TWO_PAGE[pg.sub < 7 ? pg.sub : 0][k] : pg.sub * 4 + k; }          /* what K1..K4 turn on the sequencer's pages: SQ_, or -1 - TW_ */
 static step_t *cur_step(void) { pat_t *p = cur_pat(); return &p->s[clamp(dsp_cur, 0, p->steps - 1)]; }
 static void seq_read(void)
 {
@@ -218,7 +219,7 @@ static void seq_read(void)
         sqv[SQ_POS] = (float)(i + 1); sqv[SQ_SPAT] = i < dsp_song.n ? dsp_song.e[i].pat + 1 : 0; sqv[SQ_TIMES] = i < dsp_song.n ? dsp_song.e[i].times : 1; sqv[SQ_PLAYS] = dsp_song.on;
         for (k = 0; k < p->steps; k++) n += p->s[k].n[0] && p->s[k].len;
         sqv[SQ_SOUND] = p->snd_eng != 0; sqv[SQ_ACID] = 0.0f; sqv[SQ_EUCLID] = (float)n; sqv[SQ_ROOT] = (float)root;
-        k = clamp(dsp_patn, 0, NPAT - 1); sqv[SQ_GROW] = dsp_grow[k][0]; sqv[SQ_HOME] = dsp_grow[k][1]; sqv[SQ_WAY] = dsp_grow[k][2]; sqv[SQ_KEEP] = 0.0f;
+        k = clamp(dsp_patn, 0, NPAT - 1); sqv[SQ_GROW] = cur_grow()[0]; sqv[SQ_HOME] = cur_grow()[1]; sqv[SQ_WAY] = cur_grow()[2]; sqv[SQ_KEEP] = 0.0f;
     }
 }
 static drum_pat_t *cur_drum(void) { return &dsp_drum[clamp(dsp_patn, 0, NPAT - 1)]; }
@@ -386,7 +387,7 @@ _Static_assert(sizeof(two_t) <= PLAT_STORE_MAX, "the second track fits its objec
 #define MOD_MAGIC 0x31444F4Du            /* "MOD1" */
 typedef struct { uint32_t magic; uint8_t amount, spare[3]; mod_t m[NENG][NMOD]; } mods_t;
 #define GROW_MAGIC 0x31574F52u           /* "ROW1" */
-typedef struct { uint32_t magic; uint8_t g[NPAT][3]; } grows_t;        /* GROW, HOME and WAY of each pattern */
+typedef struct { uint32_t magic; uint8_t g[NPAT][3], g2[NPAT][3]; } grows_t;        /* GROW, HOME and WAY of each pattern; g2: the second track's (r72: older versions read up to g and keep it) */
 static union { settings_t g; patterns_t s; locks_t l; users_t u; drums_t d; bass_t b; drumx_t x; two_t t; mods_t m; grows_t w; } pats PLAT_SPARE;       /* the patterns, and the user presets, on their way to and from the flash */
 /* what the flash has of each object (0: not known), so that SAVE writes only those that changed: every write stops the sound for moments */
 static uint32_t stored[OBJ_NOBJ];
@@ -427,20 +428,24 @@ static int mods_save(void)
 }
 /* GROW's settings, an object of their own: older versions leave it alone */
 static uint8_t grows_kept;               /* the flash has them, or may have */
-static void grows_load(int only)         /* all, or (only >= 0) that pattern's */
+static void grows_load(int only)         /* all, or (only >= 0) that pattern's, both tracks' */
 {
-    int i, ok = store_get(OBJ_GROW, &pats, sizeof(grows_t)) == (int)sizeof(grows_t) && pats.w.magic == GROW_MAGIC;
+    int i, t, n = store_get(OBJ_GROW, &pats, sizeof(grows_t)), ok = n >= (int)offsetof(grows_t, g2) && pats.w.magic == GROW_MAGIC, ok2 = ok && n == (int)sizeof(grows_t);
     if (ok) grows_kept = 1;
-    for (i = 0; i < NPAT; i++) if (only < 0 || i == only) {
-        int fine = ok && pats.w.g[i][0] <= 100 && pats.w.g[i][1] <= 100 && pats.w.g[i][2] <= GW_BOTH;
-        dsp_grow[i][0] = fine ? pats.w.g[i][0] : 0; dsp_grow[i][1] = fine ? pats.w.g[i][1] : 50; dsp_grow[i][2] = fine ? pats.w.g[i][2] : GW_BOTH;
+    for (t = 0; t < 2; t++) for (i = 0; i < NPAT; i++) if (only < 0 || i == only) {
+        uint8_t *g = t ? pats.w.g2[i] : pats.w.g[i], *d = t ? dsp_grow2[i] : dsp_grow[i];       /* (r69 to r71 have no g2: as it comes) */
+        int fine = (t ? ok2 : ok) && g[0] <= 100 && g[1] <= 100 && g[2] <= GW_BOTH;
+        d[0] = fine ? g[0] : 0; d[1] = fine ? g[1] : 50; d[2] = fine ? g[2] : GW_BOTH;
     }
 }
 static int grows_save(void)
 {
-    int i, any = grows_kept;
+    int i, t, any = grows_kept;
     pats.w.magic = GROW_MAGIC;
-    for (i = 0; i < NPAT; i++) { pats.w.g[i][0] = dsp_grow[i][0]; pats.w.g[i][1] = dsp_grow[i][1]; pats.w.g[i][2] = dsp_grow[i][2]; any |= dsp_grow[i][0] != 0 || dsp_grow[i][1] != 50 || dsp_grow[i][2] != GW_BOTH; }
+    for (t = 0; t < 2; t++) for (i = 0; i < NPAT; i++) {
+        uint8_t *g = t ? pats.w.g2[i] : pats.w.g[i], *d = t ? dsp_grow2[i] : dsp_grow[i];
+        g[0] = d[0]; g[1] = d[1]; g[2] = d[2]; any |= d[0] != 0 || d[1] != 50 || d[2] != GW_BOTH;
+    }
     if (!any) return 0;                  /* (as it comes: nothing to write) */
     grows_kept = 1;
     return store_put(OBJ_GROW, &pats, sizeof(grows_t));
@@ -1397,12 +1402,12 @@ static void turn_seq(int i, int32_t e)
         return;
     }
     if (i == SQ_ROOT) { root = n; return; }
-    if (i == SQ_GROW || i == SQ_HOME || i == SQ_WAY) { dsp_grow[clamp(dsp_patn, 0, NPAT - 1)][i - SQ_GROW] = (uint8_t)n; dirty = 1; return; }
+    if (i == SQ_GROW || i == SQ_HOME || i == SQ_WAY) { cur_grow()[i - SQ_GROW] = (uint8_t)n; dirty = 1; return; }
     if (i == SQ_KEEP) {                  /* to the right what has grown becomes the pattern (DICE to the left goes back); to the left all of it goes home */
         int at = clamp(dsp_patn, 0, NPAT - 1);
-        if (!dsp_grown_n(at)) { app_say("GROW", "NOTHING YET"); return; }
-        if (e > 0) { if (kept_of() != dsp_patn) keep(); dsp_grow_do[at] = GD_KEEP; app_say("GROW", "KEPT"); }
-        else { dsp_grow_do[at] = GD_HOME; app_say("GROW", "BACK HOME"); }
+        if (!dsp_grown_on_n(trk, at)) { app_say("GROW", "NOTHING YET"); return; }
+        if (e > 0) { if (kept_of() != dsp_patn) keep(); (trk ? dsp_grow2_do : dsp_grow_do)[at] = GD_KEEP; app_say("GROW", "KEPT"); }
+        else { (trk ? dsp_grow2_do : dsp_grow_do)[at] = GD_HOME; app_say("GROW", "BACK HOME"); }
         return;
     }
     if (i == SQ_POS) { dsp_song_at = clamp(song_i() + e, 0, dsp_song.n < NSONG ? dsp_song.n : NSONG - 1); return; }
@@ -2099,7 +2104,7 @@ static void input(void)
     ui.btn = btn;
     plat_glow(1);
     if (grow_seen != dsp_grow_kept) { grow_seen = dsp_grow_kept; ui.pdirty = 1; if (pg.view == V_SEQ) ui.bar = 1; }     /* (KEEP has written a pattern) */
-    { static int was; int n = dsp_grown_n(clamp(dsp_patn, 0, NPAT - 1)); if (n != was) { was = n; if (pg.view == V_SEQ && !trk) ui.bar = 1; } }      /* (KEEP's count) */
+    { static int was; int n = dsp_grown_on_n(trk, clamp(dsp_patn, 0, NPAT - 1)); if (n != was) { was = n; if (pg.view == V_SEQ) ui.bar = 1; } }      /* (KEEP's count) */
     if (ui.edits != dsp_seq_edits) { ui.edits = dsp_seq_edits; ui.pdirty = 1; if (undo_of == dsp_patn) undo_of = -1; if (undo2_of == dsp_patn) undo2_of = -1; if (dundo_of == dsp_patn) dundo_of = -1; if (pg.view == V_SEQ || pg.view == V_DRUM) ui.bar = 1; }
     k = btn | (dirty || ui.pdirty ? 1u << B_SAVE : 0u) | (pg.view == V_FX || dsp_view.fx || dsp_view.punch ? 1u << B_FX : 0u) | (pg.view == V_GLO ? 1u << B_GLO : 0u)
               | (pg.view == V_SEQ || (pg.view == V_DRUM && blink()) ? 1u << B_SEQ : 0u) | (dsp_play && (dsp_view.step & 3) <= 1 ? 1u << B_PLAY : 0u) | (dsp_rec ? 1u << B_REC : 0u) | (pg.view == V_SOUND && set.page == 3 ? 1u << B_ENV : 0u)
@@ -2713,7 +2718,7 @@ static SMALL void view_seq(uint32_t now)
     if (ui.lock) { tag(k, 2, text_w(&FONT_XS, "LOCKS") + 8); k = cv_text(k + 4, 1, &FONT_XS, "LOCKS", C_BLACK) + 10; }
     if (dsp_rec) rec_mark(k, 1, playing ? "REC" : "STEP REC");
     else if (trk && two.mute) cv_text(k, 1, &FONT_XS, "MUTED", C_GRAY);
-    if (!trk && (i = dsp_grown_n(clamp(dsp_patn, 0, NPAT - 1))) != 0) { cat(t, "GROWN "); num(t, i); cv_text(232 - text_w(&FONT_XS, t), 1, &FONT_XS, t, C_GRAY); }
+    if ((i = dsp_grown_on_n(trk, clamp(dsp_patn, 0, NPAT - 1))) != 0) { cat(t, "GROWN "); num(t, i); cv_text(232 - text_w(&FONT_XS, t), 1, &FONT_XS, t, C_GRAY); }
     for (i = 0; i < p->steps; i++) for (k = 0; k < 4; k++) if (p->s[i].n[k]) { lo = clamp(p->s[i].n[k], 0, lo); hi = hi > p->s[i].n[k] ? hi : p->s[i].n[k]; }
     if (lo > hi) lo = hi = 60;
     while (hi - lo < 12) { if (hi < 127) hi++; if (lo > 0) lo--; }
@@ -2740,9 +2745,9 @@ static SMALL void view_seq(uint32_t now)
         if (n >= p->steps) break;
         for (k = 0; k < 4 && s->n[k] && s->len; k++) if (s->n[k] >= lo - 4 && s->n[k] <= hi + 4) add_box(9 + i * 14, NOTE_Y(s->n[k]) + 1, 11, 2, RGB(44, 44, 56));
     }
-    if (!trk) for (i = 0; i < NGROW_SHOWN; i++) {     /* GROW: where a note has moved to, a bright dash with a thread back to it */
+    for (i = 0; i < NGROW_SHOWN; i++) {     /* GROW: where a note has moved to, a bright dash with a thread back to it */
         int st, w, by, n;
-        if (!dsp_grown(clamp(dsp_patn, 0, NPAT - 1), i, &st, &w, &by)) break;
+        if (!dsp_grown_on(trk, clamp(dsp_patn, 0, NPAT - 1), i, &st, &w, &by)) break;
         if (st / 16 != bar || st >= p->steps || !(n = p->s[st].n[w])) continue;
         n = clamp(n + by, lo, hi);
         add_box(9 + (st & 15) * 14, NOTE_Y(n) + 1, 11, 2, RGB(120, 255, 170));
@@ -3034,7 +3039,7 @@ static const char *const MOD_NAME[NMOD] = {"MOD 1", "MOD 2", "MOD 3", "MOD 4"};
 static const char *page_name(void)
 {
     return pg.view == V_FX ? pg.sub == 0 ? "FX DELAY" : pg.sub == 1 ? "FX REVERB" : pg.sub == 2 ? "FX DIRT" : "FX MOTION" : pg.view == V_GLO ? "GLOBAL"
-        : pg.view == V_SEQ && trk ? pg.sub == 0 ? "TRACK 2" : pg.sub == 1 ? "T2 STEP" : pg.sub == 2 ? "T2 PLAY" : pg.sub == 3 ? "T2 WHEN" : pg.sub == 4 ? "T2 PATT" : "T2 MAKE"
+        : pg.view == V_SEQ && trk ? pg.sub == 0 ? "TRACK 2" : pg.sub == 1 ? "T2 STEP" : pg.sub == 2 ? "T2 PLAY" : pg.sub == 3 ? "T2 WHEN" : pg.sub == 4 ? "T2 PATT" : pg.sub == 5 ? "T2 MAKE" : "T2 GROW"
         : pg.view == V_SEQ ? pg.sub == 0 ? "SEQ STEP" : pg.sub == 1 ? "SEQ PLAY" : pg.sub == 2 ? "SEQ WHEN" : pg.sub == 3 ? "SEQ PATT" : pg.sub == 4 ? "SEQ MORE" : pg.sub == 5 ? "SONG" : pg.sub == 6 ? "SEQ MAKE" : "SEQ GROW"
         : pg.view == V_DRUM ? pg.sub == 0 ? LANE_NAME[lane] : pg.sub == 1 ? lane == DR_BASS ? "BASS STEP" : "DR STEP" : pg.sub == 2 ? "DR KIT" : pg.sub == 3 ? "DR MAKE" : lane == DR_BASS ? "BASS TONE" : pg.sub == 4 ? "DR PITCH" : pg.sub == 5 ? "DR TONE" : "DR DIRT"
         : pg.view == V_EDIT ? trk ? "T2 EDIT" : "EDIT" : pg.view == V_LFO ? pg.sub > NMOD ? "MOD MAKE" : pg.sub ? MOD_NAME[pg.sub - 1] : "LFO" : pg.view == V_ARP ? set.arp[AR_ON] >= 0.5f ? "ARP ON" : "ARP OFF" : PAGE_NAME[set.eng][set.page];
@@ -3054,7 +3059,7 @@ static void seq_text(int i, float v, char *t)
     } else if (i == SQ_CHANCE) { num(t, n * 10); cat(t, "%"); }
     else if (i == SQ_SHIFT) cat(t, "< >");
     else if (i == SQ_DICE || i == SQ_ACID) cat(t, "< UNDO");
-    else if (i == SQ_KEEP) { k = dsp_grown_n(clamp(dsp_patn, 0, NPAT - 1)); if (k) { num(t, k); cat(t, " MOVED"); } else cat(t, "< >"); }
+    else if (i == SQ_KEEP) { k = dsp_grown_on_n(trk, clamp(dsp_patn, 0, NPAT - 1)); if (k) { num(t, k); cat(t, " MOVED"); } else cat(t, "< >"); }
     else if (i == SQ_SPAT) { if (n) num(t, n); else cat(t, "--"); }
     else if (i == SQ_SOUND) cat(t, n ? ENG_NAME[cur_pat()->snd_eng - 1] : "KEEP");
     else if (i == SQ_ROOT) note_text(n, t);
@@ -3337,10 +3342,10 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "arp")) *got = (int)set.arp[AR_ON];
     else if (!strcmp(what, "arps")) *got = (int)dsp_view.arps;
     else if (!strcmp(what, "mods")) *got = mods_on();
-    else if (!strcmp(what, "grows")) *got = dsp_grown_n(clamp(dsp_patn, 0, NPAT - 1)) != 0;
-    else if (!strcmp(what, "grow")) *got = dsp_grow[clamp(dsp_patn, 0, NPAT - 1)][0];
-    else if (!strcmp(what, "home")) *got = dsp_grow[clamp(dsp_patn, 0, NPAT - 1)][1];
-    else if (!strcmp(what, "way")) *got = dsp_grow[clamp(dsp_patn, 0, NPAT - 1)][2];
+    else if (!strcmp(what, "grows")) *got = dsp_grown_on_n(trk, clamp(dsp_patn, 0, NPAT - 1)) != 0;
+    else if (!strcmp(what, "grow")) *got = cur_grow()[0];
+    else if (!strcmp(what, "home")) *got = cur_grow()[1];
+    else if (!strcmp(what, "way")) *got = cur_grow()[2];
     else if (!strcmp(what, "mod_from")) *got = dsp_mod[set.eng][clamp(pg.sub - 1, 0, NMOD - 1)].from;
     else if (!strcmp(what, "mod_to")) *got = dsp_mod[set.eng][clamp(pg.sub - 1, 0, NMOD - 1)].to;
     else if (!strcmp(what, "mod_at")) *got = dsp_view.mod[clamp(pg.sub - 1, 0, NMOD - 1)];

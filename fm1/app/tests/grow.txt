@@ -82,3 +82,82 @@ wait 1000
 release EDIT
 wait 200
 expect grow 100
+# the second track's GROW (r72): a page of its own, settings of its own, KEEP into its pattern, saved apart from the synth's
+tap SEQ
+wait 40
+expect trk 1
+expect pages 7
+turn K1 3
+wait 60
+expect two 6
+tap REC
+wait 60
+key 0 down
+wait 40
+key 0 up
+wait 40
+key 4 down
+wait 40
+key 4 up
+wait 40
+key 7 down
+wait 40
+key 7 up
+wait 40
+key 11 down
+wait 40
+key 11 up
+wait 40
+tap REC
+wait 60
+expect twofilled 4
+turn SELECT 9
+wait 60
+expect sub 6
+expect grow 0
+expect home 50
+expect way 2
+turn K1 100
+turn K2 -100
+turn K3 -1
+wait 60
+expect grow 100
+expect home 0
+expect way 1
+tap PLAY
+wait 9000
+shot grow2.png
+expect grows 1
+turn K4 1
+wait 60
+expect grows 0
+expect pdirty 1
+tap PLAY
+wait 60
+turn K1 -50
+wait 60
+expect grow 50
+tap SAVE
+wait 300
+reboot
+wait 900
+expect trk 1
+expect sub 6
+expect grow 50
+expect home 0
+expect way 1
+# and the synth's as they were (the drums, the sound, the notes)
+tap SEQ
+wait 40
+tap SEQ
+wait 40
+tap SEQ
+wait 40
+expect view 6
+expect trk 0
+turn SELECT 9
+wait 60
+expect sub 7
+expect grow 100
+expect home 0
+expect way 0

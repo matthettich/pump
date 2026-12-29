@@ -111,9 +111,10 @@ static void two_hit(const pat_t *p, int k, float beat, float most, int last)
 {
     const step_t *s = &p->s[k];
     uint8_t was[4];
-    int i, from = k, up = 0, nwas = tw.nwas;
+    int i, from = k, up = 0, nwas = tw.nwas, pat = clampi((int)(p - dsp_pat2), 0, NPAT - 1);
     float off = beat + fm_minf((float)s->len * 0.25f * tw.unit, most);
     if (dsp_two_mute) return;
+    grow_fresh(1, pat);
     if (p->mutate && rng_uni(&tw.rng) * 100.0f < (float)p->mutate) {
         for (i = 0; i < 8; i++) { int j = (int)(rng_uni(&tw.rng) * (float)p->steps); if (j < p->steps && p->s[j].n[0]) { from = j; break; } }
         if (rng_uni(&tw.rng) < 0.35f) up = rng_bi(&tw.rng) > 0.0f ? 12 : -12;
@@ -121,7 +122,7 @@ static void two_hit(const pat_t *p, int k, float beat, float most, int last)
     if (last && two_tie(p, k)) { off = 1e9f; tw.tied = 1; }
     for (i = 0; i < 4; i++) was[i] = tw.was[i];
     for (tw.nwas = 0, i = 0; i < 4; i++) if (p->s[from].n[i]) {
-        int n = clampi(p->s[from].n[i] + p->transpose + up, 1, 127), at = tw.nwas;
+        int g = gr[1][pat].n ? grow_by(1, pat, from, i) : 0, n = clampi(p->s[from].n[i] + g + p->transpose + up, 1, 127), at = tw.nwas;     /* (GROW's) */
         two_note(n, (float)s->vel * (1.0f / 127.0f) * tw.loud, off, s->slide && nwas ? was[at < nwas ? at : nwas - 1] : 0);
         tw.was[tw.nwas++] = (uint8_t)n;
     }
@@ -131,7 +132,7 @@ static void two_step_in(int pat, float beat)
     const pat_t *p = &dsp_pat2[pat];
     const step_t *s;
     int w, goes, fits, mono = vm.mode != M_POLY;
-    if (tw.k + 1 >= p->steps) { tw.k = 0; tw.pass++; } else tw.k++;
+    if (tw.k + 1 >= p->steps) { if (tw.k >= 0) grow_round(1, pat); tw.k = 0; tw.pass++; } else tw.k++;       /* (GROW: once round its own length) */
     s = &p->s[tw.k]; w = step_when(s->play);
     tw.unit = 1.0f / STEPS_A_BEAT[clampi(dsp_pat[pat].rate, 0, 5)];
     tw.reps = 0;
@@ -186,7 +187,7 @@ static void two_rec(int note, float vel)
         p = &dsp_pat2[tw.ep];
         if (note - p->transpose < 1 || note - p->transpose > 127 || tw.entry == 8) return;
         s = &p->s[tw.ec];
-        if (tw.entry++ == 0) { s->n[0] = s->n[1] = s->n[2] = s->n[3] = 0; if (!s->len) s->len = 3; }
+        if (tw.entry++ == 0) { s->n[0] = s->n[1] = s->n[2] = s->n[3] = 0; if (!s->len) s->len = 3; grow_drop(1, tw.ep, tw.ec); }
         for (i = 0; i < tw.entry - 1 && tw.ek[i] != note; i++) { }
         if (i < tw.entry - 1) tw.entry--; else tw.ek[i] = (uint8_t)note;     /* (a pitch is one note, whoever plays it) */
         rec_put(s, note - p->transpose, vel);
@@ -197,6 +198,7 @@ static void two_rec(int note, float vel)
     tw.skip = tw.k < 0 || k != tw.k || (n == 1 && sq.t >= seq_start(&dsp_pat[sq.pat], sq.k + 1) - 0.5f);
     s = &p->s[k];
     if (!s->n[0]) s->len = 2;
+    grow_drop(1, sq.pat, k);             /* (GROW's offsets were for the notes that were there) */
     rec_put(s, note - p->transpose, vel);
     for (i = tw.rn - 1; i >= 0; i--) if (tw.r[i].note == note || tw.r[i].mv != dsp_two_moves[tw.r[i].pat]) two_rec_end(i);
     if ((i = tw.rn) < 8) { tw.r[i].note = (uint8_t)note; tw.r[i].step = (uint8_t)k; tw.r[i].pat = (uint8_t)sq.pat; tw.r[i].mv = dsp_two_moves[sq.pat]; tw.r[i].at = sq.beats; tw.r[i].len = s->len; tw.rn++; }
@@ -247,6 +249,7 @@ static void two_gone(void)               /* another sound, or none, from here on
 #define TK tr1                           /* tr1's own again */
 /* from the rest of the render: each points tk at it, and back */
 #define TWO(what) do { tk = &tr2; what; tk = &tr1; } while (0)
+static void two_round_end(int pat) { if (tw.en >= 0 && tw.k >= 0 && tw.k + 1 >= dsp_pat2[pat].steps) grow_round(1, pat); }      /* the synth's round is over and another pattern begins: if this track had played its last step, its round is over too (GROW) */
 static void two_begin(void) { tw.k = -1; tw.pass = tw.nwas = tw.skip = 0; if (tw.en >= 0) TWO(tw.reps = 0; two_untie(sq.beats)); }      /* a pattern begins */
 static void two_top(void) { while (tw.rn > 0) two_rec_end(0); if (tw.en >= 0) TWO(two_quiet()); }           /* before the beats are counted from 0 again */
 static void two_stop(void) { two_top(); if (tw.en >= 0) TWO(two_lock(0, -1)); }
