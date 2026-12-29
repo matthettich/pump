@@ -2034,6 +2034,7 @@ static void slide_tick(int c)            /* SLIDE: there in some 80 ms. MODAL an
 #undef TK
 #define TK tr1                           /* tr1's own again */
 static const int NV[NENG] = {ORBIT_VOICES, MODAL_VOICES, 1, ZIP_VOICES, COIL_VOICES, 1, OPL_VOICES, GLOSS_VOICES};     /* the voices an engine has */
+#include "grow.h"
 #include "seq.h"
 #include "drums.h"
 #include "play.h"
@@ -2132,7 +2133,7 @@ static void midi_run(uint32_t st, uint32_t d1, uint32_t d2)
             }
             sq.sn = sq.reps = sq.entry = 0;
         }
-        if (d1 == 120u) { two_panic(); for (i = 0; i < NMOD; i++) md[i].from = MF_NONE; }    /* (what a drum threw is back too) */
+        if (d1 == 120u) { two_panic(); mod_panic(); }    /* (what a drum threw is back too, its strikes counted at the panic) */
         both_ = 0;       /* (after the synth: where both are at one step, the synth's length counts, and it moves on once) */
         break;
     default: break;
@@ -2275,6 +2276,7 @@ void dsp_render(float *l, float *r, int n)
     dsp_view.dstep = sq.on ? ds.k : -1;
     if (!fading && want_seq == want_done) {              /* the notes (they wait for a sound on its way, and while the old one fades) */
         while (mr != mw) { uint32_t m = mq[mr++ % KQ]; midi_run(m & 0xFFu, (m >> 8) & 0xFFu, m >> 16); }
+        grow_asked();                    /* (once a block) */
         if (sq.again) { sq.again = 0; midi_run(0xF0u, 0u, 0u); }
         while (kr != kw) {
             uint32_t k = kq[kr % KQ];

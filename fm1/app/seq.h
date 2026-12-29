@@ -119,7 +119,8 @@ static void seq_hit(const pat_t *p, int k, float at, float most, int last)      
 {
     const step_t *s = &p->s[k];
     float len = fm_minf((float)s->len * 0.25f, most);
-    int i, mut = rng_uni(&sq.rng) * 100.0f < (float)p->mutate, from = k, up = 0;
+    int pat = clampi((int)(p - dsp_pat), 0, NPAT - 1), i, mut = rng_uni(&sq.rng) * 100.0f < (float)p->mutate, from = k, up = 0;
+    grow_fresh(pat);
     if (mut) {                           /* MUTATE: this once another step's notes, or its own an octave away */
         for (i = 0; i < 8; i++) { int j = (int)(rng_uni(&sq.rng) * (float)p->steps); if (j < p->steps && p->s[j].n[0]) { from = j; break; } }
         if (rng_uni(&sq.rng) < 0.35f) up = rng_bi(&sq.rng) > 0.0f ? 12 : -12;
@@ -134,8 +135,8 @@ static void seq_hit(const pat_t *p, int k, float at, float most, int last)      
         sq.nwas = 0;
         for (i = 0; i < 4; i++)
             if (p->s[from].n[i]) {
-                int n = clampi(p->s[from].n[i] + p->transpose + up, 1, 127);
-                seq_note(p->s[from].n[i] + p->transpose + up, (float)s->vel * (1.0f / 127.0f) * sq.loud, at + len, s->slide && nwas ? was[sq.nwas < nwas ? sq.nwas : nwas - 1] : 0);
+                int g = gr[pat].n ? grow_by(pat, from, i) : 0, n = clampi(p->s[from].n[i] + g + p->transpose + up, 1, 127);     /* (GROW's) */
+                seq_note(n, (float)s->vel * (1.0f / 127.0f) * sq.loud, at + len, s->slide && nwas ? was[sq.nwas < nwas ? sq.nwas : nwas - 1] : 0);
                 sq.was[sq.nwas++] = (uint8_t)n;
             }
     }
@@ -206,6 +207,7 @@ static void seq_tick(void)               /* a chunk */
         sq.t -= (float)n; sq.rt -= (float)n; sq.k = -1;
         for (i = 0; i < sq.sn; i++) sq.s[i].off -= (float)n;
         seq_onward();
+        grow_round(was);                 /* (GROW: once a round, before the next begins) */
         sq.pass = sq.pat == was ? sq.pass + 1 : 0;
         if (sq.pat != was) { p = &dsp_pat[sq.pat]; if (p->steps < 1 || p->steps > NSTEP) p->steps = 16; sq.skip = -1; drums_begin(); two_begin(); }
     }
@@ -339,7 +341,7 @@ static void rec_on(int note, float vel)
         int i;
         if (sq.entry == 8) return;
         s = &p->s[sq.ec];                /* (where its first key went, whatever is chosen meanwhile) */
-        if (sq.entry++ == 0) { s->n[0] = s->n[1] = s->n[2] = s->n[3] = 0; if (!s->len) s->len = 3; }
+        if (sq.entry++ == 0) { s->n[0] = s->n[1] = s->n[2] = s->n[3] = 0; if (!s->len) s->len = 3; grow_drop(sq.ep, sq.ec); }
         for (i = 0; i < sq.entry - 1 && sq.en[i] != note; i++) { }
         if (i < sq.entry - 1) sq.entry--; else sq.en[i] = (uint8_t)note;     /* (a pitch is one note, a key's and MIDI's together: the first let go of ends it, as it does its sound) */
         rec_put(s, note - p->transpose, vel);
@@ -353,6 +355,7 @@ static void rec_on(int note, float vel)
         k %= p->steps;
         s = &p->s[k];
         if (!s->n[0]) s->len = 2;
+        grow_drop(sq.pat, k);            /* (GROW's offsets were for the notes that were there) */
         rec_put(s, note - p->transpose, vel);
         /* the same pitch again without a release between (the arpeggiator at a full GATE) ends the one before; those whose step has
          * been moved are done with */

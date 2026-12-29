@@ -9,8 +9,8 @@
 #define FM1B_ERASE_SLICED 1              /* a save erases the flash in windows of 1 ms, the sound on between them */
 #define APP_TOUCH                        /* velocity from the keys */
 
-enum { OBJ_SETTINGS, OBJ_PANEL, OBJ_SEQ, OBJ_LOCK, OBJ_USER, OBJ_USER2, OBJ_DRUM, OBJ_BASS, OBJ_DRUMX, OBJ_TWO, OBJ_TWOLOCK, OBJ_MOD, OBJ_NOBJ };
-#define APP_STORE_MAP {0xFC000u, 0xDC000u, 0xDE000u, 0xDA000u, 0xD8000u, 0xD6000u, 0xD4000u, 0xD2000u, 0xD0000u, 0xE5000u, 0xCE000u, 0xCC000u}
+enum { OBJ_SETTINGS, OBJ_PANEL, OBJ_SEQ, OBJ_LOCK, OBJ_USER, OBJ_USER2, OBJ_DRUM, OBJ_BASS, OBJ_DRUMX, OBJ_TWO, OBJ_TWOLOCK, OBJ_MOD, OBJ_GROW, OBJ_NOBJ };
+#define APP_STORE_MAP {0xFC000u, 0xDC000u, 0xDE000u, 0xDA000u, 0xD8000u, 0xD6000u, 0xD4000u, 0xD2000u, 0xD0000u, 0xE5000u, 0xCE000u, 0xCC000u, 0xCA000u}
 
 void app_init(void);
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12);
