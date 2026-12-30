@@ -3,7 +3,9 @@
  * over all voices drive, bits, rate and width. The voices run at twice the rate, as in the plugin, their controls are looked
  * at every 16 samples. SUPER's and VOICE's saws have their corners rounded (PolyBLEP) where the plugin reads tables; PLUCK's
  * strings run at the plain rate, down to 30 Hz; DIGI's waves have 128 partials at most and are worked out a few partials a
- * chunk after the engine is chosen, those needed first. Waves and strings lie in ZIP's and COIL's memory. */
+ * chunk after the engine is chosen, those needed first. Waves and strings lie in ZIP's and COIL's memory.
+ * There is one set of voices and settings. The second track (two.h) borrows it while the synth plays an engine that leaves that
+ * memory alone: one voice then (gv[0]), its string the last one, nothing to the screen, and no second core. */
 #pragma once
 enum { GM_RUBBER, GM_CHIP, GM_VOICE, GM_SUPER, GM_DIGI, GM_PLUCK, GM_BUBBLE };
 #define GB 16                            /* samples between looks at the controls */
@@ -40,6 +42,7 @@ static struct { int done, at, h; uint32_t have; float norm[GWAVES], amp[4]; rng_
 #define gsw zim
 static float gx[2][2][2 * CH];
 static const uint16_t GW_AT[8] = {0, 1024, 1536, 1792, 1920, 1984, 2016, 2048}, GW_N[8] = {1024, 512, 256, 128, 64, 32, 32, 32};
+static void gd_forget(void) { gd.done = 0; gd.have = 0u; gd.at = -1; }
 static int16_t *gd_wave(int w) { return w < 6 ? zcmem.gloss.wave[w] : w < 13 ? (int16_t *)chf + (w - 6) * GWSIZE : (int16_t *)csec + (w - 13) * GWSIZE; }
 _Static_assert(sizeof chf >= 7 * 2 * GWSIZE && sizeof csec >= 3 * 2 * GWSIZE, "DIGI's waves fit where COIL's are not");
 
@@ -135,7 +138,7 @@ static float g_atan(float z)
     if (a > 1.0f) y = 0.5f * FM_PI - y;
     return z < 0.0f ? -y : y;
 }
-static float *gline(int vi, int s) { return zcmem.gloss.line[vi][s]; }
+static float *gline(int vi, int s) { return zcmem.gloss.line[seen() ? vi : GLOSS_VOICES - 1][s]; }        /* (the second track's: the last, clear of OPL's tables and MODAL's voices at the memory's start) */
 static void g_pluck(gv_t *v, int vi)     /* the string struck: DAMP, BRIGHT, STRETCH and BODY as they are now */
 {
     float damp = P[GS_CTL_A] * 0.01f, c = P[GS_CTL_C] * 0.01f, f = hz(clampf((float)v->note + P[GS_TUNE], -24.0f, 150.0f)), d;
@@ -190,7 +193,7 @@ static void gloss_apply(int fresh)
 {
     float d = P[GS_DRIVE] * 0.01f, r = P[GS_RES] * 0.01f;
     int m = clampi((int)P[GS_MACHINE], 0, 6), i;
-    if (fresh) { gloss_quiet(); vm_setup(GLOSS_VOICES, (int)P[GS_MODE]); }
+    if (fresh) { gloss_quiet(); vm_setup(seen() ? GLOSS_VOICES : 1, (int)P[GS_MODE]); }
     if (m != gs.mach) for (i = 0; i < GLOSS_VOICES; i++) gv[i].plucked = 0;  /* (no string is strung yet) */
     gs.mach = m; gs.ft = (int)P[GS_FILTER_TYPE]; gs.dt = (int)P[GS_DRIVE_TYPE];
     env_set(&gs.e, P[GS_ATTACK] * 0.001f, P[GS_DECAY] * 0.001f, P[GS_SUSTAIN] * 0.01f, P[GS_RELEASE] * 0.001f);
@@ -214,7 +217,7 @@ static void gloss_cmd(int kind, int vi, int note, float vel)
     if (!(P[GS_GLIDE] > 0.0f && on && vm.mode != M_POLY)) v->pitch = (float)note;
     if (vel < 0.0f && on) return;        /* back to a key still held: no new attack */
     if (vel >= 0.0f) v->vel = vel;
-    newest = vi; dsp_view.gnotes++;
+    newest = vi; if (seen()) dsp_view.gnotes++;
     v->active = v->gate = 1; v->penv = v->fenv = 1.0f;
     env_gate(&v->amp, 1);
     v->rng.s = 0x6105u + 977u * ++gs.count;
@@ -416,12 +419,11 @@ static void gloss_render(float *L, float *R)
     }
     for (i = 0; i < GLOSS_VOICES; i++) if (gv[i].active) { m |= 1u << i; act++; }
     gd_make(act ? 1 : 4);
-    dsp_view.voices = act;
-    dsp_view.clev[0] = gv[newest % GLOSS_VOICES].active ? gv[newest % GLOSS_VOICES].penv : 0.0f; dsp_view.clev[1] = gv[newest % GLOSS_VOICES].amp.v;
+    if (seen()) { dsp_view.voices = act; dsp_view.clev[0] = gv[newest % GLOSS_VOICES].active ? gv[newest % GLOSS_VOICES].penv : 0.0f; dsp_view.clev[1] = gv[newest % GLOSS_VOICES].amp.v; }
     tail = act ? 0 : tail + 1;
     if (tail > 40) { gs.seeing = 0; return; }
-    halves(m);
-    both(gloss_half);
+    if (seen()) { halves(m); both(gloss_half); }
+    else { half[0] = m & 1u; half[1] = 0u; gloss_half(0); }     /* (the second track's one voice, here: the synth's halves are back) */
     if (!m) for (c = 0; c < 2; c++) for (i = 0; i < 2 * CH; i++) gx[0][c][i] = 0.0f;
     for (c = 0; c < 2; c++) {            /* over all: drive, at the higher rate, down to SR, bits and rate */
         float x[2 * CH + 22], *q = x + 22, *a = gx[0][c], *z = gx[1][c], k = gs.dg, n = gs.dn, ph = gs.cr[c][0], held = gs.cr[c][1];
@@ -469,7 +471,8 @@ static void gloss_render(float *L, float *R)
             }
         }
     }
-    if (!gs.seeing && act && gs.mach != GM_CHIP ? gv[newest % GLOSS_VOICES].ph[0] < 0.2f || gs.mach >= GM_PLUCK : act && !gs.seeing) { gs.seeing = 1; gs.seen = 0; gs.see = 0.0f; }
+    if (!seen()) gs.seeing = 0;
+    else if (!gs.seeing && act && gs.mach != GM_CHIP ? gv[newest % GLOSS_VOICES].ph[0] < 0.2f || gs.mach >= GM_PLUCK : act && !gs.seeing) { gs.seeing = 1; gs.seen = 0; gs.see = 0.0f; }
     for (c = 0; c < 2; c++) for (i = 0; i < CH; i++) { float y = out[c][i] - gs.dx[c] + 0.998576f * gs.dy[c]; gs.dx[c] = out[c][i]; gs.dy[c] = y; o[c][i] += y; }
     if (!(fm_fabsf(gs.dy[0]) + fm_fabsf(gs.dy[1]) < 1e4f)) { gloss_quiet(); for (i = 0; i < GLOSS_VOICES; i++) vm.v[i].active = 0; for (i = 0; i < CH; i++) L[i] = R[i] = 0.0f; }
 }

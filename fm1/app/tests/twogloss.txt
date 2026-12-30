@@ -1,0 +1,143 @@
+# GLOSS as the second track (r75): its presets after ACID's and OPL's, one note, nothing of it in the synth's picture; it waits while the synth plays ZIP, COIL, MODAL or GLOSS
+wait 900
+expect eng 0
+expect two 0
+tap SEQ
+wait 40
+tap SEQ
+wait 40
+expect trk 1
+expect sub 0
+turn K1 39
+wait 80
+expect two 8
+expect twopreset 0
+expect twowaits 0
+# three keys: one note sounds
+key 7 down
+key 9 down
+key 11 down
+wait 60
+expect tnotes 3
+expect twoheld 1
+expect voices 0
+key 7 up
+key 9 up
+key 11 up
+wait 60
+expect twoheld 0
+# the last of its presets is the last of the knob
+turn K1 60
+wait 80
+expect two 8
+expect twopreset 24
+turn K1 -24
+wait 80
+expect twopreset 0
+turn K1 -1
+wait 80
+expect two 7
+expect twopreset 23
+# the engine's knob goes ACID, OPL, GLOSS and round
+turn ALGO 1
+wait 80
+expect two 8
+expect twopreset 0
+turn ALGO 1
+wait 80
+expect two 6
+turn ALGO -1
+wait 80
+expect two 8
+# HARP PLUCK; its sound's pages are GLOSS's, with the machine's own names
+turn K1 19
+wait 80
+expect twopreset 19
+tap EDIT
+wait 60
+expect view 1
+expect trk 1
+shot twogloss1.png
+tap EDIT
+wait 60
+expect view 6
+# back on its steps' page: a note recorded into step 1
+expect sub 1
+tap REC
+wait 40
+key 7 down
+wait 60
+key 7 up
+wait 60
+tap REC
+wait 40
+expect twofilled 1
+tap SAVE
+wait 120
+expect pdirty 0
+# the synth takes ZIP: it waits, silent, its notes and sound kept; the page says so
+tap SEQ
+wait 40
+tap SEQ
+wait 40
+expect trk 0
+turn ALGO 3
+wait 200
+expect eng 3
+expect playing_eng 3
+expect twowaits 1
+expect two 8
+midi 91 3C 64
+wait 60
+expect twoheld 0
+midi 81 3C 00
+wait 40
+tap SEQ
+wait 40
+tap SEQ
+wait 40
+expect trk 1
+expect twofilled 1
+shot twogloss2.png
+# its sound can be chosen meanwhile
+turn PRESET 1
+wait 80
+expect twopreset 20
+expect twowaits 1
+# the synth's own GLOSS: still waiting
+tap SEQ
+wait 40
+tap SEQ
+wait 40
+turn ALGO 4
+wait 200
+expect eng 7
+expect twowaits 1
+midi 90 3C 64
+wait 60
+expect voices 1
+midi 91 40 64
+wait 60
+expect voices 1
+expect twoheld 0
+midi 80 3C 00
+midi 81 40 00
+wait 200
+# and OPL: it plays again
+turn ALGO -1
+wait 200
+expect eng 6
+expect twowaits 0
+midi 91 3C 64
+wait 60
+expect twoheld 1
+expect voices 0
+midi 81 3C 00
+wait 60
+# played by the sequencer beside the synth's chords
+tap PLAY
+wait 1200
+shot twogloss3.png
+tap PLAY
+wait 60
+expect twoheld 0

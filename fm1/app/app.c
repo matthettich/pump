@@ -86,9 +86,9 @@ static const int8_t DRUM_PAGE[28] = {DG_TUNE, DG_DECAY, DG_TONE, DG_LEVEL, DG_ST
 static const int8_t BASS_PAGE[20] = {DG_PITCH, DG_DECAY, DG_DRIVE, DG_LEVEL, DG_STEP, DG_OWN, DG_HITS, DG_CHANCE, DG_KIT, DG_PUMP, DG_VOLUME, DG_SHIFT, DG_DICE, DG_EUCLID, DG_MUTE, DG_LENGTH, DG_HOLD, DG_PUNCH, DG_BFALL, -1};
 static const pspec_t SPEED_SPEC = {"SPEED", 0.0f, 1.0f, 1.0f, 0, 1, 0, OFF_ON};       /* (as wide as the page has room for) */
 static const pspec_t CLOCK_SPEC = {"CLK OUT", 0.0f, 1.0f, 1.0f, 0, 1, 0, OFF_ON};
-/* the second track's: which of ACID's and OPL's presets, 0 none */
+/* the second track's: which of ACID's, OPL's and GLOSS's presets, 0 none */
 enum { TW_SOUND, TW_LEVEL, TW_MUTE, TW_FX, TW_CH, TW_NP };
-static const pspec_t TW_SPEC[TW_NP] = {{"SOUND", 0.0f, AC_NPRESET + OL_NPRESET, 1.0f, 0, 1, 0, 0}, {"LEVEL", 0.0f, 100.0f, 1.0f, 0, 1, 1, 0}, {"MUTE", 0.0f, 1.0f, 1.0f, 0, 1, 0, OFF_ON},
+static const pspec_t TW_SPEC[TW_NP] = {{"SOUND", 0.0f, AC_NPRESET + OL_NPRESET + GS_NPRESET, 1.0f, 0, 1, 0, 0}, {"LEVEL", 0.0f, 100.0f, 1.0f, 0, 1, 1, 0}, {"MUTE", 0.0f, 1.0f, 1.0f, 0, 1, 0, OFF_ON},
     {"EFFECTS", 0.0f, 1.0f, 1.0f, 0, 1, 0, OFF_ON}, {"T2 CH", 1.0f, 16.0f, 1.0f, 0, 1, 0, 0}};
 /* modulation (mod.h): a connection's four, and the page that makes them */
 enum { MD_FROM, MD_DEPTH, MD_TO, MD_TIME, MD_NP };
@@ -288,9 +288,10 @@ static void drum_read(void)
 static float twv[TW_NP];
 static void two_read(void)
 {
-    twv[TW_SOUND] = (float)(two.eng1 == ENG_ACID + 1 ? 1 + two.preset : two.eng1 ? 1 + AC_NPRESET + two.preset : 0);
+    twv[TW_SOUND] = (float)(two.eng1 == ENG_ACID + 1 ? 1 + two.preset : two.eng1 == ENG_OPL + 1 ? 1 + AC_NPRESET + two.preset : two.eng1 ? 1 + AC_NPRESET + OL_NPRESET + two.preset : 0);
     twv[TW_LEVEL] = two.level; twv[TW_MUTE] = two.mute; twv[TW_FX] = two.fx; twv[TW_CH] = two.ch;
 }
+static int two_waits(void) { return two.eng1 == ENG_GLOSS + 1 && !TWO_GLOSS_FITS(dsp_view.playing); }     /* GLOSS, silent beside what the synth plays now */
 static void two_send(int fresh)          /* to the render */
 {
     dsp_two_level = two.level; dsp_two_mute = two.mute; dsp_two_fx = two.fx;
@@ -581,7 +582,7 @@ static void two_load(int only)           /* as patterns_load: all of it, or (onl
     if (n > 0) two_kept = 1;
     two = D;
     for (i = 0; i < MAXP; i++) two_v[i] = 0.0f;
-    if (ok && (q->eng1 == 0 || (q->eng1 == ENG_ACID + 1 && q->preset < AC_NPRESET) || (q->eng1 == ENG_OPL + 1 && q->preset < OL_NPRESET)) && q->level <= 100 && q->mute <= 1 && q->fx <= 1 && q->ch >= 1 && q->ch <= 16) {
+    if (ok && (q->eng1 == 0 || (q->eng1 == ENG_ACID + 1 && q->preset < AC_NPRESET) || (q->eng1 == ENG_OPL + 1 && q->preset < OL_NPRESET) || (q->eng1 == ENG_GLOSS + 1 && q->preset < GS_NPRESET)) && q->level <= 100 && q->mute <= 1 && q->fx <= 1 && q->ch >= 1 && q->ch <= 16) {
         two = *q;
         for (i = 0; i < MAXP; i++) two_v[i] = two.eng1 && i < NPS[two.eng1 - 1] ? user_value(two.eng1 - 1, i, pats.t.v[i]) : 0.0f;
     }
@@ -1498,7 +1499,7 @@ static void turn_two(int i, int32_t e)
     ui.pdirty = 1;
     if (i == TW_SOUND) {
         if (n == (int)twv[i]) return;
-        if (!n) two_sound(-1, 0); else if (n <= AC_NPRESET) two_sound(ENG_ACID, n - 1); else two_sound(ENG_OPL, n - 1 - AC_NPRESET);
+        if (!n) two_sound(-1, 0); else if (n <= AC_NPRESET) two_sound(ENG_ACID, n - 1); else if (n <= AC_NPRESET + OL_NPRESET) two_sound(ENG_OPL, n - 1 - AC_NPRESET); else two_sound(ENG_GLOSS, n - 1 - AC_NPRESET - OL_NPRESET);
         if (trk && pg.view == V_EDIT) { pg.sub = 0; if (!two.eng1) pg.view = V_SEQ; }
         app_say(two.eng1 ? ENG_NAME[two.eng1 - 1] : "TRACK 2", two.eng1 ? PRE[two.eng1 - 1][two.preset].name : "OFF");
         return;
@@ -1587,7 +1588,7 @@ static void turn_k(int k, int32_t e)
         if (g < 0) { app_say("TRACK 2", "IS OFF"); return; }
         *v = turned(s, *v, e);
         ui.pdirty = 1;
-        dsp_two(g, two_v, g == ENG_OPL && (i == OL_VOICES || i == OL_VOICE_MODE));
+        dsp_two(g, two_v, (g == ENG_OPL && (i == OL_VOICES || i == OL_VOICE_MODE)) || (g == ENG_GLOSS && i == GS_MODE));
         return;
     }
     if (pg.view == V_LFO && pg.sub) { turn_mod(k, e); return; }
@@ -1649,7 +1650,7 @@ static void step_preset(int32_t d)
 }
 static void step_engine(int32_t d)
 {
-    if (trk) { int e = two.eng1 == ENG_ACID + 1 ? ENG_OPL : ENG_ACID; two_sound(e, 0); ui.pdirty = 1; ui.bar = 1; if (pg.view == V_EDIT) pg.sub = 0; app_say("TRACK 2", ENG_NAME[e]); return; }
+    if (trk) { static const uint8_t E[3] = {ENG_ACID, ENG_OPL, ENG_GLOSS}; int at = two.eng1 == ENG_OPL + 1 ? 1 : two.eng1 == ENG_GLOSS + 1 ? 2 : two.eng1 || d < 0 ? 0 : 2, e = E[(at + (d > 0 ? 1 : 2)) % 3]; two_sound(e, 0); ui.pdirty = 1; ui.bar = 1; if (pg.view == V_EDIT) pg.sub = 0; app_say("TRACK 2", ENG_NAME[e]); return; }
     int e = (set.eng + (d > 0 ? 1 : NENG - 1)) % NENG;
     load_preset(e, 0);
     dirty = 1;
@@ -2717,6 +2718,7 @@ static SMALL void view_seq(uint32_t now)
     }
     if (ui.lock) { tag(k, 2, text_w(&FONT_XS, "LOCKS") + 8); k = cv_text(k + 4, 1, &FONT_XS, "LOCKS", C_BLACK) + 10; }
     if (dsp_rec) rec_mark(k, 1, playing ? "REC" : "STEP REC");
+    else if (trk && two_waits()) cv_text(k, 1, &FONT_XS, k > 8 ? "WAITS" : "WAITS FOR ORBIT WOB ACID OPL", C_GRAY);       /* (GLOSS plays beside those alone) */
     else if (trk && two.mute) cv_text(k, 1, &FONT_XS, "MUTED", C_GRAY);
     if ((i = dsp_grown_on_n(trk, clamp(dsp_patn, 0, NPAT - 1))) != 0) { cat(t, "GROWN "); num(t, i); cv_text(232 - text_w(&FONT_XS, t), 1, &FONT_XS, t, C_GRAY); }
     for (i = 0; i < p->steps; i++) for (k = 0; k < 4; k++) if (p->s[i].n[k]) { lo = clamp(p->s[i].n[k], 0, lo); hi = hi > p->s[i].n[k] ? hi : p->s[i].n[k]; }
@@ -3068,7 +3070,7 @@ static void seq_text(int i, float v, char *t)
 static const char *knob_name(int k, const pspec_t *s)
 {
     int i = knob(k);
-    return cur_eng() == ENG_GLOSS && i >= GS_CTL_A && i <= GS_CTL_D ? GLOSS_CTL[clamp((int)set.v[GS_MACHINE], 0, 6)][i - GS_CTL_A] : s->name;
+    return cur_eng() == ENG_GLOSS && i >= GS_CTL_A && i <= GS_CTL_D ? GLOSS_CTL[clamp((int)cur_v()[GS_MACHINE], 0, 6)][i - GS_CTL_A] : s->name;
 }
 static void knob_text(int k, char *t)    /* what K1..K4 stands at */
 {
@@ -3330,6 +3332,7 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "twolocks")) { int i, n = 0; for (i = 0; i < NLOCK; i++) n += dsp_lock2[dsp_patn][i] != 0u; *got = n; }
     else if (!strcmp(what, "twopreset")) *got = two.preset;
     else if (!strcmp(what, "twolevel")) *got = two.level;
+    else if (!strcmp(what, "twowaits")) *got = two_waits();
     else if (!strcmp(what, "twoch")) *got = two.ch;
     else if (!strcmp(what, "held")) *got = dsp_held(0);
     else if (!strcmp(what, "twoheld")) *got = dsp_held(1);

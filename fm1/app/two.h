@@ -1,4 +1,5 @@
-/* pump on the FM-1: the second track, ACID or OPL beside whatever the synth plays. Copyright (c) 2026 wake. Part of dsp.c.
+/* pump on the FM-1: the second track, ACID or OPL beside whatever the synth plays, or GLOSS with one note beside the engines
+ * that leave GLOSS's memory alone (two_fits: it borrows the synth's GLOSS, gloss.h, and sleeps while that can't be). Copyright (c) 2026 wake. Part of dsp.c.
  * Its patterns go with the synth's and step with their RATE and SWING, as the drums' do, but have a length of their own and go
  * round by themselves. Its notes, locks, sound and level are its own; the clock, the fills and the choice of pattern are shared.
  * OPL's tables lie in memory that the synth's engine doesn't use: two_room, two_move. */
@@ -14,7 +15,7 @@ static float set2[MAXP], base2[MAXP], want2[MAXP];       /* the settings as set,
 static int want2_eng = -1, want2_fresh;
 static volatile uint32_t want2_seq, want2_done;
 static struct {
-    int en, k, pass, reps, rk, skip, tied, fading, busy;            /* en: the engine, -1 none; k, pass: the step, and how often round; reps, rk: hits left, of which step; tied: what sounds lasts until a step that slides */
+    int en, k, pass, reps, rk, skip, tied, fading, busy, asleep;    /* asleep: it is GLOSS (set2, want2_eng), and the synth plays what GLOSS can't play beside: en is -1 meanwhile. en: the engine, -1 none; k, pass: the step, and how often round; reps, rk: hits left, of which step; tied: what sounds lasts until a step that slides */
     int lpat, lstep;                     /* the locks holding: whose, -1 none */
     float next, gap, unit, loud, g;      /* in beats: the next hit, how far apart, a step; g: the level now */
     struct { uint8_t note; float off; } s[16];           /* what its steps sound, and until which beat */
@@ -35,9 +36,12 @@ static void two_move(int e)              /* the synth is about to play engine e 
     tr2.tab = to;
 }
 static int two_acid(void) { return tw.busy && tw.en == ENG_ACID; }
+static int two_gloss(void) { return tw.en == ENG_GLOSS; }
+static int two_fits(int e) { return TWO_GLOSS_FITS(e); }          /* GLOSS as the second track beside the synth's e: not where its memory is the synth's (ZIP, COIL, GLOSS), nor MODAL, for the time */
+static int two_room_now(void) { return two_fits(eng); }  /* beside what the synth plays now */
 static int two_cap(int e)                /* the notes that leave time for it (GROOVEBOX.md) */
 {
-    if (!tw.busy) return 8;
+    if (!tw.busy || tw.en == ENG_GLOSS) return 8;
     return tw.en == ENG_ACID ? e == ENG_COIL ? 2 : e == ENG_ZIP || e == ENG_MODAL || e == ENG_GLOSS ? 4 : 8
                              : e == ENG_COIL ? 3 : e == ENG_ZIP || e == ENG_MODAL ? 4 : 8;
 }
@@ -245,6 +249,14 @@ static void two_gone(void)               /* another sound, or none, from here on
     two_ended();
     tw.en = want2_eng;
 }
+static void two_doze_in(void)            /* GLOSS, and the synth has taken what it can't play beside: nothing of this track's reaches gloss.h from here on (its voices are the synth's now, or lie where the synth works) */
+{
+    int i;
+    for (i = 0; i < 8; i++) vm.v[i].active = vm.v[i].held = vm.v[i].sus = 0;
+    vm.sn = 0; tw.sn = tw.reps = tw.tied = 0;
+    two_ended();
+    tw.en = -1; tw.asleep = 1; tw.lstep = -1; tw.busy = 0;
+}
 #undef TK
 #define TK tr1                           /* tr1's own again */
 /* from the rest of the render: each points tk at it, and back */
@@ -267,6 +279,7 @@ static void two_midi(uint32_t st, uint32_t d1, uint32_t d2)
     else TWO(two_cc((int)d1, (int)d2));
 }
 static void two_panic(void) { TWO(two_kill()); two_ended(); }
+static void two_doze(void) { if (tw.en == ENG_GLOSS && !two_room_now()) TWO(two_doze_in()); }       /* wherever the synth takes another engine */
 void dsp_two(int e, const float *v, int fresh)       /* main loop; e -1: none */
 {
     int i;
@@ -280,17 +293,27 @@ void dsp_two(int e, const float *v, int fresh)       /* main loop; e -1: none */
 }
 #undef TK
 #define TK tr2                           /* the second's by name */
+static int two_leaves(int e)             /* it sounds, and would be cut off when the synth takes engine e: down to silence first */
+{
+    return tw.en == ENG_GLOSS && !two_fits(e) && vm.v[0].active && !(dsp_two_mute && tw.g < 1e-4f);
+}
 static void two_block(void)              /* the start of a block: another sound or setting, once the old one is down */
 {
-    int i, n = 0, was = tw.fading;
+    int i, n = 0, was = tw.fading, woke = 0;
     tw.fading = 0;
-    if (want2_seq != want2_done && !(want2_seq & 1u)) {
-        int fresh = want2_fresh || want2_eng != tw.en;
-        if (fresh && !was && tw.en >= 0 && tw.busy) tw.fading = 1;
+    two_doze();
+    if (tw.asleep && want2_seq == want2_done && two_room_now()) { tw.asleep = 0; tw.en = ENG_GLOSS; woke = 1; }       /* (the synth's GLOSS, ZIP or COIL has been in it: as a fresh sound) */
+    if (woke || (want2_seq != want2_done && !(want2_seq & 1u))) {
+        int fresh = woke || want2_fresh || want2_eng != tw.en;
+        if (fresh && !was && !woke && tw.en >= 0 && tw.busy) tw.fading = 1;       /* (awake again: nothing of its own to fade, and its sound has to be set up now) */
         else {
-            want2_done = want2_seq; want2_fresh = 0;
-            for (i = 0; i < MAXP; i++) set2[i] = want2[i];
-            if (fresh) TWO(two_gone());
+            if (!woke) {
+                want2_done = want2_seq; want2_fresh = 0;
+                for (i = 0; i < MAXP; i++) set2[i] = want2[i];
+                if (fresh) TWO(two_gone());
+                tw.asleep = 0;
+                if (tw.en == ENG_GLOSS && !two_room_now()) { tw.en = -1; tw.asleep = 1; }      /* (its settings wait in set2) */
+            }
             if (tw.en >= 0) { eng = tw.en; if (fresh) { room = 8; shed = 0; fx_cap = 4; vm.down = 0.0f; tw.lstep = -1; } TWO(two_set(fresh)); }
         }
     } else if (tw.en >= 0 && tw.edits != dsp_lock_edits && tw.lstep >= 0) TWO(two_set(0));
@@ -306,13 +329,13 @@ static void two_run(float *L, float *R, int left)        /* a chunk, added; left
 {
     float a[CH], b[CH], to = dsp_two_mute ? 0.0f : (float)(dsp_two_level * dsp_two_level) * 1e-4f, f = 1.0f, df = 0.0f;
     int i;
-    if (tw.en < 0) return;
+    if (tw.en < 0 || (tw.en == ENG_GLOSS && !two_room_now())) return;        /* (the synth took another engine within this block: two_doze has seen to it, and this once more) */
     if (dsp_two_mute && tw.g < 1e-4f) { if (vm.v[0].active | vm.v[1].active | vm.v[2].active | vm.v[3].active) TWO(two_kill()); tw.g = 0.0f; return; }
     for (i = 0; i < CH; i++) a[i] = b[i] = 0.0f;
     tk = &tr2;
     vm.lfo = 0.01f * dsp_tune;
     slide_tick(0);
-    if (tw.en == ENG_ACID) acid_render(a, b); else opl_render(a, b);
+    if (tw.en == ENG_ACID) acid_render(a, b); else if (tw.en == ENG_GLOSS) gloss_render(a, b); else opl_render(a, b);
     tk = &tr1;
     if (tw.en == ENG_ACID) { f = 1.0f - vm.down; df = (vm.down - vm.v0soft) * (1.0f / CH); vm.down = vm.v0soft; if (!ac2.vst) vm.v[0].active = 0; }
     for (i = 0; i < CH; i++) {

@@ -1985,14 +1985,10 @@ static void coil_render(float *L, float *R)
 #undef TK
 #define TK (*tk)                         /* any track's, from here */
 #include "acid.h"
-/* ------------------------------------------------------------------- OPL --- */
-#include "opl.h"
-#undef TK
-#define TK tr1                           /* tr1's own again */
 /* ----------------------------------------------------------------- GLOSS --- */
 #include "gloss.h"
-#undef TK
-#define TK (*tk)                         /* any track's, from here */
+/* ------------------------------------------------------------------- OPL --- */
+#include "opl.h"
 
 /* ------------------------------------------------------------------ host --- */
 static void voice_cmd(int kind, int voice, int note, float vel)
@@ -2007,11 +2003,12 @@ static void voice_cmd(int kind, int voice, int note, float vel)
     else coil_cmd(kind, voice, note, vel);
 }
 static void two_move(int e);
+static int two_gloss(void);              /* the second track is GLOSS, and awake (two.h) */
 static void apply(int fresh)
 {
     if (fresh && seen()) two_move(eng);
     if (fresh && seen() && eng != ENG_MODAL) m_here = 0;       /* (its voices' memory, as GLOSS's waves' in the next line) */
-    if (fresh && seen() && eng != ENG_GLOSS) { gd.done = 0; gd.have = 0u; gd.at = -1; }        /* (its waves' memory is another's now) */
+    if (fresh && seen() && eng != ENG_GLOSS && (!two_gloss() || eng == ENG_ZIP || eng == ENG_COIL)) gd_forget();       /* (its waves' memory is another's now; beside the second track's GLOSS only ZIP and COIL write there) */
     if (eng == ENG_ORBIT) orbit_apply(fresh);
     else if (eng == ENG_MODAL) modal_apply(fresh);
     else if (eng == ENG_WOB) wob_apply(fresh);
@@ -2108,7 +2105,7 @@ static void midi_run(uint32_t st, uint32_t d1, uint32_t d2)
     case 0x80: note_out((int)d1); break;
     case 0xF0:
         sq.fa = 0;
-        if (start_sound()) { sound_take(1); lfo_setting(); }
+        if (start_sound()) { sound_take(1); two_doze(); lfo_setting(); }
         if (dsp_play) seq_start_over(); else { while (sq.rn > 0) rec_end(0); seq_quiet(); seq_begin(0); } break;    /* (MIDI's start, from dsp_clock) */
     case 0xE0: vm.bend = ((float)(d2 << 7 | d1) - 8192.0f) / 8192.0f; break;
     case 0xB0:
@@ -2252,9 +2249,13 @@ void dsp_render(float *l, float *r, int n)
     float peak = 0.0f;
     int more;
     int hush = (take && want_fresh && (due != 2 || !sq.on)) || (sq.fa && start_sound());       /* (due 2: the block before went down for it) */
+    static int out_was;
+    int out = (take && two_leaves(want_eng)) || (due && two_leaves(nx[0].en)) || (sq.fa && start_sound() && two_leaves(nx[1].en));     /* the second track's GLOSS can't stay beside the sound on its way */
     block_t0 = plat_ticks24();
     if (hush && !fading && dsp_view.voices) { fading = 1; take = 0; }      /* one block down to silence first */
+    else if (out && !out_was && !dip) { fading = 1; take = 0; }            /* (for the second track's sake, if not for the synth's) */
     else fading = 0;
+    out = out && (fading || dip);
     if (due == 2 && !fading) {           /* a pattern begins in this block: its sound, not one set for the pattern before */
         if (take) { want_done = want_seq; want_fresh = 0; take = 0; }
         sound_take(0);
@@ -2269,6 +2270,8 @@ void dsp_render(float *l, float *r, int n)
         locks_run(1 + fresh);
     }
     two_block();
+    if (out) tw.fading = 1;              /* (in the block the synth goes down in) */
+    out_was = out;
     clock_block();
     if (dsp_arp[AR_TEMPO] != tempo) { tempo = dsp_arp[AR_TEMPO]; dsp_bpm(tempo); }     /* (a MIDI clock sets it over again) */
     block_c = 0;
