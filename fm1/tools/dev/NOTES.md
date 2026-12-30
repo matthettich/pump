@@ -28,6 +28,6 @@ For whoever picks this up. The scripts here are those used so far; their paths (
 
 (r34 to r42: the punch-ins, all thirteen, and recorded; `punch.h`, README. r40: OPL's screen; r43: MODAL's and ACID's.)
 
-1. GLOSS with one note as the second track beside the light engines (step 4 in GROOVEBOX.md): needs 12 KB of RAM: r74 has 16 KB.
+1. GLOSS with one note as the second track beside the light engines: **r75, asked for, designed in GROOVEBOX.md ("Step 4 as it is to be built"), not begun.** It needs no RAM after all (it borrows the synth's GLOSS, which never plays beside it); r74's 16 KB stay for a string of its own later (beside ZIP) or other things.
 2. The bigger slot, if it is ever needed, once r47 has been tried (above).
 3. Perhaps: more notes for COIL and MODAL with the effects on (`fx_limit`), now that there is room; M-VAVE's SMK-37 (the same chip, another panel: 16 RGB pads, 8 encoders, 4 faders; needs its board code, and one to test on).
