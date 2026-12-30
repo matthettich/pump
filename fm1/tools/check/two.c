@@ -203,6 +203,12 @@ int main(void)
         dsp_set(ENG_COIL, T[ENG_COIL][0].v, 1); dsp_play = 1; run(200); OK(tw.asleep && tw.k >= 0 && !up(), "asleep beside COIL, playing: step %d", tw.k);
         { int kk = tw.k; uint32_t n0 = dsp_view.tnotes; dsp_set(ENG_ACID, T[ENG_ACID][0].v, 1); run(120); OK(!tw.asleep && dsp_view.tnotes > n0 && tw.k != kk, "awake beside ACID, playing: %u notes", dsp_view.tnotes - n0); }
         stop(); OK(!up(), "GLOSS: %d notes left standing", up());
+        /* asleep and awake again before a block has passed (MIDI's start brought a sound, the next block another): set up as a fresh sound all the same, no voice left sounding */
+        { static float w[MAXP]; for (i = 0; i < MAXP; i++) w[i] = T[ENG_GLOSS][0].v[i]; w[GS_SUSTAIN] = 100.0f; dsp_two(ENG_GLOSS, w, 1); run(6); }
+        dsp_midi(0xF2, 36, 127); run(10); OK(tw.busy && gv[0].active, "a held note before the short sleep");
+        tk = &tr2; two_doze_in(); tk = &tr1; run(6);
+        OK(tw.en == ENG_GLOSS && !tw.asleep && !gv[0].active && block() < 1e-4f, "a sleep shorter than a block: engine %d, voice %d, peak %g", tw.en, gv[0].active, block());
+        dsp_midi(0xF2, 36, 0); run(2);
         /* the speed test's loops work where DIGI's waves are: they are made again */
         dsp_two(ENG_GLOSS, T[ENG_GLOSS][16].v, 1); run(200); OK(gd.done == GWAVES, "the waves before the loops"); sp_kernel(0); OK(!gd.done && !gd.have, "the speed test leaves DIGI's waves standing"); run(200); OK(gd.done == GWAVES, "the waves after the loops");
         dsp_two(-1, 0, 1); dsp_set(ENG_ORBIT, T[0][0].v, 1); run(8);

@@ -255,7 +255,7 @@ static void two_doze_in(void)            /* GLOSS, and the synth has taken what 
     for (i = 0; i < 8; i++) vm.v[i].active = vm.v[i].held = vm.v[i].sus = 0;
     vm.sn = 0; tw.sn = tw.reps = tw.tied = 0;
     two_ended();
-    tw.en = -1; tw.asleep = 1; tw.lstep = -1;
+    tw.en = -1; tw.asleep = 1; tw.lstep = -1; tw.busy = 0;
 }
 #undef TK
 #define TK tr1                           /* tr1's own again */
@@ -305,7 +305,7 @@ static void two_block(void)              /* the start of a block: another sound 
     if (tw.asleep && want2_seq == want2_done && two_room_now()) { tw.asleep = 0; tw.en = ENG_GLOSS; woke = 1; }       /* (the synth's GLOSS, ZIP or COIL has been in it: as a fresh sound) */
     if (woke || (want2_seq != want2_done && !(want2_seq & 1u))) {
         int fresh = woke || want2_fresh || want2_eng != tw.en;
-        if (fresh && !was && tw.en >= 0 && tw.busy) tw.fading = 1;
+        if (fresh && !was && !woke && tw.en >= 0 && tw.busy) tw.fading = 1;       /* (awake again: nothing of its own to fade, and its sound has to be set up now) */
         else {
             if (!woke) {
                 want2_done = want2_seq; want2_fresh = 0;
