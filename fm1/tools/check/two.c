@@ -33,7 +33,7 @@ int main(void)
     int e, i, k, b;
     dsp_init(); clear(); run(4);
     /* steps in time: 7 steps of its own under 16, at 120 a sixteenth is 21.53 blocks */
-    for (e = ENG_ACID; e <= ENG_OPL; e++) {
+    for (e = ENG_ACID; e <= ENG_GLOSS; e++) {
         int last = -1, at = 0, wrong = 0, hits = 0;
         uint32_t n0;
         clear(); dsp_two(e, T[e][0].v, 1); run(4);
@@ -144,13 +144,76 @@ int main(void)
         OK(d < 2e-3f && m > 0.02f, "its sound changes with the synth's engine: %g of %g in block %d", d, m, worst);
         printf("the tables: %g of %g\n", d, m);
     }
+    /* GLOSS, borrowed from the synth: one note beside ORBIT, WOB, ACID and OPL, asleep beside the others, and nothing of it on the screen */
+    {
+        static const float *v; float m = 0.0f, st = 0.0f, own = 0.0f, was;
+        uint32_t g0, z0;
+        dsp_set(ENG_ORBIT, T[0][0].v, 1); run(8); clear(); dsp_panic(); dsp_two(-1, 0, 1); run(4);
+        v = T[ENG_GLOSS][19].v; dsp_two(ENG_GLOSS, v, 1); run(6);
+        OK(tw.en == ENG_GLOSS && !tw.asleep && vm.n == 1, "GLOSS beside ORBIT: engine %d, asleep %d, %d voices", tw.en, tw.asleep, vm.n);
+        g0 = dsp_view.gnotes; z0 = dsp_view.zgrab;
+        dsp_midi(0xF2, 48, 100); dsp_midi(0xF2, 55, 100); for (b = 0; b < 20; b++) m = fmaxf(m, block());
+        for (i = 0, k = 0; i < GLOSS_VOICES; i++) k += gv[i].active;
+        OK(m > 0.02f && k == 1 && gv[0].active, "GLOSS's one note: peak %g, %d voices", m, k);
+        OK(dsp_view.gnotes == g0 && dsp_view.zgrab == z0 && dsp_view.voices == 0 && dsp_view.playing == ENG_ORBIT, "GLOSS as the second track is on the screen");
+        { float *q = zcmem.gloss.line[GLOSS_VOICES - 1][0], *o = zcmem.gloss.line[0][0]; float a = 0.0f, c = 0.0f; for (i = 0; i < 1476; i++) { a += fabsf(q[i]); c += fabsf(o[i]); } OK(a > 0.0f, "its string is not the last one"); }
+        /* the synth takes ZIP while it sounds: down to silence within a block, no step in the sound, then asleep with its settings kept */
+        { static float w[MAXP]; for (i = 0; i < MAXP; i++) w[i] = T[ENG_GLOSS][0].v[i]; w[GS_CTL_B] = 0.0f; w[GS_DRIVE] = 0.0f; w[GS_WIDTH] = 0.0f; w[GS_SUSTAIN] = 100.0f; v = w; }       /* (a low sine: its own steps are small) */
+        dsp_midi(0xF2, 48, 0); dsp_midi(0xF2, 55, 0); dsp_two(ENG_GLOSS, v, 1); run(6); dsp_midi(0xF2, 36, 127); run(30); m = block();
+        was = x[255];
+        for (b = 0; b < 3; b++) { block(); for (i = 0; i < 256; i++) { own = fmaxf(own, fabsf(x[i] - was)); was = x[i]; } }
+        dsp_set(ENG_ZIP, T[ENG_ZIP][1].v, 1);
+        for (b = 0; b < 4; b++) { block(); for (i = 0; i < 256; i++) { st = fmaxf(st, fabsf(x[i] - was)); was = x[i]; } }
+        OK(st < 2.0f * own + 1e-3f && m > 20.0f * own, "cut off as the synth takes ZIP: a step of %g, its own are %g, of a peak of %g", st, own, m);
+        OK(tw.en == -1 && tw.asleep && !up() && set2[GS_MACHINE] == v[GS_MACHINE] && want2_eng == ENG_GLOSS, "beside ZIP: engine %d, asleep %d, %d held", tw.en, tw.asleep, up());
+        dsp_midi(0xF2, 50, 100); run(3); OK(!up() && block() < 1e-4f, "asleep, and it plays"); dsp_midi(0xF2, 50, 0); dsp_midi(0xF2, 36, 0);
+        /* the synth's own GLOSS: this track's settings and notes change nothing in it */
+        {
+            static float one[80][512]; int pass; float d = 0.0f; m = 0.0f;
+            for (pass = 0; pass < 2; pass++) {
+                dsp_set(ENG_ZIP, T[ENG_ZIP][1].v, 1); run(4); dsp_midi(0xB0, 120, 0); dsp_set(ENG_GLOSS, T[ENG_GLOSS][13].v, 1); run(6);
+                gs.rng.s = 0x6105u; gs.lph = gs.wph = 0.0f; gs.count = 0;
+                dsp_midi(0x90, 52, 100); dsp_midi(0x90, 59, 100);
+                for (b = 0; b < 80; b++) {
+                    if (pass && b == 10) dsp_two(ENG_GLOSS, T[ENG_GLOSS][21].v, 1);
+                    if (pass && b == 20) dsp_midi(0xF2, 40, 127);
+                    if (pass && b == 30) { static float w[MAXP]; for (i = 0; i < MAXP; i++) w[i] = T[ENG_GLOSS][4].v[i]; dsp_two(ENG_GLOSS, w, 0); }
+                    if (pass && b == 40) dsp_midi(0xF4, 120, 0);
+                    block();
+                    if (!pass) memcpy(one[b], x, sizeof x); else for (i = 0; i < 512; i++) { d = fmaxf(d, fabsf(x[i] - one[b][i])); m = fmaxf(m, fabsf(x[i])); }
+                }
+                dsp_midi(0x80, 52, 0); dsp_midi(0x80, 59, 0); dsp_midi(0xF2, 40, 0); run(2);
+                OK(tw.en == -1 && tw.asleep, "beside the synth's GLOSS: engine %d", tw.en);
+            }
+            OK(d < 1e-4f && m > 0.02f, "the synth's GLOSS hears the second track's: %g of %g", d, m);      /* (WIDTH's delays go on from where the first pass left them: some 4e-6) */
+        }
+        /* back beside WOB: awake, with the sound it was given meanwhile, and DIGI's waves stay as the synth goes on to OPL */
+        dsp_midi(0xB0, 120, 0); dsp_two(ENG_GLOSS, T[ENG_GLOSS][16].v, 1); run(3); OK(tw.en == -1 && tw.asleep, "a new sound while asleep wakes it");
+        dsp_set(ENG_WOB, T[ENG_WOB][0].v, 1); run(4);
+        OK(tw.en == ENG_GLOSS && !tw.asleep && P[GS_MACHINE] == T[ENG_GLOSS][16].v[GS_MACHINE], "beside WOB again: engine %d, asleep %d, machine %g", tw.en, tw.asleep, P[GS_MACHINE]);
+        run(200); k = gd.done; OK(k == GWAVES, "DIGI's waves: %d made", k);
+        dsp_midi(0xF2, 60, 100); run(10); m = block(); dsp_set(ENG_OPL, T[ENG_OPL][3].v, 1); run(10);
+        OK(gd.done == GWAVES && tw.en == ENG_GLOSS && block() > 0.3f * m && m > 0.01f, "the synth to OPL: %d waves, peak %g then %g", gd.done, m, block());
+        dsp_midi(0xF2, 60, 0);
+        /* a lock of its own, and MODE as a fresh sound */
+        clear(); put(0, 48, 1); put(4, 50, 1); dsp_lock2[0][0] = lock_word(LOCK_ENG(ENG_GLOSS, GS_CUTOFF), 4, 500.0f); dsp_lock_edits++;
+        dsp_play = 1; run(43); { float w0 = P[GS_CUTOFF]; run(54); OK(fabsf(P[GS_CUTOFF] - 500.0f) < 1.0f && w0 == set2[GS_CUTOFF], "GLOSS's lock: %g then %g", w0, P[GS_CUTOFF]); } stop();
+        /* asleep while the sequencer runs: it keeps its place, and comes in on its step */
+        clear(); dsp_pat2[0].steps = 16; for (k = 0; k < 16; k += 4) put(k, 48 + k, 2);
+        dsp_set(ENG_COIL, T[ENG_COIL][0].v, 1); dsp_play = 1; run(200); OK(tw.asleep && tw.k >= 0 && !up(), "asleep beside COIL, playing: step %d", tw.k);
+        { int kk = tw.k; uint32_t n0 = dsp_view.tnotes; dsp_set(ENG_ACID, T[ENG_ACID][0].v, 1); run(120); OK(!tw.asleep && dsp_view.tnotes > n0 && tw.k != kk, "awake beside ACID, playing: %u notes", dsp_view.tnotes - n0); }
+        stop(); OK(!up(), "GLOSS: %d notes left standing", up());
+        /* the speed test's loops work where DIGI's waves are: they are made again */
+        dsp_two(ENG_GLOSS, T[ENG_GLOSS][16].v, 1); run(200); OK(gd.done == GWAVES, "the waves before the loops"); sp_kernel(0); OK(!gd.done && !gd.have, "the speed test leaves DIGI's waves standing"); run(200); OK(gd.done == GWAVES, "the waves after the loops");
+        dsp_two(-1, 0, 1); dsp_set(ENG_ORBIT, T[0][0].v, 1); run(8);
+    }
     /* wild */
     for (b = 0; b < 30000; b++) {
         int q = rnd(400);
         pat_t *p = &dsp_pat2[rnd(NPAT)];
         if (q < 60) { step_t *s = &p->s[rnd(NSTEP)]; for (i = 0; i < 4; i++) s->n[i] = (uint8_t)(rnd(3) ? 0 : 1 + rnd(127)); if (!s->n[0]) s->n[0] = (uint8_t)rnd(128); s->len = (uint8_t)rnd(256); s->slide = rnd(2); s->play = step_play(rnd(11), rnd(16), 1 + rnd(8)); s->vel = 1 + rnd(127); }
-        else if (q < 90) { e = rnd(2) ? ENG_ACID : ENG_OPL; k = rnd(NPS[e]); dsp_lock2[rnd(NPAT)][rnd(NLOCK)] = lock_word(LOCK_ENG(e, k), rnd(NSTEP), SPECS[e][k].lo + (SPECS[e][k].hi - SPECS[e][k].lo) * 0.01f * (float)rnd(101)); dsp_lock_edits++; }
-        else if (q < 94) { static float v[MAXP]; e = rnd(5) ? rnd(2) ? ENG_ACID : ENG_OPL : -1; if (e >= 0) for (k = 0; k < NPS[e]; k++) v[k] = rnd(3) ? T[e][0].v[k] : SPECS[e][k].isint ? SPECS[e][k].lo + (float)rnd((int)(SPECS[e][k].hi - SPECS[e][k].lo) + 1) : spec_value(&SPECS[e][k], 0.01f * (float)rnd(101)); dsp_two(e, v, rnd(2)); }
+        else if (q < 90) { e = rnd(3) ? rnd(2) ? ENG_ACID : ENG_OPL : ENG_GLOSS; k = rnd(NPS[e]); dsp_lock2[rnd(NPAT)][rnd(NLOCK)] = lock_word(LOCK_ENG(e, k), rnd(NSTEP), SPECS[e][k].lo + (SPECS[e][k].hi - SPECS[e][k].lo) * 0.01f * (float)rnd(101)); dsp_lock_edits++; }
+        else if (q < 94) { static float v[MAXP]; e = rnd(5) ? rnd(3) ? rnd(2) ? ENG_ACID : ENG_OPL : ENG_GLOSS : -1; if (e >= 0) for (k = 0; k < NPS[e]; k++) v[k] = rnd(3) ? T[e][0].v[k] : SPECS[e][k].isint ? SPECS[e][k].lo + (float)rnd((int)(SPECS[e][k].hi - SPECS[e][k].lo) + 1) : spec_value(&SPECS[e][k], 0.01f * (float)rnd(101)); dsp_two(e, v, rnd(2)); }
         else if (q < 98) { e = rnd(NENG); dsp_set(e, T[e][rnd(N[e])].v, 1); }
         else if (q < 110) p->steps = (uint8_t)(1 + rnd(NSTEP));
         else if (q < 116) { p->transpose = (int8_t)(rnd(49) - 24); p->mutate = (uint8_t)rnd(101); p->ramp = rnd(3); }

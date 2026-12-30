@@ -4,6 +4,7 @@
 #include "presets.h"
 
 enum { ENG_ORBIT, ENG_MODAL, ENG_WOB, ENG_ZIP, ENG_COIL, ENG_ACID, ENG_OPL, ENG_GLOSS, NENG };
+#define TWO_GLOSS_FITS(e) ((e) == ENG_ORBIT || (e) == ENG_WOB || (e) == ENG_ACID || (e) == ENG_OPL)       /* GLOSS as the second track plays beside these of the synth's (two.h) */
 #define DSP_CHUNK 32                     /* the control tick, as in the plugins */
 #define ORBIT_VOICES 6                   /* the plugins have 8; these are what one core carries */
 #define MODAL_VOICES 6

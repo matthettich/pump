@@ -21,6 +21,7 @@ static uint32_t sp_kernel(int k)         /* ticks, 24 a microsecond */
     int i, j;
     float f = 0.0f;
     for (i = 0; i < CH; i++) sp_x[i] = (float)(i & 7) * 0.1f;
+    if (k < 2) gd_forget();              /* (these two work in COIL's memory, where the second track's GLOSS may have DIGI's waves) */
     for (i = 0; i <= COIL_SECT; i++) csec[0][0][i].w1 = csec[0][0][i].w2 = csec[0][0][i].w3 = csec[0][0][i].w4 = csec[0][0][i].v = 0.01f;
     t = plat_ticks24();
     if (k == 0) for (i = 0; i < 10; i++) sp_flash(csec[0][0], sp_x);
