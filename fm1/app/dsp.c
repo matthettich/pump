@@ -514,7 +514,11 @@ typedef struct {
     float zr[MM], zi[MM], pr[MM], pi[MM], gin[MM], gnz[MM], ratio[MM], rad[MM];
     rng_t rng;
 } mv_t;
-static mv_t mv[MODAL_VOICES];
+/* the engines' big memory, one playing at a time (r74: MODAL's voices too, 9.6 KB less; it used none of it before) */
+typedef struct opl_tab { uint16_t log[2][1024], exp[256], sine[256]; } optab_t;
+static union { int16_t zip[ZIP_VOICES][2][2][ZIP_LOOP]; float coil[COIL_VOICES][3][2048]; optab_t opl; mv_t modal[MODAL_VOICES]; struct { float line[GLOSS_VOICES][2][1476]; int16_t wave[6][2080]; } gloss; } zcmem POOL;   /* one engine plays at a time */
+#define mvs zcmem.modal
+static int m_here;                       /* MODAL's voices are in that memory, as it left them (apply() says when another engine came) */
 static float mratio[MM], mlevel[MM];                           /* the model's partials and their levels (r73: its row alone, 2.7 KB less) */
 static int m_model = -1;
 static float m_rr[MM], m_a[MM], m_vib, m_pl[3], m_pr[3];       /* what the settings alone decide */
@@ -553,7 +557,7 @@ static inline void modal_turn(mv_t *v, int m, float f)
 }
 static void modal_tune(mv_t *v)
 {
-    float f1 = hz(v->pitch + 12.0f * P[MO_OCTAVE] + vm.bend * 2.0f + vm.lfo + vm.sl[v - mv] + P[MO_VIBRATO] * 0.005f * fm_sinf(FM_TWO_PI * m_vib));
+    float f1 = hz(v->pitch + 12.0f * P[MO_OCTAVE] + vm.bend * 2.0f + vm.lfo + vm.sl[v - mvs] + P[MO_VIBRATO] * 0.005f * fm_sinf(FM_TWO_PI * m_vib));
     float D = 1.0f - P[MO_MATERIAL] * 0.01f, vg = 1.0f - P[MO_VELOCITY] * 0.01f * (1.0f - v->vel), norm = 0.0f, k;
     int ex = (int)P[MO_EXCITER], m, nm = 0;
     if (v->stale == 1 && v->nm && f1 * m_rr[v->nm - 1] <= SR * 0.45f && (v->nm == m_modes || f1 * m_rr[v->nm] > SR * 0.45f)) {
@@ -584,7 +588,7 @@ static void modal_tune(mv_t *v)
 }
 static void modal_cmd(int kind, int vi, int note, float vel)
 {
-    mv_t *v = &mv[vi];
+    mv_t *v = &mvs[vi];
     int was = v->active, k;
     if (kind == V_GLIDE) { v->target = (float)note; v->note = note; if (!v->stale) v->stale = 1; dsp_view.mnotes++; return; }
     if (kind == V_RELEASE) { v->gate = 0; v->stale = 2; return; }
@@ -612,9 +616,14 @@ static void modal_apply(int fresh)
         m_pl[m] = fm_sqrtf(0.5f * (1.0f + pan)); m_pr[m] = fm_sqrtf(0.5f * (1.0f - pan));
     }
     vol_to = fm_db2lin(P[MO_VOLUME] + 4.5f);
+    if (fresh && !m_here) {              /* after another engine: what lies there is not a voice's */
+        uint32_t *z = (uint32_t *)mvs; unsigned k;
+        for (k = 0; k < sizeof mvs / 4u; k++) z[k] = 0u;
+        m_here = 1;
+    }
     for (i = 0; i < MODAL_VOICES; i++) {
-        mv[i].stale = 2;
-        if (fresh) { mv[i].active = mv[i].gate = 0; mv[i].rng.s = 0xA11u + 131u * (uint32_t)i; }
+        mvs[i].stale = 2;
+        if (fresh) { mvs[i].active = mvs[i].gate = 0; mvs[i].rng.s = 0xA11u + 131u * (uint32_t)i; }
     }
     if (fresh) vm_setup(fm_minf(P[MO_VOICES], (float)MODAL_VOICES), (int)P[MO_VOICE_MODE]);
 }
@@ -680,7 +689,7 @@ static void modal_half(int hh)
     int at[CH + 1], vi, m, i;
     for (i = 0; i < CH; i++) bus[0][i] = bus[1][i] = bus[2][i] = bus[3][i] = 0.0f;     /* 0 the middle, 2 left, 3 right */
     for (vi = 0; vi < MODAL_VOICES; vi++) {
-        mv_t *v = &mv[vi];
+        mv_t *v = &mvs[vi];
         float en = 0.0f;
         int on, np = 0;
         if (!(half[hh] >> vi & 1u)) continue;
@@ -747,7 +756,7 @@ static void modal_render(float *L, float *R)
     m_vib += P[MO_VIB_RATE] * (float)CH / SR;
     if (m_vib >= 1.0f) m_vib -= 1.0f;
     tick++;
-    { uint32_t mm = 0u; for (vi = 0; vi < MODAL_VOICES; vi++) if (mv[vi].active) { mm |= 1u << vi; act++; } halves(mm); }
+    { uint32_t mm = 0u; for (vi = 0; vi < MODAL_VOICES; vi++) if (mvs[vi].active) { mm |= 1u << vi; act++; } halves(mm); }
     mj.gk = gk; mj.bent = bent; mj.tick = tick;
     both(modal_half);
     halves_add(L, R);
@@ -759,7 +768,7 @@ static void modal_render(float *L, float *R)
             R[i] += c + a * m_pr[2] + e * m_pl[2];
         }
     if ((tick & 7u) == 0u) {
-        mv_t *v = &mv[clampi(newest, 0, MODAL_VOICES - 1)];
+        mv_t *v = &mvs[clampi(newest, 0, MODAL_VOICES - 1)];
         dsp_view.nm = v->active ? v->nm : 0;
         for (m = 0; m < MM; m++) {
             dsp_view.mlev[m] = v->active && m < v->nm ? fm_sqrtf(v->zr[m] * v->zr[m] + v->zi[m] * v->zi[m]) : 0.0f;
@@ -1006,8 +1015,6 @@ typedef struct {
     float inv, comp;                     /* the filter's, at the end of the last chunk; inv 0: a new note */
 } zv_t;
 static zv_t zv[ZIP_VOICES];
-typedef struct opl_tab { uint16_t log[2][1024], exp[256], sine[256]; } optab_t;
-static union { int16_t zip[ZIP_VOICES][2][2][ZIP_LOOP]; float coil[COIL_VOICES][3][2048]; optab_t opl; struct { float line[GLOSS_VOICES][2][1476]; int16_t wave[6][2080]; } gloss; } zcmem POOL;   /* one engine plays at a time */
 #define zbuf zcmem.zip
 static float zre[4096] POOL, zim[4096] POOL, zshape[2048] POOL;     /* one frame's workspace; tilt and the two cuts by bin */
 static float zpow[256];                                     /* a stored byte as a power */
@@ -2003,6 +2010,7 @@ static void two_move(int e);
 static void apply(int fresh)
 {
     if (fresh && seen()) two_move(eng);
+    if (fresh && seen() && eng != ENG_MODAL) m_here = 0;       /* (its voices' memory, as GLOSS's waves' in the next line) */
     if (fresh && seen() && eng != ENG_GLOSS) { gd.done = 0; gd.have = 0u; gd.at = -1; }        /* (its waves' memory is another's now) */
     if (eng == ENG_ORBIT) orbit_apply(fresh);
     else if (eng == ENG_MODAL) modal_apply(fresh);
