@@ -33,7 +33,7 @@ So about four synth tracks of typical sounds beside the drums, or two if one is 
 
 ## What has to change for more than two tracks
 
-- `trk_t` already holds an engine's settings, notes and allocator, but only ACID and OPL keep their sound's state in it. ORBIT, MODAL, WOB, ZIP, COIL and GLOSS are still one of each: their voices are statics and have to move into the track.
+- `trk_t` already holds an engine's settings, notes and allocator, but only ACID and OPL keep their sound's state in it (GLOSS's code serves either track since r75, but there is one set of its voices, lent to the second track). ORBIT, MODAL, WOB, ZIP, COIL and GLOSS are still one of each: their voices are statics and have to move into the track.
 - Memory: ZIP, COIL and GLOSS share 96 KB (`zcmem`), so only one of them can sound. A track of either needs its own.
 - The second track (`two.h`) is a sequencer of its own beside `seq.h`. With more tracks both should be one, used once a track.
 

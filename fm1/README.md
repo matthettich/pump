@@ -82,6 +82,7 @@ Install files, newest last. Back up the unit first.
 | `firmware/pump-fm1-r72.fwsc` | GROW on the second track too | the same |
 | `firmware/pump-fm1-r73.fwsc` | the same, with 6 KB of memory won back for what comes next | the same |
 | `firmware/pump-fm1-r74.fwsc` | the same, with 10 KB more memory won back (16 KB spare) | the same |
+| `firmware/pump-fm1-r75.fwsc` | and GLOSS, one note, as the second track beside ORBIT, WOB, ACID and OPL | the same |
 
 r2: the limiter sees a peak coming and turns down for it (it cut the tops off when loud notes lined up); COIL fades a ringing spring before another note takes it, and is 3 dB lower and lighter; LATE and a count take the place of CPU on the screen if a block was ever not ready in time.
 
@@ -211,6 +212,8 @@ r73: nothing to hear or see. 6.3 KB of RAM back (6.6 KB spare, from 340 B): the 
 
 r74: 9.6 KB of RAM more (16.3 KB spare): MODAL's voices lie in the memory ZIP, COIL, OPL and GLOSS already share (`zcmem`), which MODAL used none of. One thing changes: coming to MODAL from another engine, its voices start as after power-on, every time; until r73 a bowed preset took up its bow where the last MODAL preset had left it, however long ago, and its first chord could be up to 2 dB louder or softer for it. From one MODAL preset to the next nothing changes, and `same.c` reads as in r73. `share.c` now proves each engine sounds the same after MODAL as after ORBIT, and MODAL the same after each of them.
 
+r75: GLOSS as the second track, with one note, beside the synth's ORBIT, WOB, ACID and OPL (`two_fits`). It takes no memory: there is one GLOSS (`gloss.h`, now under `(*tk)` like ACID and OPL), and the second track borrows it while the synth plays none of what works in GLOSS's memory. Beside ZIP, COIL and the synth's own GLOSS it waits, silent (`tw.asleep`; its page says WAITS FOR ORBIT WOB ACID OPL), with its notes, locks and sound kept, and comes back as a fresh sound when the synth returns; if it sounds as the synth leaves, both go down to silence in one block first. Its string is the last of GLOSS's six, clear of OPL's tables and MODAL's voices, and DIGI's waves now stay when the synth changes between the four engines. MODAL is left out for the time: beside BOWED STRING with three notes no block was late (90 %), but with two punch-ins one was, and with the delay and reverb one came to 98 %. SOUND goes OFF, ACID's presets, OPL's, GLOSS's 25; ALGORITHM goes ACID, OPL, GLOSS. The synth's presets sound as in r74 (`same.c`). **r74 and before don't know it:** they start with the second track OFF, at level 80 and channel 2; its notes and locks stay, and so does the choice of GLOSS until that version saves.
+
 **Going back to an older version:** save your own presets to a file with the presets page first. Before r19 the firmware doesn't know ACID, RING or FLANGE, before r22 not OPL, before r24 not SLIDE, WHEN and RAMP (it empties the steps with SLIDE or WHEN, notes and all, and a pattern with RAMP loses its sound and its locks; the presets page doesn't save patterns, so set these to OFF and ALWAYS, and SAVE, before going back), before r26 only one kit for all drums (with several, it starts from DEEP and the drums' knobs at 0; the beats stay), before r30 not GLOSS, before r27 not the bass, before r28 not the drums' locks, edits and new kits (it leaves these alone, plays the new kits as one of the old ones, and they are there again after an update, except the locks of beats changed meanwhile). It leaves out presets, patterns' sounds and locks that use what it doesn't know, and once it saves, they are gone, the mixed kits, the drums' knobs and their mutes too. r15's paste leaves the drums behind. r26 and before paste and empty beats without the bass, r27 without the locks: the bass that was there is back after an update. (SAVE writes the drums, the bass and the locks one after the other: if the power goes in between, look that pattern's bass over.) It also starts from its default sound.
 
 `firmware/SHA256SUMS` has their checksums. Add a file for each release; don't replace one.
@@ -266,9 +269,9 @@ Eight patterns of up to 64 steps, up to 4 notes a step.
 
 ### The second track
 
-ACID (one note) or OPL (four), beside any engine, the drums and the bass.
+ACID (one note), OPL (four) or GLOSS (one note, r75), beside the drums and the bass. ACID and OPL play beside any engine. GLOSS plays beside ORBIT, WOB, ACID and OPL, and waits, silent, while the synth plays MODAL, ZIP, COIL or GLOSS (its page says WAITS FOR ORBIT WOB ACID OPL; its notes, locks and sound are kept).
 
-- Tap SEQ twice. There the keys play it; PRESETS and ALGORITHM choose its sound. SEL goes through TRACK 2 (SOUND, LEVEL, MUTE, EFFECTS: through the synth's effects, or dry), T2 STEP, T2 PLAY and T2 WHEN (as the synth's), T2 PATT (PATTERN, STEPS, TRANSP, MUTATE), T2 MAKE (DICE, ACID, EUCLID, ROOT) and T2 GROW (GROW, HOME, WAY, KEEP; r72). PUMP and the punch-ins work on it with EFFECTS off too.
+- Tap SEQ twice. There the keys play it; PRESETS and ALGORITHM choose its sound (SOUND goes ACID's, OPL's, then GLOSS's presets). SEL goes through TRACK 2 (SOUND, LEVEL, MUTE, EFFECTS: through the synth's effects, or dry), T2 STEP, T2 PLAY and T2 WHEN (as the synth's), T2 PATT (PATTERN, STEPS, TRANSP, MUTATE), T2 MAKE (DICE, ACID, EUCLID, ROOT) and T2 GROW (GROW, HOME, WAY, KEEP; r72). PUMP and the punch-ins work on it with EFFECTS off too.
 - REC, stopped, enters its steps; with PLAY running it is recorded. Held a second, it empties the track in this pattern (DICE to the left brings it back).
 - EDIT: all of its sound, and back. SEQ held: a step's locks, 116 a pattern of its own, for its sound alone.
 - MIDI: T2 CH on GLO's second page, 2 to begin with. While it is on, the synth doesn't hear that channel. Its keys go out on it too.
@@ -310,7 +313,7 @@ KICK, SNARE, HAT, PERC and BASS, synthesised, beside whatever the synth plays an
 - `tools/check/bass.c`: the bass in tune on every note, without a click from one to the next.
 - `tools/check/punch.c`: what each punch-in does to the sound, that it comes and goes without a click, and wild ones for sanitizers.
 - `tools/check/kitlev.c`: every drum of every kit alone, its level beside the others of its lane; `kits.c` writes each kit as a WAV to listen to.
-- `tools/check/two.c`: the second track's steps in time, ties, locks and recording, no note left standing, the same sound whatever engine the synth goes to, and wild ones for sanitizers. `tools/check/same.c`: a sum of every preset's sound, to compare two versions.
+- `tools/check/two.c`: the second track's steps in time, ties, locks and recording, no note left standing, the same sound whatever engine the synth goes to, GLOSS as the second track (one voice, asleep and awake, no step in the sound as it goes, nothing of it on the screen or in the synth's own GLOSS), and wild ones for sanitizers. `tools/check/same.c`: a sum of every preset's sound, to compare two versions.
 - `tools/check/share.c`: GLOSS works in the memory of ZIP and COIL: they play after it exactly what they play without it.
 - `tools/check/shed.c`: a note taken away for want of time, in every engine, without a click.
 - `tools/check/ocmp.cpp`, `gcmp.cpp`: each OPL preset through pump PHASE and through this one; each GLOSS preset through the plugin and through this one.
