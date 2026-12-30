@@ -75,9 +75,9 @@ int main(void)
         for (k = 0; k < MO_NP; k++) w[k] = MO_PRESET[0].v[k];
         w[MO_VIBRATO] = 0; dsp_panic(); dsp_set(ENG_MODAL, w, 1); run(3, &bad);
         for (k = 0; k < 4; k++) dsp_midi(0x90, 48 + 5 * k, 100);
-        run(20, &bad); for (k = 0; k < 4; k++) f[k] = mv[k].f1;
+        run(20, &bad); for (k = 0; k < 4; k++) f[k] = mvs[k].f1;
         dsp_midi(0xE0, 127, 127); run(2, &bad);
-        for (k = 0; k < 4; k++) n += fabsf(mv[k].f1 / f[k] - 1.1225f) < 0.002f;
+        for (k = 0; k < 4; k++) n += fabsf(mvs[k].f1 / f[k] - 1.1225f) < 0.002f;
         printf("MODAL, a bend under a chord: %d of 4 notes follow\n", n); off += n != 4; dsp_midi(0xE0, 0, 64);
     }
     {   /* COIL: WOBBLE moves the springs, and VOICES then a panic leaves none ringing */
