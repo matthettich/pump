@@ -211,6 +211,12 @@ Mist" and "Slow Swirl" on a pad, a guitar and a full mix, and say what to change
 far RESONANCE can go); the VST3 / CLAP / AU builds were made on Linux only (the standalone was run); macOS and Windows
 builds come from CI.
 
+Click fix (2026-12-31): everything the control tick works out (voice and pan gains, phaser coefficients, all-pass
+delays and gains, the loop's gains and damping, send, tilt) is now a `Ramp`, interpolated per sample to the next tick;
+before, those values stepped every 16 samples, which zippered whenever a knob, a preset or FREEZE moved, and with
+FREEZE on the zipper was held in the loop and kept repeating. With SYNC the LFOs now catch up to a jumped song position
+over about 100 ms (was 3 ms, a chirp at every loop point). `tests/test_mist.cpp` has a "no clicks" section for all of it.
+
 ## pump VAULT, convolution reverb (2026-12-10)
 
 `plugins/vault`: a convolution reverb with no latency. `VaultConv.hpp` is the convolver: a 128-tap direct FIR head, then five
