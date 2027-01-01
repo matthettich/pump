@@ -2212,7 +2212,7 @@ void dsp_init(void)
  * state-variable ones), on the sides' sum and on their difference */
 #define LOW_K 1.41421356f
 static struct { float m1, m2, s1, s2; } lo;
-static HOT void low_run(float *l, float *r)
+static void low_run(float *l, float *r)        /* (in flash: from RAM the render's jump doesn't reach it, and it is timed where it is) */
 {
     float m1 = lo.m1, m2 = lo.m2, s1 = lo.s1, s2 = lo.s2;
     int i;

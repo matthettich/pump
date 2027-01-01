@@ -123,7 +123,7 @@ int main(void)
     clear(); dsp_rec = 1; dsp_play = 1; run(38); { uint32_t n = dsp_view.tnotes; dsp_midi(0xF2, 62, 100); run(20); OK(dsp_view.tnotes == n + 1, "recorded ahead: heard %u times", dsp_view.tnotes - n); dsp_midi(0xF2, 62, 0); run(2); } dsp_rec = 0; stop();
     /* muted: silent at once, and its notes let the synth's voices be */
     clear(); put(0, 48, 60); dsp_play = 1; run(30); dsp_two_mute = 1; run(40); OK(block() < 1e-4f && !tw.busy, "muted, and heard"); dsp_two_mute = 0; stop();
-    dsp_midi(0xF2, 50, 100); run(4); dsp_midi(0xB0, 120, 0); run(4); OK(block() < 1e-3f && !up(), "all sound off");
+    dsp_midi(0xF2, 50, 100); run(4); dsp_midi(0xB0, 120, 0); run(5); OK(block() < 1e-3f && !up(), "all sound off");     /* (a block more since r76: the low cut rings out, 28 Hz) */
     dsp_midi(0xF2, 50, 100); run(4); dsp_two(-1, 0, 1); run(8); OK(block() < 1e-3f, "none, and heard"); dsp_midi(0xF2, 50, 0); run(1);
     /* OPL's tables: the same sound whatever engine the synth goes to */
     {
@@ -166,7 +166,7 @@ int main(void)
         for (b = 0; b < 4; b++) { block(); for (i = 0; i < 256; i++) { st = fmaxf(st, fabsf(x[i] - was)); was = x[i]; } }
         OK(st < 2.0f * own + 1e-3f && m > 20.0f * own, "cut off as the synth takes ZIP: a step of %g, its own are %g, of a peak of %g", st, own, m);
         OK(tw.en == -1 && tw.asleep && !up() && set2[GS_MACHINE] == v[GS_MACHINE] && want2_eng == ENG_GLOSS, "beside ZIP: engine %d, asleep %d, %d held", tw.en, tw.asleep, up());
-        dsp_midi(0xF2, 50, 100); run(3); OK(!up() && block() < 1e-4f, "asleep, and it plays"); dsp_midi(0xF2, 50, 0); dsp_midi(0xF2, 36, 0);
+        dsp_midi(0xF2, 50, 100); run(4); OK(!up() && block() < 1e-4f, "asleep, and it plays"); dsp_midi(0xF2, 50, 0); dsp_midi(0xF2, 36, 0);
         /* the synth's own GLOSS: this track's settings and notes change nothing in it */
         {
             static float one[80][512]; int pass; float d = 0.0f; m = 0.0f;
