@@ -25,6 +25,7 @@ public:
         bandSel->tip = "Selected band (side arrows step through bands)";
 
         shapeSeg = addSegmented(-1, { "BELL", "LO SH", "HI SH", "LO CUT", "HI CUT", "NOTCH", "B PASS", "TILT" });
+        shapeSeg->setFn = [this](int i) { if (sel >= 0) { beginGroup(); setBandShape(sel, i); endGroup(); } };
         freqDial = addDial(-1, "FREQ", Dial::Medium);
         gainDial = addDial(-1, "GAIN", Dial::Medium, true);
         qDial = addDial(-1, "Q", Dial::Medium);
@@ -761,11 +762,27 @@ protected:
         setStatus("Type a value (1k, A4, C#3+13); Tab: next field (frequency, gain, Q); Enter: done");
     }
 
+    // Cuts, shelves and tilt read the Q parameter as resonance (0.707 = flat). A band that arrives from a bell,
+    // notch or band pass carries that shape's much higher Q, which would show up as a big resonant peak at the
+    // corner, so the resonance starts flat; the way back restores the parameter's default Q.
+    static bool shapeUsesReso(pump::Shape s)
+    {
+        return s == pump::Shape::LowCut || s == pump::Shape::HighCut || s == pump::Shape::LowShelf || s == pump::Shape::HighShelf || s == pump::Shape::TiltShelf;
+    }
+    void setBandShape(int b, int shape)
+    {
+        const bool was = shapeUsesReso(bandShape(b)), now = shapeUsesReso((pump::Shape)shape);
+        setParamGesture(bandParam(b, kShape), (float)shape);
+        if (now && !was) setParamGesture(bandParam(b, kQ), 0.707f);
+        else if (was && !now) setParamGesture(bandParam(b, kQ), spec(bandParam(b, kQ)).def);
+    }
     void cycleShape(int b)
     {
         static const int order[] = { 0, 1, 2, 7, 3, 4, 5, 6 };
         int k = 0; for (int i = 0; i < 8; ++i) if (order[i] == (int)bandShape(b)) k = i;
-        setParamGesture(bandParam(b, kShape), (float)order[(k + 1) % 8]);
+        beginGroup();
+        setBandShape(b, order[(k + 1) % 8]);
+        endGroup();
         setStatus(bandReadout(b));
         rebind();
     }
@@ -885,7 +902,7 @@ protected:
         openMenu(Rect(x, y, 10, 10), it, -1, [this, b](int i) {
             const auto selv = selectedBands();
             beginGroup();
-            if (i >= 1 && i <= 8) for (int k : selv) setParamGesture(bandParam(k, kShape), (float)(i - 1));
+            if (i >= 1 && i <= 8) for (int k : selv) setBandShape(k, i - 1);
             else if (i >= 10 && i <= 14) for (int k : selv) setParamGesture(bandParam(k, kPlace), (float)(i - 10));
             else if (i == 16) setParamGesture(bandParam(b, kDyn), bandDyn(b) ? 0.0f : 1.0f);
             else if (i == 17) { const float v = bandBypassed(b) ? 0.0f : 1.0f; for (int k : selv) setParamGesture(bandParam(k, kBandBypass), v); }
