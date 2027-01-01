@@ -18,7 +18,10 @@
 //   4. The wet signal takes a tilt (TONE) and a high-pass (LOW CUT), and MIX blends it with the dry signal (dry stays
 //      at full level up to 50 %, the wet reaches full level at 50 %; 0 passes the dry exactly).
 //
-// SCALE glides over a quarter of a second, so the delays slide like tape instead of jumping. Latency 0.
+// SCALE glides over a quarter of a second, so the delays slide like tape instead of jumping. Everything the control
+// tick works out (gains, coefficients, delays) is ramped per sample to the next tick, so a moving knob, a preset
+// change or FREEZE never steps the signal; with SYNC a jump of the song position (a loop, a locate) is caught up over
+// about a tenth of a second instead of at once. Latency 0.
 #pragma once
 
 #include "dsp/Fx.hpp"
@@ -75,6 +78,13 @@ class Engine {
 public:
     static constexpr int kChunk = 256;
     static constexpr int kCtl = 16;
+
+    // a control-rate value, ramped per sample: to() at a control tick, next() once per sample (arrives after kCtl)
+    struct Ramp {
+        double v = 0.0, inc = 0.0;
+        inline void to(double t, bool snap) { if (snap) { v = t; inc = 0.0; } else inc = (t - v) * (1.0 / kCtl); }
+        inline double next() { v += inc; return v; }
+    };
 
     void prepare(double sampleRate, int /*maxBlock*/)
     {
@@ -214,8 +224,9 @@ private:
             master -= std::floor(master);
         }
         // LFO phases: free (each its own rate) or following the locked master
+        const double follow = 1.0 - std::exp(-dtTick / 0.1);   // the catch-up after a jump of the song position: about 100 ms
         auto adv = [&](double& acc, double off, double ratio) {
-            if (set.sync) acc += inc + 0.1 * wrap05(master + off - acc);
+            if (set.sync) acc += inc + follow * wrap05(master + off - acc);
             else acc += inc * ratio;
             acc -= std::floor(acc);
         };
@@ -241,15 +252,16 @@ private:
             const double p = sSpread * kVoicePan[v];
             const double th = (p + 1.0) * kPi * 0.25;
             const double g = lv[v] * norm;
-            gl[v] = g * kPanGain * std::cos(th); gr[v] = g * kPanGain * std::sin(th);
-            gsumL += std::fabs(gl[v]); gsumR += std::fabs(gr[v]);
+            const double vl = g * kPanGain * std::cos(th), vr = g * kPanGain * std::sin(th);
+            gl[v].to(vl, snap); gr[v].to(vr, snap);
+            gsumL += std::fabs(vl); gsumR += std::fabs(vr);
             lvAbs += lv[v];
             viz.voiceMs[v].store((float)dMs, std::memory_order_relaxed);
             viz.voiceMod[v].store((float)mod, std::memory_order_relaxed);
             viz.voiceLevel[v].store((float)lv[v], std::memory_order_relaxed);
             viz.voicePan[v].store((float)p, std::memory_order_relaxed);
         }
-        fbGain = sRes / std::max(1.0, std::max(gsumL, gsumR));
+        fbGain.to(sRes / std::max(1.0, std::max(gsumL, gsumR)), snap);
         (void)lvAbs;
 
         // dispersion
@@ -262,21 +274,21 @@ private:
             const double ph = pacc + (ch ? 0.5 * sSpread : 0.0);
             const double lfo = 0.75 * std::sin(kTwoPi * ph) + 0.25 * (pd[0] + sSpread * (pd[ch] - pd[0]));
             const double fc = 700.0 * std::pow(2.0, sweepOct * lfo);
-            for (int k = 0; k < kPhaserStages; ++k) pa[ch][k] = apCoef(fc * kPhaserRatio[k], sr);
+            for (int k = 0; k < kPhaserStages; ++k) pa[ch][k].to(apCoef(fc * kPhaserRatio[k], sr), snap);
         }
-        phAmt = 0.5 * std::min(1.0, dd * 2.0);
-        dispMix = clampv(dd * 4.0, 0.0, 1.0);
-        dispG = (float)(0.72 * dd);
+        phAmt.to(0.5 * std::min(1.0, dd * 2.0), snap);
+        dispMix.to(clampv(dd * 4.0, 0.0, 1.0), snap);
+        dispG.to(0.72 * dd, snap);
         for (int k = 0; k < kDispAp; ++k)
         {
             const double dm = ddrift[k].next(perTick);
             for (int ch = 0; ch < 2; ++ch)
-                dispDelay[ch][k] = kDispMs[k] * (ch ? 1.0 + 0.13 * sSpread : 1.0) * (1.0 + 0.04 * dm) * 0.001 * sr;
+                dispDelay[ch][k].to(kDispMs[k] * (ch ? 1.0 + 0.13 * sSpread : 1.0) * (1.0 + 0.04 * dm) * 0.001 * sr, snap);
         }
         const double dens = sDensity;
-        diffG = (float)(0.25 + 0.4 * dens);
+        diffG.to(0.25 + 0.4 * dens, snap);
         for (int ch = 0; ch < 2; ++ch)
-            for (int k = 0; k < kDiffAp; ++k) diffDelay[ch][k] = (kDiffMs[0][k] + (ch ? sSpread * (kDiffMs[1][k] - kDiffMs[0][k]) : 0.0)) * (0.6 + 0.8 * std::min(1.0, f)) * 0.001 * sr;
+            for (int k = 0; k < kDiffAp; ++k) diffDelay[ch][k].to((kDiffMs[0][k] + (ch ? sSpread * (kDiffMs[1][k] - kDiffMs[0][k]) : 0.0)) * (0.6 + 0.8 * std::min(1.0, f)) * 0.001 * sr, snap);
 
         // the network
         const double t60 = std::exp(sDecay);
@@ -293,7 +305,7 @@ private:
             const double dSamp = std::max(4.0, dMs * 0.001 * sr);
             fInc[j] = (dSamp - fD[j]) / kCtl;
             const double g = std::exp(-6.907755 * baseMs * 0.001 / t60);
-            gLine[j] = g + frz * (1.0 - g);
+            gLine[j].to(g + frz * (1.0 - g), snap);
             gAvg2 += g * g;
             viz.lineMs[j].store((float)dMs, std::memory_order_relaxed);
             viz.lineMod[j].store((float)mod, std::memory_order_relaxed);
@@ -303,25 +315,26 @@ private:
         const double tone = sTone;
         const double fcLoop = std::min(0.45 * sr, 7500.0 * std::pow(tone >= 0.0 ? 2.4 : 4.2, tone));
         const double cl = 1.0 - std::exp(-kTwoPi * fcLoop / sr);
-        loopC = cl + frz * (1.0 - cl);
-        inGain = std::sqrt(std::max(1.0 - gAvg2, 1e-4)) * (1.0 - frz);
+        loopC.to(cl + frz * (1.0 - cl), snap);
+        inGain.to(std::sqrt(std::max(1.0 - gAvg2, 1e-4)) * (1.0 - frz), snap);
         const double pos = clampv(std::log(t60 / (double)kDecayMin) / std::log(1200.0), 0.0, 1.0);
-        send = clampv(pos * 2.5, 0.0, 1.0);
-        send += frz * (1.0 - send);
-        chorusW = (1.0 - 0.4 * send) * (1.0 - frz);
-        sigma = sSpread;
-        outNorm = kFdnTrim * 0.35355339 / std::sqrt(1.0 + sigma * sigma);
+        double snd = clampv(pos * 2.5, 0.0, 1.0);
+        snd += frz * (1.0 - snd);
+        send.to(snd, snap);
+        chorusW.to((1.0 - 0.4 * snd) * (1.0 - frz), snap);
+        sigma.to(sSpread, snap);
+        outNorm.to(kFdnTrim * 0.35355339 / std::sqrt(1.0 + sSpread * sSpread), snap);
 
         // the wet tone: a tilt around 1.2 kHz of +-7.5 dB, and the low cut (20 Hz is a DC blocker)
         const double gh = std::pow(10.0, tone * 7.5 / 20.0), gl2 = 1.0 / gh;
-        tiltGl = gl2 - 1.0; tiltGh = gh - 1.0;
+        tiltGl.to(gl2 - 1.0, snap); tiltGh.to(gh - 1.0, snap);
         const double lc = std::exp(sLow);
         for (int ch = 0; ch < 2; ++ch)
         {
             tiltF[ch].set(1200.0, 0.70710678, sr);
             hpF[ch].set(lc, 0.70710678, sr);
         }
-        viz.send.store((float)send, std::memory_order_relaxed);
+        viz.send.store((float)snd, std::memory_order_relaxed);
         viz.rate.store((float)rateHz, std::memory_order_relaxed);
         viz.depthMs.store((float)ampBase, std::memory_order_relaxed);
         viz.t60.store((float)t60, std::memory_order_relaxed);
@@ -347,25 +360,28 @@ private:
 
             const double x[2] = { L[i], R[i] };
             // ---- the chorus ----
-            for (int ch = 0; ch < 2; ++ch) vline[ch].push(flushF((float)(x[ch] + fbGain * fbState[ch])));
+            const double fbG = fbGain.next();
+            for (int ch = 0; ch < 2; ++ch) vline[ch].push(flushF((float)(x[ch] + fbG * fbState[ch])));
             double c[2] = { 0.0, 0.0 };
             for (int v = 0; v < kVoices; ++v)
             {
                 vD[v] += vInc[v];
                 const float s = vline[v & 1].read(vD[v]);
-                c[0] += (double)s * gl[v]; c[1] += (double)s * gr[v];
+                c[0] += (double)s * gl[v].next(); c[1] += (double)s * gr[v].next();
             }
             // ---- dispersion ----
             double x2[2];
+            const double phA = phAmt.next(), dMix = dispMix.next();
+            const float dG = (float)dispG.next(), fG = (float)diffG.next();
             for (int ch = 0; ch < 2; ++ch)
             {
                 const double u = c[ch];
                 double y = u;
-                for (int k = 0; k < kPhaserStages; ++k) { const double o = pa[ch][k] * y + pst[ch][k]; pst[ch][k] = y - pa[ch][k] * o; y = o; }
-                const double x1 = u + phAmt * (y - u);
+                for (int k = 0; k < kPhaserStages; ++k) { const double a = pa[ch][k].next(); const double o = a * y + pst[ch][k]; pst[ch][k] = y - a * o; y = o; }
+                const double x1 = u + phA * (y - u);
                 double z = x1;
-                for (int k = 0; k < kDispAp; ++k) z = (double)disp[ch][k].process((float)z, dispDelay[ch][k], dispG);
-                x2[ch] = x1 + dispMix * (z - x1);
+                for (int k = 0; k < kDispAp; ++k) z = (double)disp[ch][k].process((float)z, dispDelay[ch][k].next(), dG);
+                x2[ch] = x1 + dMix * (z - x1);
             }
             for (int ch = 0; ch < 2; ++ch) fbState[ch] = softLim(x2[ch]);
 
@@ -374,17 +390,18 @@ private:
             for (int ch = 0; ch < 2; ++ch)
             {
                 double v = x2[ch];
-                for (int k = 0; k < kDiffAp; ++k) v = (double)diff[ch][k].process((float)v, diffDelay[ch][k], diffG);
+                for (int k = 0; k < kDiffAp; ++k) v = (double)diff[ch][k].process((float)v, diffDelay[ch][k].next(), fG);
                 dIn[ch] = dcIn[ch].process(v);
             }
-            const double inM = 0.5 * (dIn[0] + dIn[1]) * inGain, inS = 0.5 * (dIn[0] - dIn[1]) * inGain * sigma;
+            const double inG = inGain.next(), sig = sigma.next(), lpC = loopC.next(), oN = outNorm.next();
+            const double inM = 0.5 * (dIn[0] + dIn[1]) * inG, inS = 0.5 * (dIn[0] - dIn[1]) * inG * sig;
             float zv[kLines], zo[kLines];
             for (int j = 0; j < kLines; ++j)
             {
                 fD[j] += fInc[j];
                 const float z = fline[j].read(fD[j]);
-                lpS[j] += loopC * ((double)z - lpS[j]);
-                zv[j] = (float)(lpS[j] * gLine[j]);
+                lpS[j] += lpC * ((double)z - lpS[j]);
+                zv[j] = (float)(lpS[j] * gLine[j].next());
                 zo[j] = zv[j];
             }
             // Hadamard (orthogonal, scaled by 1/sqrt(8))
@@ -398,17 +415,18 @@ private:
             }
             float sm = 0.0f, sa = 0.0f;
             for (int j = 0; j < kLines; ++j) { sm += zo[j]; sa += sgn[j] * zo[j]; }
-            const double fdn[2] = { (sm + sigma * sa) * outNorm, (sm - sigma * sa) * outNorm };
+            const double fdn[2] = { (sm + sig * sa) * oN, (sm - sig * sa) * oN };
 
             // ---- wet: tone, low cut, mix ----
             const double gD = std::min(1.0, 2.0 * (1.0 - sMix)), gW = std::min(1.0, 2.0 * sMix);
             const double og = sOut;
+            const double cW = chorusW.next(), snd = send.next(), tGl = tiltGl.next(), tGh = tiltGh.next();
             for (int ch = 0; ch < 2; ++ch)
             {
-                double w = chorusW * x2[ch] + send * fdn[ch];
+                double w = cW * x2[ch] + snd * fdn[ch];
                 double lp, bp, hp;
                 tiltF[ch].process(w, lp, bp, hp);
-                w += tiltGl * lp + tiltGh * hp;
+                w += tGl * lp + tGh * hp;
                 hpF[ch].process(w, lp, bp, hp);
                 w = 2.0 * softLim(0.5 * hp);   // a clean wet level below 2, bounded by 4
                 if (std::fabs(w) < 1e-20) w = 0.0;
@@ -436,13 +454,12 @@ private:
 
     fx::FracDelay vline[2], fline[kLines];
     fx::Allpass disp[2][kDispAp], diff[2][kDiffAp];
-    double vD[kVoices] = {}, vInc[kVoices] = {}, vTarget[kVoices] = {}, gl[kVoices] = {}, gr[kVoices] = {};
-    double fD[kLines] = {}, fInc[kLines] = {}, gLine[kLines] = {}, lpS[kLines] = {};
-    double pa[2][kPhaserStages] = {}, pst[2][kPhaserStages] = {};
-    double dispDelay[2][kDispAp] = {}, diffDelay[2][kDiffAp] = {};
-    double fbState[2] = { 0, 0 }, fbGain = 0.0, phAmt = 0.0, dispMix = 0.0, loopC = 1.0, inGain = 1.0, send = 0.0, chorusW = 1.0;
-    double sigma = 0.0, outNorm = 0.1, tiltGl = 0.0, tiltGh = 0.0;
-    float dispG = 0.0f, diffG = 0.3f;
+    double vD[kVoices] = {}, vInc[kVoices] = {}, vTarget[kVoices] = {};
+    double fD[kLines] = {}, fInc[kLines] = {}, lpS[kLines] = {};
+    double pst[2][kPhaserStages] = {};
+    double fbState[2] = { 0, 0 };
+    Ramp gl[kVoices], gr[kVoices], gLine[kLines], pa[2][kPhaserStages], dispDelay[2][kDispAp], diffDelay[2][kDiffAp];
+    Ramp fbGain, phAmt, dispMix, loopC, inGain, send, chorusW, sigma, outNorm, tiltGl, tiltGh, dispG, diffG;
     fx::Svf tiltF[2], hpF[2];
     fx::DcBlocker dcIn[2];
 

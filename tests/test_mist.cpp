@@ -7,6 +7,7 @@
 #include "../plugins/mist/MistEngine.hpp"
 #include <chrono>
 #include <cstdio>
+#include <functional>
 #include <random>
 #include <vector>
 
@@ -559,6 +560,52 @@ int main()
             if (g < -6.0 || g > 6.0) { all = false; printf("  preset %s level %.1f dB\n", pr.name, g); }
         }
         CHECK(all, "every preset: finite, silent for silence, level %.1f .. %.1f dB of the input, peak %.2f", lowest, highest, worstPk);
+    }
+
+    printf("no clicks\n");
+    {
+        // a 220 Hz sine through the wet path, then a steep high-pass at 8 kHz: a step in any gain, coefficient or delay
+        // shows as a spike far above the floor (a clean run sits below -85 dB). `change` is called before every block.
+        auto hfPeak = [](Settings s, Transport t, double loopQuarters, const std::function<void(Engine&, Settings&, size_t)>& change) {
+            const double sr = 48000.0; const int block = 512;
+            Engine e; s.mix = 100.0; e.setSettings(s); e.prepare(sr, block);
+            double c[5], z[4][2] = {};
+            { const double w = kTwoPi * 8000.0 / sr, cs = std::cos(w), al = std::sin(w) / 1.41421356, a0 = 1.0 + al;
+              c[0] = (1.0 + cs) / 2.0 / a0; c[1] = -(1.0 + cs) / a0; c[2] = c[0]; c[3] = -2.0 * cs / a0; c[4] = (1.0 - al) / a0; }
+            std::vector<float> L((size_t)block), R((size_t)block);
+            double ph = 0.0, ppq = 0.0, pk = 0.0;
+            for (size_t o = 0; o < (size_t)(12.0 * sr); o += (size_t)block)
+            {
+                if (loopQuarters > 0.0 && ppq >= loopQuarters) ppq -= loopQuarters;
+                t.ppq = ppq; e.setTransport(t);
+                change(e, s, o);
+                for (int i = 0; i < block; ++i) { L[(size_t)i] = R[(size_t)i] = (float)(0.5 * std::sin(ph)); ph += kTwoPi * 220.0 / sr; }
+                e.process(L.data(), R.data(), block);
+                for (int i = 0; i < block; ++i)
+                {
+                    double y = L[(size_t)i];
+                    for (auto& st : z) { const double x = y; y = c[0] * x + st[0]; st[0] = c[1] * x - c[3] * y + st[1]; st[1] = c[2] * x - c[4] * y; }
+                    if (o > 9600) pk = std::max(pk, std::fabs(y));
+                }
+                ppq += block * t.bpm / (60.0 * sr);
+            }
+            return db(pk);
+        };
+        const auto none = [](Engine&, Settings&, size_t) {};
+        Settings s = wetOnly(); s.decay = 4.0; s.motion = 55.0; s.disperse = 50.0; s.density = 65.0;
+        const double steady = hfPeak(s, Transport(), 0.0, none);
+        CHECK(steady < -80.0, "a steady sine: %.1f dB above 8 kHz", steady);
+        const double frz = hfPeak(s, Transport(), 0.0, [](Engine& e, Settings& st, size_t o) { st.freeze = ((o / 96000) & 1) != 0; e.setSettings(st); });
+        CHECK(frz < -80.0, "FREEZE switched every 2 s: %.1f dB (no zipper, nothing held in the loop)", frz);
+        const double knobs = hfPeak(s, Transport(), 0.0, [](Engine& e, Settings& st, size_t o) {
+            const bool b = ((o / 48000) & 1) != 0;
+            st.density = b ? 10.0 : 90.0; st.spread = b ? 20.0 : 100.0; st.disperse = b ? 90.0 : 20.0; st.resonance = b ? 60.0 : -40.0;
+            st.tone = b ? 40.0 : -40.0; st.decay = b ? 0.3 : 12.0; e.setSettings(st); });
+        CHECK(knobs < -75.0, "DENSITY, SPREAD, DISPERSE, RESONANCE, TONE and DECAY jumping every second: %.1f dB", knobs);
+        Settings sy = s; sy.sync = true; sy.division = 8;
+        Transport t; t.bpm = 128.0; t.valid = true; t.playing = true;
+        const double loop = hfPeak(sy, t, 3.0, none);
+        CHECK(loop < -95.0, "SYNC with the host looping 3 quarters against a 1/8 rate: %.1f dB at the loop points", loop);
     }
 
     printf("cpu\n");
