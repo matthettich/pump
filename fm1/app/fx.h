@@ -17,7 +17,7 @@ static float fxw[2][FXW], fxh[4];        /* fxh: a half-band filter's odd taps, 
 static struct {
     int wet, still;                      /* still: chunks since the lines last sounded */
     uint32_t wd, wr, ww;
-    float ddly, mix, rmix, wow, drv, crush, hold[2], hn, lp[2], hp[2], damp[4], size, ph1, ph2;
+    float ddly, mix, rmix, wow, drv, crush, hold[2], hn, lp[2], hp[2], damp[4], size, ph1, ph2, rhp;
     float ring, rph, rinc, fla, fph, fdl[2], ffb[2];
     uint32_t wf;
     float hi[2][14], ho[2][14];          /* the half-band filters' pasts, down and up */
@@ -46,6 +46,7 @@ static void fx_clear(void)
     fx.ffb[0] = fx.ffb[1] = 0.0f;
     fx.hn = 0.0f;
     for (i = 0; i < 4; i++) fx.damp[i] = 0.0f;
+    fx.rhp = 0.0f;
 }
 static inline float fx_soft(float x)     /* +-1.9 at most, straight up to about 1 */
 {
@@ -88,7 +89,7 @@ static HOT void fx_wet(float *L, float *R)   /* a chunk through the delay and th
     fx.mix += (fxp[FX_MIX] * 0.01f - fx.mix) * 0.3f;
     fx.rmix += (fxp[FX_VERB] * 0.01f - fx.rmix) * 0.3f;
     fx.size += (size - fx.size) * 0.002f;
-    cl = 1.0f - fm_expf(-FM_TWO_PI * 500.0f * fm_exp2f(4.4f * tone) / (0.5f * SR)); ch = 0.0228f;      /* 0.5..10 kHz; 80 Hz */
+    cl = 1.0f - fm_expf(-FM_TWO_PI * 500.0f * fm_exp2f(4.4f * tone) / (0.5f * SR)); ch = 0.0336f;      /* 0.5..10 kHz; 120 Hz (80 up to r75) */
     for (k = 0; k < 8; k++) {
         len[k] = (int)((float)FX_LINE[k] * (k < 4 ? fx.size : 1.0f));
         for (at[k] = 0, i = 0; i < k; i++) at[k] += FX_LINE[i] + 1;
@@ -115,8 +116,10 @@ static HOT void fx_wet(float *L, float *R)   /* a chunk through the delay and th
         if (!fx_lent) { fxd[0][fx.wd] = (int16_t)(fx_soft(a) * 16384.0f); fxd[1][fx.wd] = (int16_t)(fx_soft(b) * 16384.0f); }
         if (++fx.wd >= FXD) fx.wd = 0;
         w[0][i] = d[0]; w[1][i] = d[1];
-        /* the reverb: four allpasses into four crossed lines */
+        /* the reverb: four allpasses into four crossed lines. What goes in has its lows taken off (r76: 180 Hz, 6 dB an octave):
+         * a room that rings on under the kick and the bass is where the mud comes from */
         m = 0.45f * (m + 0.5f * (d[0] + d[1])) * fx.rmix;
+        fx.rhp += (m - fx.rhp) * 0.05f; m -= fx.rhp;
         for (k = 4; k < 8; k++) {
             int16_t *l = fxr + at[k];
             uint32_t p = fx.wr % (uint32_t)len[k];

@@ -2206,13 +2206,39 @@ void dsp_init(void)
     eng = ENG_ORBIT;
     apply(1);
 }
+/* the low end (r76), before the ceiling. Nothing below 28 Hz (12 dB an octave): what no speaker plays still took the ceiling's room, and
+ * pushed all the rest down with it. And below some 100 Hz what the two sides have in common alone: lows that differ between
+ * left and right cancel in the room and in mono. Two filters that stay exact this low in single precision (trapezoidal
+ * state-variable ones), on the sides' sum and on their difference */
+#define LOW_K 1.41421356f
+static struct { float m1, m2, s1, s2; } lo;
+static HOT void low_run(float *l, float *r)
+{
+    float m1 = lo.m1, m2 = lo.m2, s1 = lo.s1, s2 = lo.s2;
+    int i;
+    for (i = 0; i < CH; i++) {
+        float m = 0.5f * (l[i] + r[i]), s = 0.5f * (l[i] - r[i]), v1, v2, v3;
+        v3 = m - m2; v1 = 0.997183097f * m1 + 0.00198904587f * v3; v2 = m2 + 0.00198904587f * m1 + 3.96747948e-06f * v3;      /* 28 Hz */
+        m1 = 2.0f * v1 - m1; m2 = 2.0f * v2 - m2; m -= LOW_K * v1 + v2;
+        v3 = s - s2; v1 = 0.989976013f * s1 + 0.00705250336f * v3; v2 = s2 + 0.00705250336f * s1 + 5.0241423e-05f * v3;       /* 100 Hz */
+        s1 = 2.0f * v1 - s1; s2 = 2.0f * v2 - s2; s -= LOW_K * v1 + v2;
+        l[i] = m + s; r[i] = m - s;
+    }
+    if (!(fm_fabsf(m1) + fm_fabsf(m2) > 1e-18f)) m1 = m2 = 0.0f;     /* (silence: no numbers too small to count with; nor one that is none) */
+    if (!(fm_fabsf(s1) + fm_fabsf(s2) > 1e-18f)) s1 = s2 = 0.0f;
+    lo.m1 = m1; lo.m2 = m2; lo.s1 = s1; lo.s2 = s2;
+}
 /* the ceiling, -1 dBFS: one chunk late (0.7 ms), so it sees a peak coming and turns down along a line to meet it. (One that
  * acts on the peak itself cuts its top off: a crackle whenever a few loud notes line up.) Its gain at each chunk's ends is
- * what both chunks there need, so the line between is never too high. Returns the chunk's peak */
+ * what both chunks there need, so the line between is never too high. Having turned down it stays there 17 ms before it comes
+ * back up (r76): half a wave of 30 Hz, so a kick or a bass note that is too loud is turned down once, and not bent wave by wave.
+ * Returns the chunk's peak */
+#define LIM_HOLD 24
 static float limit(float *l, float *r)
 {
     static float hl[CH], hr[CH], need = 1.0f, at = 1.0f;
-    float pk = 0.0f, nx, to, g = at, dg, out = 0.0f;
+    static int held;
+    float pk = 0.0f, nx, lim, to, g = at, dg, out = 0.0f;
     int i;
     for (i = 0; i < CH; i++) {
         float a = fm_maxf(fm_fabsf(l[i]), fm_fabsf(r[i]));
@@ -2220,7 +2246,11 @@ static float limit(float *l, float *r)
         pk = fm_maxf(pk, a);
     }
     nx = pk > 0.891f ? 0.891f / pk : 1.0f;
-    to = fm_minf(at + (1.0f - at) * 0.012f, fm_minf(need, nx));      /* back up over some 60 ms */
+    to = held > 0 ? at : at + (1.0f - at) * 0.012f;                  /* back up over some 60 ms, once it has held */
+    lim = fm_minf(need, nx);
+    if (lim < to) { to = lim; held = LIM_HOLD; }
+    else if (lim < 1.0f && lim < at * 1.03f) held = LIM_HOLD;        /* (the next wave asks for as much, or nearly: it stays) */
+    else if (held > 0) held--;
     dg = (to - at) * (1.0f / CH);
     for (i = 0; i < CH; i++) {
         float a = l[i], b = r[i];
@@ -2329,6 +2359,7 @@ void dsp_render(float *l, float *r, int n)
         if (!dsp_two_fx) two_run(l + c, r + c, n - c);
         drums_run(l + c, r + c);                         /* (dry, and over a change of preset) */
         punch_run(l + c, r + c);
+        low_run(l + c, r + c);
         peak = fm_maxf(peak, limit(l + c, r + c));
     }
     seq_near();

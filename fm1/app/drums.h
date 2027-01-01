@@ -129,6 +129,7 @@ static float dr_fade(float s) { return fm_exp2f(-9.96578428f / (fm_maxf(s, 0.002
 static struct { uint32_t have[NLANE]; int8_t v[NLANE][DL_NP]; } dl;
 static uint32_t dl_have;                 /* those of the hit being struck */
 static int drum_par(int n, int which, int set) { return dl_have >> which & 1u ? dl.v[n][which] : set; }
+static struct { float ph, inc, up, upd, b, bd, g, gt, drv, dk, dkt, dkd, k0, k1; int on, rise, hold; } bs;      /* b: the envelope; rise: the chunk it comes up in; hold: chunks at full level; dk: how far the kick has it down, dkt where that is going, k0 and k1 its level at a chunk's ends */
 static void drum_hit(int n, float vel, int accent)
 {
     const drum_t *d = &KIT[clampi(drum_par(n, DL_KIT, dsp_kit.kit[n]), 0, NKIT - 1)][n];
@@ -156,11 +157,16 @@ static void drum_hit(int n, float vel, int accent)
     dv[n].vl = 1.0f - fm_maxf(0.0f, k); dv[n].vr = 1.0f + fm_minf(0.0f, k);
     dv[n].left = burst - 1; dv[n].gap = dv[n].wait = (int)((d->gap > 0.0f ? d->gap : 0.018f) * odd * SR);
     dv[n].ph = 0.0f; dv[n].ph2 = 0.0f; dv[n].b = dv[n].a = 1.0f; dv[n].on = 1; dv[n].hn = 1e6f;
-    if (n == DR_KICK) duck_to = 0.009f * (float)dsp_kit.pump * vel;
+    if (n == DR_KICK) {
+        duck_to = 0.009f * (float)dsp_kit.pump * vel;
+        /* and the bass makes way for it (r76): two sines an octave apart or less beat against each other, and together they are more
+         * than the ceiling lets through. Down to 40 % at a full hit, back as the kick's body falls (at half its length, 80 ms to half a second) */
+        bs.dkt = 0.6f * fm_minf(1.0f, dv[n].amp / fm_maxf(d->level, 1e-6f)) * (dv[n].body > 0.0f ? 1.0f : 0.5f);
+        bs.dkd = fm_exp2f(-9.96578428f * CH / (fm_clampf(0.5f * d->bodyt * len, 0.08f, 0.5f) * SR));
+    }
 }
 /* ---- the bass. A new note takes over from the old one where its wave is, its level there in a chunk: no click, however long
  * either is. The sweep ends on the note itself */
-static struct { float ph, inc, up, upd, b, bd, g, gt, drv; int on, rise, hold; } bs;      /* b: the envelope; rise: the chunk it comes up in; hold: chunks at full level */
 static void bass_hit(int note, float vel, int accent)
 {
     int pat = sq.on ? sq.pat : clampi(dsp_patn, 0, NPAT - 1);
@@ -177,7 +183,7 @@ static void bass_hit(int note, float vel, int accent)
 static void bass_stop(void) { bs.hold = 0; bs.bd = fm_minf(bs.bd, dr_fade(0.09f)); }      /* it isn't left standing */
 static HOT void bass_run(float *l, float *r, float level)
 {
-    float ph = bs.ph, inc = bs.inc, up = bs.up, upd = bs.upd, b = bs.b, bd = 1.0f, db = 0.0f, g = bs.g * level, dg = (bs.gt - bs.g) * level * (1.0f / CH), drv = bs.drv, norm = 1.0f / tanh_q(drv);
+    float ph = bs.ph, inc = bs.inc, up = bs.up, upd = bs.upd, b = bs.b, bd = 1.0f, db = 0.0f, g = bs.g * bs.k0 * level, dg = (bs.gt * bs.k1 - bs.g * bs.k0) * level * (1.0f / CH), drv = bs.drv, norm = 1.0f / tanh_q(drv);
     int i;
     if (bs.rise) { db = (1.0f - b) * (1.0f / CH); bs.rise = 0; }
     else if (bs.hold > 0) bs.hold--;
@@ -196,6 +202,10 @@ static void drums_half(int hh);
 static void drums_run(float *l, float *r)                /* a chunk, added to the synth's, which the kick has pushed down */
 {
     int i;
+    bs.k0 = 1.0f - bs.dk;                /* the bass under the kick: where it was, and where this chunk takes it (down in 2 ms) */
+    if (bs.dkt > bs.dk) bs.dk += (bs.dkt - bs.dk) * 0.4f; else bs.dk = bs.dkt;
+    bs.dkt = bs.dkt < 1e-4f ? 0.0f : bs.dkt * bs.dkd;
+    bs.k1 = 1.0f - bs.dk;
     if (duck_to > 1e-4f || duck_now > 1e-4f) for (i = 0; i < CH; i++) {
         duck_now += (duck_to - duck_now) * (duck_to > duck_now ? 0.012f : 0.0006f);
         if (duck_now > duck_to - 0.02f) duck_to *= 0.9f;
@@ -286,7 +296,7 @@ static HOT void drums_half(int hh)            /* a pass each for the sine, the n
     }
 }
 static struct { int k, left[NLANE], skip, note, muted, pass; float next[NLANE], gap[NLANE], vel[NLANE]; } ds = {.k = -1};           /* the steps: skip: lanes just recorded ahead of theirs; note: the bass's; pass: how often they have gone round */
-static void drums_quiet(void) { int n; for (n = 0; n < NDRUM; n++) { dv[n].on = 0; ds.left[n] = 0; dv[n].left = 0; dv[n].s1 = dv[n].s2 = dv[n].held = 0.0f; } bs.on = ds.left[DR_BASS] = 0; duck_to = duck_now = 0.0f; }
+static void drums_quiet(void) { int n; for (n = 0; n < NDRUM; n++) { dv[n].on = 0; ds.left[n] = 0; dv[n].left = 0; dv[n].s1 = dv[n].s2 = dv[n].held = 0.0f; } bs.on = ds.left[DR_BASS] = 0; duck_to = duck_now = 0.0f; bs.dk = bs.dkt = 0.0f; }
 /* ---- their steps: as long as the synth's and beginning with them, but their pattern has a length of its own and goes round by itself */
 static void drum_strike(int n, float vel, int accent, int note, uint32_t have, int at)       /* at: where it is, as dat */
 {
